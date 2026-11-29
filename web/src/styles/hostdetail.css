@@ -151,13 +151,14 @@
 .hd-item > small { flex: none; min-width: 18px; height: 18px; padding: 0 5px; border-radius: 999px; font: 600 10.5px/18px var(--f-mono); text-align: center; color: var(--text-2); background: var(--surface-3); }
 .hd-item > svg:last-child { flex: none; width: 12px; height: 12px; color: var(--text-4); }
 .hd-item.on { background: color-mix(in srgb, var(--text) 8%, transparent); }
-.hd-item.sel { color: #fff; background: var(--brand); }
-.hd-item.sel > svg, .hd-item.sel > small { color: #fff; }
-.hd-item.sel > small { background: rgba(255, 255, 255, .22); }
+/* 品牌色底上的字用 --brand-fg（橙色上是深色字，default/main#750） */
+.hd-item.sel { color: var(--brand-fg); background: var(--brand); }
+.hd-item.sel > svg, .hd-item.sel > small { color: var(--brand-fg); }
+.hd-item.sel > small { background: color-mix(in srgb, var(--brand-fg) 18%, transparent); }
 .hd-item.git { color: var(--text-3); cursor: default; }
 .hd-item.git > svg:first-child { color: var(--text-4); }
 .hd-now { flex: none; width: 7px; height: 7px; border-radius: 50%; background: var(--brand); box-shadow: 0 0 0 2px color-mix(in srgb, var(--brand) 25%, transparent); }
-.hd-item.sel .hd-now { background: #fff; box-shadow: none; }
+.hd-item.sel .hd-now { background: var(--brand-fg); box-shadow: none; }
 .hd-fcol-wait { display: flex; flex-direction: column; gap: 14px; padding: 12px 10px; }
 .hd-fcol-wait i { height: 10px; border-radius: 4px; background: linear-gradient(90deg, var(--surface-3), color-mix(in srgb, var(--text) 10%, transparent), var(--surface-3)); background-size: 200% 100%; animation: hd-shimmer 1.2s linear infinite; }
 @keyframes hd-shimmer { to { background-position: -200% 0; } }

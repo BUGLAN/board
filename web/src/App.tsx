@@ -30,6 +30,7 @@ import { installBoardSelect } from './lib/boardSelect';
 import { observeAppInert } from './lib/modal';
 import { parseRoute } from './lib/route';
 import { agentColor, agentGlyph, isMobile, reduceMotion } from './lib/util';
+import { readableOn } from './lib/contrast';
 import { checkAuth, useAuth } from './store/auth';
 import { applyRoute, boardMeta, boot, onEvents, useCurrent, useData } from './store/data';
 import {
@@ -328,18 +329,8 @@ function applyAccent(color: string | undefined) {
   s.setProperty('--project', hex);
   s.setProperty('--brand', hex);
   s.setProperty('--brand-soft', `color-mix(in srgb, ${hex} 14%, transparent)`);
-  // 白字和深色字里选对比度高的：橙、黄、浅色上是深色字，深蓝、深紫上是白字
-  const l = luminance(hex);
-  s.setProperty('--brand-fg', 1.05 / (l + 0.05) >= (l + 0.05) / (0.0097 + 0.05) ? '#fff' : '#18181A');
-}
-
-/** 相对亮度（WCAG） */
-function luminance(hex: string) {
-  const [r, g, b] = [1, 3, 5].map(i => {
-    const v = parseInt(hex.slice(i, i + 2), 16) / 255;
-    return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4;
-  });
-  return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+  // 白字和深色字里选对比度高的：橙、黄、浅色上是深色字，深蓝、深紫上是白字（lib/contrast）
+  s.setProperty('--brand-fg', readableOn(hex));
 }
 
 /** 主内容区的一页：切换时淡入。在绘制前加上动画（useLayoutEffect），免得先画出一帧完整的页面再从透明开始淡入（闪一下） */

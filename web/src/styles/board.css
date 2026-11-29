@@ -479,7 +479,7 @@ body.is-dragging, body.is-dragging * { cursor: grabbing !important; user-select:
 .new-entry:active { transform: scale(.985); }
 .ne-plus {
   width: 30px; height: 30px; border-radius: var(--r-sm); flex: none; display: grid; place-items: center;
-  color: #fff; background: var(--c); box-shadow: 0 6px 14px -6px color-mix(in srgb, var(--c) 80%, transparent);
+  color: var(--on-c); background: var(--c); box-shadow: 0 6px 14px -6px color-mix(in srgb, var(--c) 80%, transparent);
   transition: transform var(--dur-3) var(--spring);
 }
 .ne-plus svg { width: 15px; height: 15px; }

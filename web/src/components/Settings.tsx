@@ -160,6 +160,8 @@ function SwitchServer() {
 }
 
 export function SettingsPage() {
+  // 桌面端外壳里才有「桌面端更新」：能自己更新，或者至少知道外壳的版本
+  const showUpdate = canUpdate || !!shellVersion;
   const tab = useUI(s => s.tab);
   const page = useRef<HTMLDivElement>(null);
   const [theme, setT] = useState<ThemePref>(getTheme);
@@ -271,7 +273,8 @@ export function SettingsPage() {
         </section>
 
 
-        {/* 桌面端更新：单写在一张卡里 */}
+        {/* 桌面端更新：单写在一张卡里；网页上（不在桌面端外壳里）不画这一块（default/main#750） */}
+        {showUpdate && (
         <section className="set-card" id="set-update" style={{ ['--i' as string]: 3 }}>
           <h2>
             <Icon name="renew" />
@@ -282,10 +285,11 @@ export function SettingsPage() {
               ? '发版后会发布新的桌面端：检查 GitHub Release 上最新的版本，下载的安装包先校验签名再安装。装好后重启就是新版本，正在做的事不会丢（卡片和白板都在服务端）。'
               : '在网页上打开时的版本由服务器决定，不用更新；装了桌面端之后，可以在这里检查并安装新版本。'}
           </p>
-          {canUpdate ? <UpdateCard /> : <Row label="桌面端" hint={shellVersion ? `当前 ${shellVersion}` : '没有检测到桌面端外壳'}><span className="ro">{shellVersion ?? '—'}</span></Row>}
+          {canUpdate ? <UpdateCard /> : <Row label="桌面端" hint={`当前 ${shellVersion}`}><span className="ro">{shellVersion}</span></Row>}
         </section>
+        )}
 
-        <section className="set-card" id="set-shortcuts" style={{ ['--i' as string]: canUpdate ? 4 : 3 }}>
+        <section className="set-card" id="set-shortcuts" style={{ ['--i' as string]: showUpdate ? 4 : 3 }}>
           <h2>
             <Icon name="keyboard" />
             快捷键

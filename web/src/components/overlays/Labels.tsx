@@ -4,6 +4,7 @@ import { api } from '../../lib/api';
 import { LABEL_COLORS } from '../../lib/schema';
 import { hiddenBy, hiddenRules, ruleError, visibleLabels } from '../../lib/sidebarLabels';
 import { cx, isImeKey, replay } from '../../lib/util';
+import { labelVars } from '../../lib/contrast';
 import { deleteLabelPatch, editLabelPatch, hiddenLabelsKey, hiddenLabelsPatch, labelKey, optimistic, reorderLabels, useBusy, useData, type Patch } from '../../store/data';
 import { closeLabels, closePicker, confirm, manageLabels, toastError, updatePicker, useUI } from '../../store/ui';
 import { ColorPick, DialogHead, InfoTip, LabelChip, Tip } from '../bits';
@@ -340,7 +341,7 @@ function LabelManagerBody({ pk, on }: { pk: string; on: boolean }) {
           drag && drag.id !== l.id && drag.to === rows.length && i === rows.length - 1 && 'ins-after',
         )}
         key={l.id}
-        style={{ ['--lc' as string]: l.color, ...(drag?.id === l.id ? { transform: `translateY(${drag.dy}px)` } : null) }}
+        style={{ ...labelVars(l.color), ...(drag?.id === l.id ? { transform: `translateY(${drag.dy}px)` } : null) }}
       >
         <Tip text="拖动调整顺序">
           <button
@@ -482,7 +483,7 @@ function LabelManagerBody({ pk, on }: { pk: string; on: boolean }) {
         <form
           className="lbm-new"
           noValidate
-          style={{ ['--lc' as string]: nc }}
+          style={labelVars(nc)}
           onSubmit={async e => {
             e.preventDefault();
             if (!name.trim()) {

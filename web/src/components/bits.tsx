@@ -12,6 +12,7 @@ import { placeTip } from '../lib/tooltip';
 import { staleText } from '../lib/stale';
 import type { Actor, Label } from '../lib/types';
 import { agentColor, agentGlyph, cx, initial, isMobile, reduceMotion } from '../lib/util';
+import { labelVars } from '../lib/contrast';
 import { useAuth } from '../store/auth';
 import { serverNow, useData } from '../store/data';
 import { closeCtx, openCtx, openImage, openTextFile, toastError, useUI } from '../store/ui';
@@ -258,7 +259,7 @@ export function LabelChip({
       className={pending ? 'lb pending' : 'lb'}
       aria-busy={pending || undefined}
       title={pending ? '正在加上…' : labelTip(label)}
-      style={{ ['--lc' as string]: label.color }}
+      style={labelVars(label.color)}
       data-label={label.id}
     >
       <LabelPriority label={label} />

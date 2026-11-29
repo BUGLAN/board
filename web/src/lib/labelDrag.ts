@@ -15,6 +15,7 @@ import { addLabel, reorderLabels, useData } from '../store/data';
 import { flash, toast, toastError } from '../store/ui';
 import type { Label } from './types';
 import { reduceMotion } from './util';
+import { readableOn } from './contrast';
 
 /** 标签区里的插入位置：插到第 index 个胶囊前面（index = 数量时排到最后）；el / side 是画竖线的胶囊和哪一侧 */
 interface Slot {
@@ -115,6 +116,7 @@ function start() {
   const g = document.createElement('div');
   g.className = 'label-ghost';
   g.style.setProperty('--lc', st.label.color);
+  g.style.setProperty('--lc-fg', readableOn(st.label.color));
   const dot = document.createElement('i');
   g.append(dot, document.createTextNode(st.label.name));
   document.body.appendChild(g);

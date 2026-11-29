@@ -11,6 +11,7 @@ import { hiddenRules, sidebarLabels } from '../lib/sidebarLabels';
 import type { BoardEvent, Card, Label } from '../lib/types';
 import { boardFlow, flowOf, LABEL_COLORS, timing } from '../lib/schema';
 import { clock, cx, ago, agentInk, isImeKey, pref, reduceMotion, replay } from '../lib/util';
+import { labelVars } from '../lib/contrast';
 import { deleteLabelPatch, newEntryCount, optimistic, useCurrent, useData, useOnline } from '../store/data';
 import { closeCtx, confirm, openCreator, openCtx, setBoardSheet, setFilter, setSide, setTab, TAB_ORDER, toastError, toggleLabelSel, useUI, type Tab } from '../store/ui';
 import { ActorAvatar, AgentAvatar, LabelLock, LabelPriority, ProjectAvatar, SYSTEM_NAME, Tip, Title, useMeName, useMobile, useNow } from './bits';
@@ -374,7 +375,7 @@ export function LabelBlock({ project, all, rules, used }: { project: string; all
             <button
               type="button"
               className={cx('lb lb-pick', sel.includes(l.id) && 'on')}
-              style={{ ['--lc' as string]: l.color }}
+              style={labelVars(l.color)}
               aria-pressed={sel.includes(l.id)}
               title={`${sel.includes(l.id) ? '取消选中' : `筛选「${l.name}」（可多选，带任一个就显示）`} · 拖到卡片上加这个标签，在这里拖动调整顺序`}
               onPointerDown={e => labelPointerDown(e, l, project)}
@@ -391,7 +392,7 @@ export function LabelBlock({ project, all, rules, used }: { project: string; all
             <button
               type="button"
               className={cx('lb-del', sel.includes(l.id) && 'on')}
-              style={{ ['--lc' as string]: l.color }}
+              style={labelVars(l.color)}
               aria-label={`删除标签「${l.name}」`}
               title="删除标签"
               onClick={() => remove(l)}
@@ -402,7 +403,7 @@ export function LabelBlock({ project, all, rules, used }: { project: string; all
         ))}
         {pending && !landed && (
           <span className="lb-item">
-            <span className="lb lb-pick pending" style={{ ['--lc' as string]: pending.color }} aria-busy="true" title="正在新建…">
+            <span className="lb lb-pick pending" style={labelVars(pending.color)} aria-busy="true" title="正在新建…">
               {pending.name}
               <em>0</em>
             </span>
