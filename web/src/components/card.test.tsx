@@ -90,7 +90,8 @@ describe('卡片上的累计耗时（#665）', () => {
     // 48 秒 + 1 分 48 秒 + 10 秒 + 11 分 56 秒 = 14 分 42 秒（原始毫秒相加是 14 分 44.7 秒）
     render({ ...card, column: 'review', runs: 4, runsLost: 1, workMs: 882_000, finishedAt: NOW - 60_000 });
     const pill = host.querySelector('.card-claim.worked .run-pill')!;
-    expect(pill.textContent).toBe('累计 14 分 42 秒');
+    // 卡片上写冒号格式（default/main#754），悬停里写中文
+    expect(pill.textContent).toBe('累计 14:42');
     expect(pill.getAttribute('title')).toBe('累计 14 分 42 秒，做过 4 次，其中 1 次异常退出');
   });
 

@@ -309,12 +309,12 @@ export function SettingsPage() {
               ] as [string, string][]
             ).map(([k, v]) => (
               <div key={v}>
-                <span>
+                <span className="keys-k">
                   {k.split(/\s+/).map((x, i) => (
                     <kbd key={i}>{x}</kbd>
                   ))}
                 </span>
-                {v}
+                <span className="keys-v">{v}</span>
               </div>
             ))}
           </div>

@@ -211,7 +211,7 @@ export const CardView = memo(function CardView({
                   <Icon name="timer" />
                   <span className="rp-text">
                     <span className="rp-k">累计 </span>
-                    {durWords(t.total)}
+                    {clock(t.total)}
                   </span>
                 </span>
                 <span className="claim-sub" title={c.finishedAt ? `${t.runs} 次 · 完成于 ${dateTime(c.finishedAt)}` : `${t.runs} 次`}>

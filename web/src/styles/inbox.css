@@ -20,9 +20,15 @@
 @media (prefers-reduced-motion: reduce) { .ib-sort svg { transition: none; } }
 
 /* ---------------- 逐条视图（default/main#286）：一次一条的完整内容，左右切换 ---------------- */
-.ib-one { margin-top: 14px; }
-.ib-one-nav { display: flex; align-items: center; gap: 10px; padding: 0 2px 10px; }
-.ib-one-pos { flex: 1; display: flex; align-items: baseline; justify-content: center; gap: 2px; font-size: 12px; color: var(--text-3); }
+/* 逐条：位置在上面一行居中，翻页箭头贴着卡片左右两侧、上下居中（default/main#754） */
+.ib-one {
+  margin-top: 14px; display: grid; grid-template-columns: 32px minmax(0, 1fr) 32px; column-gap: 8px; row-gap: 10px; align-items: center;
+  grid-template-areas: ". pos ." "prev card next";
+}
+.ib-one-pos { grid-area: pos; display: flex; align-items: baseline; justify-content: center; gap: 2px; font-size: 12px; color: var(--text-3); }
+.ib-one-prev { grid-area: prev; }
+.ib-one-next { grid-area: next; }
+.ib-one-card { grid-area: card; }
 .ib-one-pos b { font-size: 14px; font-weight: 600; color: var(--text); }
 .ib-one-grp { margin-left: 8px; font-size: 11px; font-weight: 600; letter-spacing: .06em; }
 .ib-one-card {
@@ -387,6 +393,7 @@
   .ib-head { flex-direction: column; align-items: stretch; gap: 12px; }
   .ib-head h1 { font-size: 24px; }
   .ib-head .ib-modes { justify-content: flex-start; }
+  .ib-one { grid-template-columns: 32px minmax(0, 1fr) 32px; grid-template-areas: "prev pos next" "card card card"; }
   .ib-one-head { padding: 10px 14px 0; }
   .ib-one-card .ib-edit { padding: 6px 14px 16px; }
   .ib-mtools { display: flex; align-items: center; gap: 8px; margin-top: 12px; }

@@ -165,12 +165,12 @@ body.is-resizing, body.is-resizing * { cursor: col-resize !important; user-selec
 .claim-big { display: flex; flex-direction: column; align-items: flex-end; gap: 2px; font-family: var(--f-mono); font-size: 26px; font-weight: 600; font-variant-numeric: tabular-nums; line-height: 1.1; }
 .claim-big > span:first-child { font-family: var(--f-sans); font-size: 11px; font-weight: 400; color: var(--text-3); }
 .run-stats { grid-column: 1 / -1; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 16px; font-size: 12px; color: var(--text-3); }
-.run-stats b { font-family: var(--f-mono); font-size: 12.5px; font-weight: 600; font-variant-numeric: tabular-nums; color: var(--text); }
+.run-stats b { font-family: var(--f-sans); font-size: 12.5px; font-weight: 600; font-variant-numeric: tabular-nums; color: var(--text); }
 .run-stats.idle { padding: 10px 14px; border-radius: var(--r-md); background: var(--surface-2); box-shadow: inset 0 0 0 1px var(--line); }
 .run-stats.idle svg { width: 15px; height: 15px; margin-right: -8px; color: var(--text-3); }
 .run-stats b.bad { color: var(--danger-text); }
 /* 动态里的耗时标签 */
-.run-chip { margin-left: 6px; display: inline-flex; align-items: center; height: 18px; padding: 0 7px; border-radius: 999px; font-family: var(--f-mono); font-size: 11px; color: var(--text-2); background: var(--surface-3); white-space: nowrap; vertical-align: 1px; }
+.run-chip { margin-left: 6px; display: inline-flex; align-items: center; height: 18px; padding: 0 7px; border-radius: 999px; font-family: var(--f-sans); font-size: 11px; font-variant-numeric: tabular-nums; color: var(--text-2); background: var(--surface-3); white-space: nowrap; vertical-align: 1px; }
 .run-chip.bad { color: var(--danger-text); background: var(--danger-soft); }
 .claim-card .release { grid-column: 1 / -1; display: flex; align-items: center; gap: 10px; padding-top: 12px; margin-top: 2px; border-top: 1px dashed var(--line-2); font-size: 12px; color: var(--text-3); }
 .claim-card .release .btn { margin-left: auto; }

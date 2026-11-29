@@ -1075,7 +1075,7 @@ function RowEdit({ card: c, now, all, home, saving }: { card: Card; now: number;
           移动到
         </button>
         <button
-          className="btn sm ib-triage"
+          className="btn sm brand ib-triage"
           type="button"
           disabled={saving}
           onClick={e => {
@@ -1205,24 +1205,23 @@ function OneView({ groups, now, all, home }: { groups: GroupOf[]; now: number; a
   if (!cur) return null;
   const c = cur.c;
   return (
+    // 翻页箭头贴在卡片左右两侧（手机上和位置放在卡片上面一行）（default/main#754）
     <div className="ib-one">
-      <div className="ib-one-nav">
-        <Tip text="上一条  ←">
-          <button type="button" className="icon-btn" aria-label="上一条" disabled={i <= 0} onClick={() => go(-1)}>
-            <Icon name="chevLeft" />
-          </button>
-        </Tip>
-        <span className="ib-one-pos">
-          <b className="mono">{i + 1}</b>
-          <span className="mono"> / {flat.length}</span>
-          <span className="ib-one-grp">{cur.g}</span>
-        </span>
-        <Tip text="下一条  →">
-          <button type="button" className="icon-btn" aria-label="下一条" data-tip-align="end" disabled={i >= flat.length - 1} onClick={() => go(1)}>
-            <Icon name="chevRight" />
-          </button>
-        </Tip>
-      </div>
+      <span className="ib-one-pos">
+        <b className="mono">{i + 1}</b>
+        <span className="mono"> / {flat.length}</span>
+        <span className="ib-one-grp">{cur.g}</span>
+      </span>
+      <Tip text="上一条  ←">
+        <button type="button" className="icon-btn ib-one-prev" aria-label="上一条" disabled={i <= 0} onClick={() => go(-1)}>
+          <Icon name="chevLeft" />
+        </button>
+      </Tip>
+      <Tip text="下一条  →">
+        <button type="button" className="icon-btn ib-one-next" aria-label="下一条" data-tip-align="end" disabled={i >= flat.length - 1} onClick={() => go(1)}>
+          <Icon name="chevRight" />
+        </button>
+      </Tip>
       <article key={c.id} className={cx('ib-one-card', dir.current > 0 ? 'from-r' : 'from-l', saving && 'saving')} aria-label={`#${c.id} ${c.title}`}>
         <div className="ib-one-head">
           <span className="ib-id mono">#{c.id}</span>

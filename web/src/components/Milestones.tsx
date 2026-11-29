@@ -314,13 +314,16 @@ function metaText(data: Milestones, page: MsKey, s: Summary, start: number | nul
   return [`${dateTime(v.releasedAt)} 发版`, start != null ? `距上一版 ${gap(v.releasedAt - start)}` : '第一个版本', `${v.commits.length} 个提交`].join(' · ');
 }
 
-/** 分段进度条：按状态归类，做完的在左 */
-function Bar({ s }: { s: Summary }) {
+/** 进度条：实色段只画做完的比例，待审核用同色的浅色接在后面；其余是底色（default/main#754） */
+export function Bar({ s }: { s: Summary }) {
+  const review = s.byStatus.filter(x => x.role === 'review');
+  const nReview = review.reduce((a, x) => a + x.n, 0);
+  const color = statusColor(s.byStatus.find(x => x.role === 'done')?.color ?? 'done');
+  const pct = (n: number) => `${s.total ? (n / s.total) * 100 : 0}%`;
   return (
-    <div className="msp-bar" role="img" aria-label={`完成 ${s.done} / ${s.total}`}>
-      {s.byStatus.map(x => (
-        <i key={x.name} data-role={x.role} style={{ flexGrow: x.n, background: statusColor(x.color) }} title={`${x.name} ${x.n}`} />
-      ))}
+    <div className="msp-bar" role="img" aria-label={`完成 ${s.done} / ${s.total}`} style={{ ['--dc' as string]: color }}>
+      {s.done > 0 && <i className="msp-bar-done" style={{ width: pct(s.done) }} title={`完成 ${s.done}`} />}
+      {nReview > 0 && <i className="msp-bar-review" style={{ width: pct(nReview) }} title={review.map(x => `${x.name} ${x.n}`).join(' · ')} />}
     </div>
   );
 }
@@ -413,7 +416,10 @@ function Row({
             <span className="mono">{c.holder}</span>
           </span>
         ) : (
-          s?.name ?? c.column
+          // 和项目 Tab 同一种彩色状态胶囊（timeline.css 的 .gt-st）
+          <span className="gt-st" data-role={role} style={{ ['--sc' as string]: statusColor(s?.color ?? 'todo') }}>
+            {s?.name ?? c.column}
+          </span>
         )}
       </span>
     </button>

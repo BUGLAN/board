@@ -325,7 +325,7 @@ body.tile-sizing, body.tile-sizing * { cursor: ew-resize !important; user-select
 .run-pill.ended .beat { background: var(--text-4); }
 .run-pill.ended .beat::before { animation: none; }
 .run-pill.big.wait, .run-pill.big.ended { font-size: 15px; }
-.claim-sub { width: 100%; text-align: right; font-family: var(--f-mono); font-size: 11px; color: var(--text-3); font-variant-numeric: tabular-nums; }
+.claim-sub { width: 100%; text-align: right; font-family: var(--f-sans); font-size: 11px; color: var(--text-3); font-variant-numeric: tabular-nums; }
 .card-claim { flex-wrap: wrap; row-gap: 4px; }
 /* 做过的卡片：累计耗时、领取次数、完成于同一行，不换行；放不下时右边的次要文字先缩、省略 */
 .card-claim.worked { flex-wrap: nowrap; }
@@ -511,7 +511,8 @@ body.is-dragging, body.is-dragging * { cursor: grabbing !important; user-select:
 .wf-node.lift { cursor: grabbing; transform: translateY(-2px) scale(1.06); z-index: 3; box-shadow: inset 0 0 0 1.5px var(--c), 0 10px 22px -10px rgba(0, 0, 0, .6); }
 .wf-node b { font-family: var(--f-mono); font-size: 11px; font-weight: 500; opacity: .7; }
 .wf-dot { width: 9px; height: 9px; border-radius: var(--r-hair); background: var(--c); flex: none; box-shadow: 0 0 0 3px color-mix(in srgb, var(--c) 22%, transparent); }
-.wf-glyph { display: inline-grid; place-items: center; margin-left: -2px; opacity: .75; }
+/* 角色图标（可领取、锁定、终点、错误节点、交审）跟节点的字同色、和计数同一档浓度，不用品牌色、警示色（default/main#754） */
+.wf-glyph { display: inline-grid; place-items: center; margin-left: -2px; opacity: .7; }
 .wf-glyph svg { width: 12px; height: 12px; }
 .wf-input { width: 9em; height: 22px; padding: 0 2px; border: 0; outline: none; background: transparent; font: inherit; color: var(--text); caret-color: var(--brand); }
 .wf-input::placeholder { color: var(--text-3); font-weight: 400; }
@@ -559,11 +560,9 @@ body.is-dragging, body.is-dragging * { cursor: grabbing !important; user-select:
 .wf-node.lift .wf-handle { opacity: 0; }
 .wf-node.tgt { box-shadow: inset 0 0 0 1.5px var(--brand), 0 0 0 4px var(--brand-soft); }
 .wf-node.tgt-exists { box-shadow: inset 0 0 0 1.5px var(--text-4); }
-.wf-glyph.claim { color: var(--brand); opacity: 1; }
 /* 只读（设置页）：不能拖、不能点 */
 .wf-ro .wf-node { cursor: default; }
 .wf-glyph.warn { color: var(--warn); opacity: 1; }
-.wf-glyph.error { color: var(--danger-text); opacity: 1; }
 .connecting, .connecting * { cursor: crosshair !important; }
 .wf-edge-del {
   position: absolute; z-index: 4; transform: translate(-50%, -50%); width: 18px; height: 18px; padding: 0; display: grid; place-items: center;
