@@ -89,8 +89,9 @@ export type ConfirmIcon = 'trash' | 'tag' | 'reset' | 'logout' | 'key' | 'unlock
 
 export interface CtxReq {
   /** prompts：白板页头的「提示词」菜单，id 是白板路径；
-      move：卡片详情底部的「移动到」，id 是卡片编号；bulk-move：白板批量条的「移动到」（移动选中的卡片，id 不用）；select：选择框的选项 */
-  kind: 'project' | 'board' | 'prompts' | 'move' | 'bulk-move' | 'select';
+      move：卡片详情底部的「移动到」，id 是卡片编号；bulk-move：白板批量条的「移动到」（移动选中的卡片，id 不用）；select：选择框的选项；
+      tabs：手机底栏「更多」里的 Tab（id 不用） */
+  kind: 'project' | 'board' | 'prompts' | 'move' | 'bulk-move' | 'select' | 'tabs';
   id: string;
   x: number;
   y: number;
@@ -189,7 +190,10 @@ const initialTab = (): Tab => {
 
 /** 侧栏展开 / 收起按 Tab 各记一份：切到别的 Tab 再切回来，恢复上次的选择 */
 const sides = (): Partial<Record<Tab, boolean>> => pref.get('sides', {});
-const sideOf = (tab: Tab) => sides()[tab] ?? true;
+/** 窗口窄于 1200px 时，没记过的 Tab 默认收起侧栏（default/main#756） */
+const NARROW = '(max-width: 1199.98px)';
+const narrow = () => typeof window !== 'undefined' && !!window.matchMedia?.(NARROW).matches;
+const sideOf = (tab: Tab) => sides()[tab] ?? !narrow();
 
 export const useUI = create<UIState>(() => ({
   tab: initialTab(),
@@ -255,6 +259,16 @@ export function setSide(open: boolean) {
 }
 
 const notifyResize = () => setTimeout(() => window.dispatchEvent(new Event('resize')), 440);
+
+// 窗口宽度跨过 1200px 时，当前 Tab 没记过侧栏状态就跟着变
+if (typeof window !== 'undefined' && window.matchMedia) {
+  window.matchMedia(NARROW).addEventListener?.('change', () => {
+    const side = sideOf(get().tab);
+    if (side === get().side) return;
+    set({ side });
+    notifyResize();
+  });
+}
 
 export const setFilter = (filter: string) => set({ filter });
 // 选中、取消时换一个新数组（取消时元素变了），侧栏按 labelSel 过滤标签（lib/sidebarLabels.ts）拿它当 useMemo 的依赖

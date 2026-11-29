@@ -14,6 +14,7 @@ import { closeCtx, manageLabels, openProjectSettings, useUI } from '../../store/
 import { ColorRow, LabelChip, ProjectAvatar, Tip } from '../bits';
 import { Icon } from '../Icon';
 import { BulkMoveMenu } from '../BoardSelect';
+import { MoreTabsMenu } from '../Workbench';
 
 export function CtxMenu() {
   const req = useUI(s => s.ctx);
@@ -42,7 +43,7 @@ export function CtxMenu() {
 
   useEffect(() => {
     if (!req) return;
-    const down = (e: PointerEvent) => !(e.target as HTMLElement).closest('.ctx, .prompts-btn, .col-sort-btn, .d-move, .bulk-move-btn, .sel') && closeCtx();
+    const down = (e: PointerEvent) => !(e.target as HTMLElement).closest('.ctx, .prompts-btn, .col-sort-btn, .d-move, .bulk-move-btn, .sel, .ab-more') && closeCtx();
     document.addEventListener('pointerdown', down);
     window.addEventListener('resize', closeCtx);
     return () => {
@@ -92,6 +93,8 @@ export function CtxMenu() {
     body = <MoveMenu id={Number(req.id)} go={go} />;
   } else if (req.kind === 'bulk-move') {
     body = <BulkMoveMenu go={go} />;
+  } else if (req.kind === 'tabs') {
+    body = <MoreTabsMenu go={go} />;
   } else if (req.kind === 'select') {
     body = (req.items ?? []).map(o => (
       <button key={o.value} type="button" role="option" aria-selected={o.value === req.value} data-do={`pick-${o.value}`} className={cx(o.value === req.value && 'on')} disabled={o.disabled} onClick={go(() => req.pick?.(o.value))}>
@@ -137,7 +140,7 @@ export function CtxMenu() {
   }
   return (
     <div
-      className={cx('ctx', req.kind === 'prompts' && 'ctx-prompts', (req.kind === 'move' || req.kind === 'bulk-move') && 'ctx-move', req.kind === 'select' && 'ctx-select', pos && 'on')}
+      className={cx('ctx', req.kind === 'prompts' && 'ctx-prompts', (req.kind === 'move' || req.kind === 'bulk-move') && 'ctx-move', req.kind === 'select' && 'ctx-select', req.kind === 'tabs' && 'ctx-tabs', pos && 'on')}
       ref={ref}
       role={req.kind === 'select' ? 'listbox' : 'menu'}
       style={{ ...(pos ?? { left: -9999, top: -9999 }), ...(req.kind === 'select' && req.anchor ? { minWidth: req.anchor.width } : null) }}

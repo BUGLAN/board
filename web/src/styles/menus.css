@@ -85,3 +85,11 @@
 .ctx .qp-chips button[data-do] { display: inline-flex; width: auto; height: auto; padding: 0; gap: 0; }
 .ctx .qp-chips button[data-do]:hover, .ctx .qp-chips button[data-do]:focus-visible { background: none; }
 .ctx-title > svg { width: 15px; height: 15px; flex: none; color: var(--text-3); }
+
+/* 手机底栏「更多」（default/main#756）：底栏放不下的 Tab */
+.ctx.ctx-tabs { min-width: 168px; }
+.ctx-tabs button[data-do] { height: 44px; gap: 12px; font-size: 14px; }
+.ctx-tabs button[data-do] svg { width: 20px; height: 20px; }
+.ctx-tabs .sel-name { flex: 1; }
+.ctx-tabs button.on { font-weight: 600; color: color-mix(in oklab, var(--brand), var(--ink)); }
+.ctx-tabs button.on svg { color: currentColor; }

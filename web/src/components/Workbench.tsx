@@ -12,7 +12,7 @@ import type { BoardEvent, Card, Label } from '../lib/types';
 import { boardFlow, flowOf, LABEL_COLORS, timing } from '../lib/schema';
 import { clock, cx, ago, agentInk, isImeKey, pref, reduceMotion, replay } from '../lib/util';
 import { deleteLabelPatch, newEntryCount, optimistic, useCurrent, useData, useOnline } from '../store/data';
-import { confirm, openCreator, openCtx, setBoardSheet, setFilter, setSide, setTab, TAB_ORDER, toastError, toggleLabelSel, useUI, type Tab } from '../store/ui';
+import { closeCtx, confirm, openCreator, openCtx, setBoardSheet, setFilter, setSide, setTab, TAB_ORDER, toastError, toggleLabelSel, useUI, type Tab } from '../store/ui';
 import { ActorAvatar, AgentAvatar, LabelLock, LabelPriority, ProjectAvatar, SYSTEM_NAME, Tip, Title, useMeName, useMobile, useNow } from './bits';
 import { HostsSide } from './Hosts';
 import { InboxSideParts } from './Inbox';
@@ -38,8 +38,14 @@ const TAB_META: Record<Tab, { label: string; tip: string; icon: ReactNode }> = {
   settings: { label: '设置', tip: '设置', icon: <SettingsIcon24 /> },
 };
 
+/** 手机底栏直接放的四项；其余的收进「更多」 */
+const MOBILE_TABS: Tab[] = ['board', 'inbox', 'stats', 'hosts'];
+const MORE_TABS: Tab[] = TAB_ORDER.filter(t => !MOBILE_TABS.includes(t));
+
 export function ActivityBar() {
   const tab = useUI(s => s.tab);
+  const mobile = useMobile();
+  const moreOpen = useUI(s => s.ctx?.kind === 'tabs');
   const ref = useRef<HTMLElement>(null);
   const [y, setY] = useState(18);
   useLayoutEffect(() => {
@@ -71,6 +77,27 @@ export function ActivityBar() {
       </Tip>
     );
   };
+  if (mobile) {
+    // 手机底栏只放四项，其余收进「更多」（default/main#756）
+    const moreOn = MORE_TABS.includes(tab);
+    return (
+      <nav className="activitybar" aria-label="操作台" ref={ref}>
+        {MOBILE_TABS.map(item)}
+        <button
+          className={cx('ab-item ab-more', moreOn && 'on')}
+          type="button"
+          aria-label="更多"
+          aria-haspopup="menu"
+          aria-expanded={moreOpen}
+          aria-current={moreOn ? 'page' : undefined}
+          onClick={e => (moreOpen ? closeCtx() : openCtx({ kind: 'tabs', id: '', x: 0, y: 0, anchor: e.currentTarget.getBoundingClientRect() }))}
+        >
+          <Icon name="more" />
+          <span className="ab-label">更多</span>
+        </button>
+      </nav>
+    );
+  }
   return (
     <nav className="activitybar" aria-label="操作台" ref={ref}>
       <i className="ab-indicator" aria-hidden="true" style={{ ['--ab-y' as string]: `${y}px` }} />
@@ -78,6 +105,22 @@ export function ActivityBar() {
       <span className="ab-spacer" />
       {item('settings')}
     </nav>
+  );
+}
+
+/** 手机底栏的「更多」菜单（在 CtxMenu 里画）：底栏放不下的几个 Tab，当前的那项打勾 */
+export function MoreTabsMenu({ go }: { go: (fn: () => void) => () => void }) {
+  const tab = useUI(s => s.tab);
+  return (
+    <>
+      {MORE_TABS.map(t => (
+        <button key={t} type="button" role="menuitem" data-do={`tab-${t}`} className={cx(tab === t && 'on')} aria-current={tab === t ? 'page' : undefined} onClick={go(() => setTab(t))}>
+          {TAB_META[t].icon}
+          <span className="sel-name">{TAB_META[t].label}</span>
+          {tab === t && <Icon name="check" />}
+        </button>
+      ))}
+    </>
   );
 }
 

@@ -1,10 +1,11 @@
 import { act } from 'react';
 import { createRoot } from 'react-dom/client';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { workspace } from '../../test/fixtures';
 import { useData } from '../store/data';
-import { useUI } from '../store/ui';
-import { SidePanel } from './Workbench';
+import { setSide, setTab, useUI } from '../store/ui';
+import { CtxMenu } from './overlays/CtxMenu';
+import { ActivityBar, SidePanel } from './Workbench';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -38,5 +39,84 @@ describe('侧栏项目树', () => {
     expect(tree.querySelectorAll('.pt-row.brd')).toHaveLength(2);
     expect(tree.querySelector('.pt-row.add')).toBeNull();
     expect(tree.textContent).not.toContain('新建白板');
+  });
+});
+
+/** 视口：mobile 是手机（≤760px），narrow 是窄于 1200px 的窗口 */
+const viewport = (w: number) =>
+  vi.stubGlobal('matchMedia', (q: string) => {
+    const max = Number(/max-width:\s*([\d.]+)px/.exec(q)?.[1] ?? NaN);
+    return {
+      matches: w <= max,
+      media: q,
+      onchange: null,
+      addEventListener() {},
+      removeEventListener() {},
+      addListener() {},
+      removeListener() {},
+      dispatchEvent: () => false,
+    };
+  });
+
+describe('手机底栏收成四项加「更多」（default/main#756）', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    useUI.setState({ ctx: null });
+  });
+
+  it('底栏是白板、未整理、大盘、机器和「更多」', () => {
+    viewport(390);
+    useUI.setState({ tab: 'board' });
+    act(() => root.render(<ActivityBar />));
+    const names = [...host.querySelectorAll('.ab-item')].map(b => b.getAttribute('aria-label'));
+    expect(names).toEqual(['白板', '未整理', '大盘', '机器', '更多']);
+  });
+
+  it('点「更多」列出另外四项；当前 Tab 在菜单里时「更多」是选中态，还能切到别的 Tab', () => {
+    viewport(390);
+    useUI.setState({ tab: 'settings' });
+    act(() => root.render(<><ActivityBar /><CtxMenu /></>));
+    const more = host.querySelector<HTMLButtonElement>('.ab-more')!;
+    expect(more.classList.contains('on')).toBe(true);
+    act(() => more.click());
+    const items = [...host.querySelectorAll<HTMLButtonElement>('.ctx-tabs button[data-do]')];
+    expect(items.map(b => b.textContent)).toEqual(['里程碑', '项目', 'Agent', '设置']);
+    expect(host.querySelector('.ctx-tabs button.on')?.textContent).toBe('设置');
+    act(() => items[0].click());
+    expect(useUI.getState().tab).toBe('milestones');
+    expect(host.querySelector('.ctx-tabs')).toBeNull();
+    expect(host.querySelector('.ab-more')!.classList.contains('on')).toBe(true);
+    act(() => host.querySelector<HTMLButtonElement>('.ab-item[data-tab="board"]')!.click());
+    expect(host.querySelector('.ab-more')!.classList.contains('on')).toBe(false);
+  });
+
+  it('桌面端活动栏不变：八个 Tab，没有「更多」', () => {
+    viewport(1440);
+    act(() => root.render(<ActivityBar />));
+    expect(host.querySelectorAll('.ab-item')).toHaveLength(8);
+    expect(host.querySelector('.ab-more')).toBeNull();
+  });
+});
+
+describe('窗口窄于 1200px 时侧栏默认收起（default/main#756）', () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  it('没记过的 Tab 在窄窗口里收起，手动展开后记住', () => {
+    viewport(1100);
+    useUI.setState({ tab: 'projects', side: true });
+    setTab('board');
+    expect(useUI.getState().side).toBe(false);
+    setSide(true);
+    setTab('inbox');
+    expect(useUI.getState().side).toBe(false);
+    setTab('board');
+    expect(useUI.getState().side).toBe(true);
+  });
+
+  it('宽窗口里没记过的 Tab 照旧展开', () => {
+    viewport(1440);
+    useUI.setState({ tab: 'projects', side: false });
+    setTab('board');
+    expect(useUI.getState().side).toBe(true);
   });
 });
