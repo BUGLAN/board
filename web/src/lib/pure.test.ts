@@ -212,7 +212,7 @@ describe('nextCard（不带 ID 领取会领走的那张，PRD §8 规则 1）', 
   });
 });
 
-describe('since（完成于多久前）', () => {
+describe('since（结束于多久前）', () => {
   it('分钟 → 小时 → 天，随时间推移变化', async () => {
     const { since } = await import('./util');
     const t = 1_700_000_000_000;

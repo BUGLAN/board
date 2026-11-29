@@ -153,7 +153,7 @@ describe('没有机器时', () => {
     act(() => useAgentSec.setState({ sec: 'rules' }));
     await show();
     expect(button('加一条规则')!.disabled, '还没有角色：规则没地方交').toBe(true);
-    expect(host.querySelector('.sd-empty')?.textContent).toContain('还没有角色');
+    expect(host.querySelector('.empty-state')?.textContent).toContain('还没有角色');
     await click(button('新建角色'));
     const form = document.querySelector('.pf-form')!;
     // 谁来做：内置的 agent（服务端的说明），默认第一个

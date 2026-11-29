@@ -197,11 +197,12 @@ describe('白板设置', () => {
     expect(secs).not.toContain('定时建卡');
   });
 
-  it('「参与自动领取」开关改的是白板的 auto；关着时写手动派发照常', async () => {
+  it('「参与自动领取」开关改的是白板的 auto；关着时悬停里写手动派发照常', async () => {
     const m = await openBoard(false);
     const sw = m.querySelector<HTMLButtonElement>('button[aria-label="参与自动领取"]')!;
     expect(sw.getAttribute('aria-checked')).toBe('false');
-    expect(m.querySelector('.bs-keep')?.textContent).toContain('手动派发、board claim 照常');
+    // 说明不写在界面上，放进悬停（default/main#753）
+    expect(m.querySelector('.bs-keep')?.getAttribute('title')).toContain('手动派发、board claim 照常');
     await act(async () => sw.click());
     expect(sent).toContainEqual({ method: 'PATCH', path: '/api/boards/p/a', body: { auto: true } });
   });

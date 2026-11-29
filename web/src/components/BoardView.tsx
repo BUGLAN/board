@@ -291,7 +291,7 @@ export function BoardView() {
         {cur && <BoardSettings path={path} />}
         {cur && <CardCronDialog path={path} />}
         {!board && f.list.length > 0 && (
-          <Magnet path={path} statuses={f.list} render={s => <SkeletonColumn col={s} index={f.list.indexOf(s)} f={f} count={counts[s.key] ?? 0} />} />
+          <Magnet path={path} statuses={f.list} render={s => <SkeletonColumn col={s} index={f.list.indexOf(s)} count={counts[s.key] ?? 0} />} />
         )}
         {board && (
           <Magnet
@@ -338,7 +338,7 @@ export function BoardView() {
 
 /** 状态块骨架：头部和真实状态块一样（名称、颜色、规则、数量），卡片位置按形态和数量放骨架（卡片最多 3 张、单行 4 行、磁贴 12 个）。
     fake：首屏还不知道真实数量，数量也用骨架 */
-function SkeletonColumn({ col, index, f, count, fake }: { col: Status; index: number; f: FlowQ; count: number; fake?: boolean }) {
+function SkeletonColumn({ col, index, count, fake }: { col: Status; index: number; count: number; fake?: boolean }) {
   const view = viewOf(col);
   const n = Math.min(count, view === 'tile' ? 12 : view === 'line' ? 4 : 3);
   return (
@@ -376,8 +376,8 @@ function SkeletonColumn({ col, index, f, count, fake }: { col: Status; index: nu
           )}
         </div>
         <div className="col-empty">
-          <Icon name={col.claim ? 'inbox' : col.lock ? 'claim' : col.final ? 'sparkle' : 'move'} />
-          <div>{emptyText(col, f)}</div>
+          <Icon name="move" />
+          <div>把卡片拖到这里</div>
         </div>
       </div>
     </section>
@@ -417,7 +417,7 @@ export function BoardSkeleton() {
             ))}
           </div>
         </div>
-        <Magnet path="" statuses={DEFAULT_FLOW} render={s => <SkeletonColumn col={s} index={f.list.indexOf(s)} f={f} count={DEFAULT_COUNTS[s.key]} fake />} />
+        <Magnet path="" statuses={DEFAULT_FLOW} render={s => <SkeletonColumn col={s} index={f.list.indexOf(s)} count={DEFAULT_COUNTS[s.key]} fake />} />
       </div>
     </div>
   );
@@ -483,18 +483,9 @@ function ColTags({ col, icons }: { col: Status; icons?: boolean }) {
   );
 }
 
-function emptyText(s: Status, f: FlowQ) {
-  if (s.claim && s.key === f.home?.key) return `${s.name}是空的。新建一张卡片，或等 agent 用 board new 创建`;
-  if (s.claim) return `${s.name}是空的。agent 也会从这里领取`;
-  if (s.lock && f.claimables.some(c => f.claimTarget(c.key)?.key === s.key)) return 'agent 执行 board claim、或派发排队后出现在这里';
-  if (s.lock) return '持有者把卡片移过来后出现在这里';
-  if (s.final) return '把确认完成的卡片拖到这里';
-  return '把卡片拖到这里';
-}
-
 /** memo：磁吸布局自己重排（量到块高度变化、拖动 / 调宽状态块）时 props 都没变，不重画块里的卡片。
     卡片拖动松手时块要补测尺寸再排一次，以前这一遍把所有卡片又画了一次，落位那一帧明显卡（default/main#419） */
-const Column = memo(function Column({ col, index, f, ids, board, labels, filter, detailId, drag, landing, flashes, entering, fresh, onHead, resizer, next, sorted, groups, path, more, role }: ColumnProps) {
+const Column = memo(function Column({ col, index, ids, board, labels, filter, detailId, drag, landing, flashes, entering, fresh, onHead, resizer, next, sorted, groups, path, more, role }: ColumnProps) {
   const count = colCount(board, col.key);
   const badge = useRef<HTMLSpanElement>(null);
   const list = useRef<HTMLDivElement>(null);
@@ -593,8 +584,8 @@ const Column = memo(function Column({ col, index, f, ids, board, labels, filter,
           {more && <EarlierButton more={more} view={view} path={path} col={col.key} />}
         </div>
         <div className="col-empty">
-          <Icon name={col.claim ? 'inbox' : col.lock ? 'claim' : col.final ? 'sparkle' : 'move'} />
-          <div>{emptyText(col, f)}</div>
+          <Icon name="move" />
+          <div>把卡片拖到这里</div>
         </div>
       </div>
       <Veto drag={over ? drag : null} />

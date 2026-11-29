@@ -468,24 +468,17 @@ function LabelManagerBody({ pk, on }: { pk: string; on: boolean }) {
         <div className="lbm-list" ref={list}>
           {labels.length === 0 && <div className="lbp-empty">这个项目还没有标签</div>}
           {shown.map(row)}
-          <button type="button" className={cx('lbm-group', showHidden && 'open')} aria-expanded={showHidden} onClick={() => setShowHidden(!showHidden)}>
+          <button
+            type="button"
+            className={cx('lbm-group', showHidden && 'open')}
+            aria-expanded={showHidden}
+            title={rules.length ? `名称匹配 ${rules.join('、')}，不出现在侧栏和选择器` : '没有隐藏规则'}
+            onClick={() => setShowHidden(!showHidden)}
+          >
             <svg className="lbm-chev" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
               <path d="m7.5 5 5 5-5 5" />
             </svg>
             已隐藏 <b>{hidden.length}</b>
-            <span className="lbm-group-why">
-              {rules.length ? (
-                <>
-                  名称匹配
-                  {rules.map(r => (
-                    <code key={r}>{r}</code>
-                  ))}
-                  ，不出现在侧栏和选择器
-                </>
-              ) : (
-                '没有隐藏规则'
-              )}
-            </span>
           </button>
           {showHidden && (
             <>

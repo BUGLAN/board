@@ -240,8 +240,19 @@ function SideFilter({ value, onChange, placeholder }: { value: string; onChange:
 const OP: Record<string, string> = {
   create: '新建了', edit: '编辑了', move: '移动了', reorder: '调整了顺序', claim: '领取了', renew: '续期了',
   comment: '评论了', edit_comment: '改了评论', delete_comment: '删除了评论', timeout: '超时释放了', release: '强制释放了', delete: '删除了', label: '改了标签', merge: '合并了',
-  beat: '心跳', lost: '心跳中断，释放了', dispatch: '派发',
+  lost: '心跳中断，释放了', dispatch: '派发',
 };
+
+/** 一条动态的动作：beat 按服务端的文字写成「开始第 n 次」「结束第 n 次」，和卡片详情的叫法一致（default/main#753） */
+export function opText(ev: Pick<BoardEvent, 'op' | 'text'>): string {
+  if (ev.op === 'beat') {
+    const n = /第\s*(\d+)\s*次/.exec(ev.text)?.[1];
+    const verb = ev.text.startsWith('结束') ? '结束' : ev.text.startsWith('开始') ? '开始' : null;
+    if (verb) return n ? `${verb}第 ${n} 次` : verb;
+    return ev.text || '计时';
+  }
+  return OP[ev.op] || ev.op;
+}
 
 /** n 为 'loading'：数量还不知道，计数位置放骨架，标题不跳 */
 /** action：标题行右边的按钮（和标题的展开按钮并排，不嵌在里面） */
@@ -754,7 +765,7 @@ function BoardSide() {
                         <b style={ev.actor.kind === 'agent' ? { color: agentInk(ev.actor.name) } : undefined}>
                           {ev.actor.kind === 'human' ? meName || '你' : ev.actor.kind === 'system' ? SYSTEM_NAME : ev.actor.name}
                         </b>{' '}
-                        {OP[ev.op] || ev.op}{' '}
+                        {opText(ev)}{' '}
                         <button type="button" className="mono recent-id" onClick={() => openCard(ev.cardId)}>
                           #{ev.cardId}
                         </button>

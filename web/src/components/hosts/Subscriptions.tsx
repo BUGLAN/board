@@ -15,7 +15,7 @@ import { cx } from '../../lib/util';
 import { optimistic, useData } from '../../store/data';
 import { openHost, setTab, toastError } from '../../store/ui';
 import { goSec } from '../agent/AgentNav';
-import { Tip, useNow } from '../bits';
+import { EmptyState, Tip, useNow } from '../bits';
 import { Icon } from '../Icon';
 import { AgentIcon } from './bits';
 import { useSaver } from './Saver';
@@ -216,7 +216,7 @@ export function SubscriptionsSection() {
           ))}
         </div>
       ) : (
-        <p className="hp-note">还没有机器报订阅账号：Claude Code、Codex 用订阅登录的机器连上后会出现在这里</p>
+        <EmptyState icon={<Icon name="user" />} text="还没有订阅账号" />
       )}
     </section>
   );

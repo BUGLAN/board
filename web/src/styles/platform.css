@@ -192,7 +192,6 @@ html[data-titlebar="custom"] .topbar { padding-right: 0; }
   .bs-lays { gap: 6px; }
   .bs-lay { padding: 7px; }
   .bs-thumb { height: 66px; padding: 4px; }
-  .bs-lay-s { display: none; }
   .d-title { font-size: 21px; }
 
   /* 设置 */

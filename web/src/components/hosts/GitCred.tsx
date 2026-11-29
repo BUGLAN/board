@@ -18,7 +18,7 @@ import type { GitCred, HostInfo } from '../../lib/types';
 import { cx } from '../../lib/util';
 import { optimistic, useData } from '../../store/data';
 import { confirm, openHost, toast, toastError } from '../../store/ui';
-import { Segmented, Sync, Tip, useNow } from '../bits';
+import { EmptyState, Segmented, Sync, Tip, useNow } from '../bits';
 import { Icon } from '../Icon';
 import { OsGlyph } from './bits';
 import { FormField, FormFoot, FormModal, FormSec } from './FormModal';
@@ -97,7 +97,18 @@ export function GitCredSection({ hosts }: { hosts: HostInfo[] }) {
       </div>
       {err && <p className="hp-note lh-warn">取不到 Git 凭据：{err}</p>}
       {!view && !err && <p className="hp-note">正在读取…</p>}
-      {view && !cred && <p className="hp-note">还没有：点「设置」，填主机、用户名、令牌和可选的提交身份</p>}
+      {view && !cred && !edit && (
+        <EmptyState
+          icon={<Icon name="key" />}
+          text="还没有 Git 凭据"
+          action={
+            <button className="btn sm" type="button" disabled={!!busy} onClick={() => setEdit({ d: blankGit(), editing: false })}>
+              <Icon name="plus" />
+              设置
+            </button>
+          }
+        />
+      )}
       {cred && <GitCard cred={cred} hosts={hosts} now={now} busy={busy} editing={!!edit} onEdit={() => setEdit({ d: gitDraftOf(cred), editing: true })} onRemove={() => void remove()} />}
       {edit && <GitForm value={edit.d} editing={edit.editing} tail={cred?.tail ?? null} busy={busy === 'save'} onChange={d => setEdit({ ...edit, d })} onSave={() => void save()} onCancel={() => setEdit(null)} />}
       {view && <OldHostsNote hosts={old} what=" Git 凭据" />}

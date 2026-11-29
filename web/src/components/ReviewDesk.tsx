@@ -368,7 +368,7 @@ function DeskBox({
         className={cx('textarea rv-box', need > 0 && 'need')}
         style={need ? { ['--n' as string]: need } : undefined}
         rows={isMobile() ? 2 : 3}
-        placeholder={review ? '意见：打回时必须写，作为评论发出（R）。通过时写了也会一起发出' : '回复 agent 的问题，作为评论发出，再把卡片放回去'}
+        placeholder={review ? '意见' : '回复 agent 的问题，作为评论发出，再把卡片放回去'}
         value={draft}
         onChange={e => {
           setDraft(e.target.value);

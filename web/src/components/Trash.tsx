@@ -153,13 +153,12 @@ export function TrashPage({ path, bulkHost }: { path: string; bulkHost?: HTMLEle
             <Icon name="trash" />
           </div>
           <b>回收站是空的</b>
-          <span>删除的卡片会放在这里，随时可以恢复；在这里点了「永久删除」的，附件一起删掉，不能再恢复。</span>
         </div>
       )}
       {list.length > 0 && all.length === 0 && (
         <div className="ib-empty">
+          <Icon name="filter" />
           <b>没有符合的卡片</b>
-          <span>换个词试试，或者清除筛选。</span>
           <button className="btn sm" type="button" onClick={() => setFilter('')}>
             清除筛选
           </button>

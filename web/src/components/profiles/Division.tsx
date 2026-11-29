@@ -19,7 +19,7 @@ import type { ClaimRule, Profile, StatsProfile, Workspace } from '../../lib/type
 import { cx, isImeKey } from '../../lib/util';
 import { boardAutoPatch, saveSetting, useData } from '../../store/data';
 import { setTab } from '../../store/ui';
-import { Segmented, Select, Sync, Tip, useNow, useSync } from '../bits';
+import { EmptyState, Segmented, Select, Sync, Tip, useNow, useSync } from '../bits';
 import { OsGlyph } from '../hosts/bits';
 import { TZ, fmtDur, pct, recent } from '../stats/format';
 import { LabelSet } from '../hosts/LabelSet';
@@ -125,10 +125,6 @@ export function Division() {
       <div className="sc-head">
         <div>
           <h2>分工</h2>
-          <p>
-            每张卡按规则交给一个角色；角色定下用哪个 agent、哪个模型、多大强度；能跑这个角色的机器里谁空给谁。规则都没命中的卡不自动领，可以手动派发。实线是现在就能接，虚线是能跑但现在接不了。时间按服务器时间
-            {ws.sched.tz ? `（${ws.sched.tz}）` : ''}，每台机器什么时候接单在「机器 → 接单」里。
-          </p>
         </div>
         <div className="sc-acts">
           <span className="hp-ctl">
@@ -162,7 +158,16 @@ export function Division() {
       </div>
 
       {profiles.length === 0 ? (
-        <p className="hp-empty sd-empty">还没有角色：点「新建角色」定下用哪个 agent、哪个模型，再加规则把卡交给它。</p>
+        <EmptyState
+          icon={<Icon name="user" />}
+          text="还没有角色"
+          action={
+            <button type="button" className="btn sm" onClick={() => openProfile(null)}>
+              <Icon name="plus" />
+              新建角色
+            </button>
+          }
+        />
       ) : (
         <div className={cx('pfa-map', sync.rules === 'failed' && 'hp-rollback')} ref={map}>
           <svg className="pfa-lines" aria-hidden="true">

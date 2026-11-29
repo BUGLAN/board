@@ -577,7 +577,6 @@ body.is-resizing, body.is-resizing * { cursor: col-resize !important; user-selec
 .dest-ic { width: 34px; height: 34px; border-radius: var(--r-sm); display: grid; place-items: center; color: var(--c); background: color-mix(in srgb, var(--c) 14%, transparent); }
 .dest-ic svg { width: 18px; height: 18px; }
 .dest-text b { display: block; font-size: 13.5px; }
-.dest-text span { display: block; font-size: 11.5px; color: var(--text-3); line-height: 1.45; }
 .dest-check { width: 18px; height: 18px; border-radius: 50%; box-shadow: inset 0 0 0 1.5px var(--line-3); display: grid; place-items: center; transition: background-color var(--dur-2), box-shadow var(--dur-2); }
 .dest-check::after { content: ""; width: 7px; height: 4px; border: 1.8px solid #fff; border-top: 0; border-right: 0; transform: rotate(-45deg) translate(1px, -1px) scale(0); transition: transform var(--dur-3) var(--spring); }
 .dest.on { background: color-mix(in srgb, var(--c) 7%, var(--surface)); box-shadow: inset 0 0 0 1.5px var(--c), 0 0 0 4px color-mix(in srgb, var(--c) 13%, transparent); }
@@ -585,18 +584,6 @@ body.is-resizing, body.is-resizing * { cursor: col-resize !important; user-selec
 .dest.on .dest-check::after { transform: rotate(-45deg) translate(1px, -1px) scale(1); }
 .dest:has(input:focus-visible) { outline: 2px solid color-mix(in srgb, var(--accent) 60%, transparent); outline-offset: 2px; }
 
-.cr-cli { position: relative; padding: 10px 40px 10px 12px; border-radius: var(--r-sm); font-size: 11.5px; line-height: 1.6; color: var(--term-text); background: var(--term-bg); word-break: break-all; }
-/* 复制按钮（#522）：贴在代码块右上角，命令换行时也不挡字（右边留了位置） */
-.cr-cli-copy {
-  position: absolute; top: 6px; right: 6px; width: 26px; height: 26px; border-radius: var(--r-sm); display: grid; place-items: center;
-  color: var(--term-dim); transition: background-color var(--dur-2), color var(--dur-2);
-}
-.cr-cli-copy:hover { background: rgba(255, 255, 255, .08); color: #fff; }
-.cr-cli-copy.done { color: #3DDC97; }
-.cr-cli-copy svg { width: 14px; height: 14px; }
-@media (pointer: coarse) { .cr-cli-copy { width: 32px; height: 32px; top: 3px; right: 3px; } }
-.cr-cli .cmd { color: #9BE3B7; }
-.cr-cli .dim { color: var(--term-dim); font-family: var(--f-sans); }
 
 .cr-recent { flex: 1; min-height: 0; display: flex; flex-direction: column; }
 .cr-recent[hidden] { display: none; }
@@ -611,7 +598,6 @@ body.is-resizing, body.is-resizing * { cursor: col-resize !important; user-selec
 
 .cr-foot { margin-top: auto; display: flex; flex-direction: column; gap: 12px; padding-top: 14px; border-top: 1px solid var(--line); }
 .cr-keep { display: flex; align-items: center; gap: 10px; font-size: 12.5px; cursor: pointer; }
-.cr-keep em { display: block; font-style: normal; font-size: 11px; color: var(--text-3); }
 .cr-keep .toggle.on { background: var(--accent); }
 .cr-actions { display: grid; grid-template-columns: auto 1fr; gap: 8px; }
 .cr-actions .btn { height: 40px; }

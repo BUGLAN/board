@@ -76,7 +76,7 @@ export function ago(t: number, now: number) {
   return `${x.getMonth() + 1}月${x.getDate()}日 ${hhmm(t)}`;
 }
 
-/** 「完成于」用的相对时间：刚刚 / N 分钟前 / N 小时前 / N 天前 */
+/** 「结束于」用的相对时间：刚刚 / N 分钟前 / N 小时前 / N 天前 */
 export function since(t: number, now: number) {
   const d = Math.max(0, now - t);
   if (d < 45e3) return '刚刚';

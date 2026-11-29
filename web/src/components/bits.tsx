@@ -354,6 +354,17 @@ export function ColorPick({ value, custom, onPick, label = '颜色' }: { value: 
   );
 }
 
+/** 区块里的空状态：图标 + 一句话 + 按钮（default/main#753），不写说明段落 */
+export function EmptyState({ icon, text, action }: { icon: ReactNode; text: string; action?: ReactNode }) {
+  return (
+    <div className="empty-state">
+      {icon}
+      <b>{text}</b>
+      {action}
+    </div>
+  );
+}
+
 export function ProjectAvatar({ name, color, className }: { name: string; color: string; className?: string }) {
   return (
     <span className={cx('pj-av', className)} style={{ ['--pc' as string]: color }}>

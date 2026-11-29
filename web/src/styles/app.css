@@ -22,7 +22,6 @@
 .crumbs b { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
 /* 新建弹窗「等价的 CLI」：保留连续空格，和真正执行的命令一致 */
-.cr-cli { white-space: pre-wrap; }
 
 /* Agent → 接入 agent：skill 调用不是 shell 命令，不显示 $ */
 .code-line.plain code::before { content: none; }

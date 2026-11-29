@@ -11,9 +11,9 @@
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from 'react';
 import { createPortal } from 'react-dom';
 import { api } from '../lib/api';
-import { playDemo, scenesOf, stepsOf, type DemoInput, type Scene } from '../lib/orderDemo';
+import { playDemo, scenesOf, type DemoInput, type Scene } from '../lib/orderDemo';
 import { statusColor, viewOf } from '../lib/schema';
-import { ORDERS, orderDir, orderName, orderOf, orderOption } from '../lib/sort';
+import { ORDERS, orderDir, orderOf, orderOption } from '../lib/sort';
 import type { BoardSnapshot, Label, Order, Status, Tile } from '../lib/types';
 import { cx, isImeKey, reduceMotion } from '../lib/util';
 import { boardAutoPatch, colCount, flowKey, optimistic, saveSetting, useBusy, useCurrent, useData } from '../store/data';
@@ -161,7 +161,7 @@ function Body({ board, path, focus, on, close }: { board: BoardSnapshot; path: s
     layoutOp('def', b => ({ ...b, statuses: b.statuses.map(s => (s.layout ? { ...s, layout: null } : s)) }), () => api.flowLayout(path, {}), '已复原为默认布局，保存的布局还在');
 
   const lay = (which: Which, title: string, badge: React.ReactNode, sub: string, btn: string, can: boolean, act: () => void) => (
-    <div className={cx('bs-lay', pv.mode === 'layout' && pv.which === which && 'focus')} onPointerOver={() => preview({ mode: 'layout', which })} onFocus={() => preview({ mode: 'layout', which })}>
+    <div className={cx('bs-lay', pv.mode === 'layout' && pv.which === which && 'focus')} title={sub} onPointerOver={() => preview({ mode: 'layout', which })} onFocus={() => preview({ mode: 'layout', which })}>
       <div className="bs-lay-h">
         <b>{title}</b>
         <Sync s={sync[`lay:${which}`]} inline />
@@ -174,7 +174,6 @@ function Body({ board, path, focus, on, close }: { board: BoardSnapshot; path: s
       ) : (
         <div className="bs-thumb empty">还没有保存过</div>
       )}
-      <div className="bs-lay-s">{sub}</div>
       <button type="button" className="btn sm" disabled={!can} onClick={act}>
         {btn}
       </button>
@@ -221,7 +220,11 @@ function Body({ board, path, focus, on, close }: { board: BoardSnapshot; path: s
             </section>
             <section className="d-section" style={{ ['--i' as string]: 1 }}>
               <div className="d-label">自动领取</div>
-              <div className={cx('bs-keep', auto && 'on')} onClick={() => setAuto(!auto)}>
+              <div
+                className={cx('bs-keep', auto && 'on')}
+                title={auto ? '开着「自动领」的机器会按领取规则领这块白板的卡' : '机器不会自动领这块白板的卡；手动派发、board claim 照常'}
+                onClick={() => setAuto(!auto)}
+              >
                 <button
                   type="button"
                   className={cx('switch', auto && 'on')}
@@ -240,17 +243,16 @@ function Body({ board, path, focus, on, close }: { board: BoardSnapshot; path: s
                     参与自动领取
                     <Sync s={sync.auto} inline />
                   </b>
-                  <span>
-                    {auto
-                      ? '开着「自动领」的机器会按领取规则领这块白板的卡。哪些卡交给哪个 agent 在「Agent → 领取规则」里。'
-                      : '机器不会自动领这块白板的卡；手动派发、board claim 照常。'}
-                  </span>
                 </div>
               </div>
             </section>
             <section className="d-section" style={{ ['--i' as string]: 2 }}>
               <div className="d-label">卡片顺序</div>
-              <div className={cx('bs-keep', keep && 'on')} onClick={() => setKeep(!keep)}>
+              <div
+                className={cx('bs-keep', keep && 'on')}
+                title={keep ? '每个状态里的卡片按下面的排序依据排列，拖动改不了顺序' : '拖到哪里就停在哪里'}
+                onClick={() => setKeep(!keep)}
+              >
                 <button
                   type="button"
                   className={cx('switch', keep && 'on')}
@@ -269,24 +271,13 @@ function Body({ board, path, focus, on, close }: { board: BoardSnapshot; path: s
                     保留顺序
                     <Sync s={sync.keep} inline />
                   </b>
-                  <span>
-                    {keep
-                      ? '每个状态里的卡片按下面的排序依据排列，拖动改不了顺序：拖到别的状态、在同一状态里拖，松手后卡片都会从落点滑到它该在的位置。'
-                      : '拖到哪里就停在哪里，顺序按拖动的结果保存在服务端。'}
-                  </span>
                 </div>
               </div>
-              <div className={cx('bs-rules', !keep && 'off')}>
+              <div className={cx('bs-rules', !keep && 'off')} title={keep ? undefined : '保留顺序关着，这些依据不生效；打开后立即按它们重排'}>
                 <div className="bs-rules-h">
                   <span>状态</span>
                   <span>排序依据</span>
                 </div>
-                {!keep && (
-                  <div className="bs-rules-off">
-                    <Icon name="info" />
-                    保留顺序关着，这些依据不生效；打开后立即按它们重排。
-                  </div>
-                )}
                 {statuses.map(s => {
                   const o = orderOf(s);
                   const x = orderOption(o);
@@ -520,7 +511,6 @@ function OrderPreview({ status, statuses, keep, labels }: { status: Status; stat
   const [start, setStart] = useState<Scene>('cross');
   const [run, setRun] = useState(0);
   const [scene, setScene] = useState<Scene>(scenes.includes('cross') ? 'cross' : 'same');
-  const [step, setStep] = useState(-1);
   const stage = useRef<HTMLDivElement>(null);
   const live = useRef(input);
   live.current = input;
@@ -533,8 +523,7 @@ function OrderPreview({ status, statuses, keep, labels }: { status: Status; stat
       let sc: Scene = scenes.includes(start) ? start : scenes[0];
       while (alive) {
         setScene(sc);
-        setStep(-1);
-        await playDemo(el, sc, live.current, () => alive, setStep, !reduceMotion());
+        await playDemo(el, sc, live.current, () => alive, () => {}, !reduceMotion());
         if (!alive || reduceMotion()) return;
         await new Promise(r => setTimeout(r, 400));
         sc = scenes[(scenes.indexOf(sc) + 1) % scenes.length];
@@ -546,7 +535,6 @@ function OrderPreview({ status, statuses, keep, labels }: { status: Status; stat
     };
   }, [status.key, o.by, o.desc, keep, start, run, source?.key, labelKey]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const steps = scenes.length ? stepsOf(scene, input, { order: orderName(o), dir: orderDir(o) }) : [];
   return (
     <>
       <div className="bs-pv-h">
@@ -585,22 +573,10 @@ function OrderPreview({ status, statuses, keep, labels }: { status: Status; stat
               ))}
             </div>
             <div className="bs-stage" ref={stage} />
-            <ol className="bs-steps">
-              {steps.map((t, i) => (
-                <li key={i} className={cx(i === step && 'on', i < step && 'done')}>
-                  <i>{i + 1}</i>
-                  <span>{t}</span>
-                </li>
-              ))}
-            </ol>
           </>
         ) : (
           <div className="bs-pv-txt">「{status.name}」是锁定状态：卡片只能由 agent 领取进入，被持有期间只有持有者能移动，界面上拖不动。</div>
         )}
-        <div className="bs-pv-note">
-          {keep ? `「${status.name}」按${orderName(o)}，${orderDir(o)}。` : '保留顺序关着：拖到哪就在哪。'}
-          示例卡片，白板上的卡片不会动。
-        </div>
       </div>
     </>
   );

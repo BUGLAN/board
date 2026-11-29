@@ -20,10 +20,9 @@ import { cx } from '../../lib/util';
 import { optimistic, useData } from '../../store/data';
 import { confirm, setTab, toast, toastError } from '../../store/ui';
 import { goSec } from '../agent/AgentNav';
-import { Tip, useNow } from '../bits';
+import { EmptyState, Tip, useNow } from '../bits';
 import { Icon } from '../Icon';
 import { AgentIcon } from './bits';
-import { HowTip } from './SyncBits';
 import { ProviderForm } from './ProviderForm';
 import { useRemoteList } from './useRemoteList';
 
@@ -82,10 +81,6 @@ export function ProvidersSection() {
       <div className="sc-head">
         <div>
           <h2>模型供应商</h2>
-          <p>
-            供应商在这里加、改。哪个角色用哪个供应商、哪个模型，在 Agent → 分工里选；派发时 board host 只给这一次 agent 进程换上，agent 直接连供应商，不经过 Board。{' '}
-            <HowTip tip="只对这次派发生效，不改 agent 自己的配置文件。以前旧版 Board 写进 agent 配置文件的那组设置不会自动清理；本机配置、没填模型的角色仍可能用到它，要换就在 agent 自己的配置里改。角色只能选模型标了的强度。API key 只存在服务端，界面上只显示末尾 4 位，完整值只发给要用它的机器上的 board host。" />
-          </p>
         </div>
         <div className="sc-acts">
           <button className="btn sm" type="button" disabled={!!busy || !!edit} onClick={() => setEdit({ p: blankProvider(), editing: false })}>
@@ -108,7 +103,18 @@ export function ProvidersSection() {
         />
       )}
       {!view && !err && <p className="hp-note">正在读取…</p>}
-      {view && !view.providers.length && !edit && <p className="hp-note">还没有：点「添加」，或从常用供应商预填一个</p>}
+      {view && !view.providers.length && !edit && (
+        <EmptyState
+          icon={<Icon name="bolt" />}
+          text="还没有模型供应商"
+          action={
+            <button className="btn sm" type="button" disabled={!!busy} onClick={() => setEdit({ p: blankProvider(), editing: false })}>
+              <Icon name="plus" />
+              添加
+            </button>
+          }
+        />
+      )}
       {view && view.providers.length > 0 && (
         <div className="pv-cards">
           {view.providers.map(p => (

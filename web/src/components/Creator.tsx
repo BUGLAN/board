@@ -9,8 +9,7 @@ import { openCard } from '../lib/actions';
 import { stillUploading, useAttach } from '../lib/attach';
 import { insertPromptText, makePrompt, type Prompt } from '../lib/prompts';
 import { boardFlow } from '../lib/schema';
-import { isWindows } from '../lib/platform';
-import { accel, autosize, copyText, cx, isImeKey, pref, replay } from '../lib/util';
+import { accel, autosize, cx, isImeKey, pref, replay } from '../lib/util';
 import { addPromptPatch, closeDetail, draftCard, editPromptPatch, exec, loadPrompts, PROMPTS_BUSY, removePromptPatch, savePrompts, useBusy, useCurrent, useData } from '../store/data';
 import { closeCreator, openCreator, openPicker, reveal, setTab, toast, toastError, useUI } from '../store/ui';
 import { DescTabs, LabelChip, Markdown, Tip, Title } from './bits';
@@ -363,16 +362,11 @@ export function Creator() {
     return () => document.removeEventListener('keydown', key, true);
   });
 
-  const q = (s: string) => `"${s.replace(/\\/g, '\\\\').replace(/"/g, '\\"').replace(/\n/g, '\\n')}"`;
-  const short = body.trim().length > 40 ? body.trim().slice(0, 40) + '…' : body.trim();
   const promptSummary = (s: string) => {
     const one = s.replace(/\s+/g, ' ').trim();
     return one.length > 72 ? one.slice(0, 72) + '…' : one;
   };
   const projectLabels = cur?.project.labels ?? [];
-  const labelNames = labels.map(id => projectLabels.find(l => l.id === id)?.name).filter((n): n is string => !!n);
-  // 复制用的整条命令（#522）：描述不截断，引号按这台电脑的终端写
-  const cliText = creatorCli({ title: title.trim(), body: body.trim(), inbox: column === 'inbox', labels: labelNames, path: path ?? '', ps: isWindows });
 
   return (
     <>
@@ -713,6 +707,7 @@ export function Creator() {
                 ).map(([k, name, hint, icon]) => (
                   <label
                     key={k}
+                    title={hint}
                     className={cx('dest', column === k && 'on')}
                     data-col={k}
                     style={{ ['--c' as string]: k === 'inbox' ? 'var(--c-inbox)' : startColor }}
@@ -729,7 +724,6 @@ export function Creator() {
                     <span className="dest-ic">{icon}</span>
                     <span className="dest-text">
                       <b>{name}</b>
-                      <span>{hint}</span>
                     </span>
                     <span className="dest-check" />
                   </label>
@@ -766,17 +760,6 @@ export function Creator() {
                 </button>
               </div>
             </div>
-            <div className="cr-sec">
-              <div className="d-label">等价的 CLI</div>
-              <div className="cr-cli mono">
-                <span className="cmd">board</span> new {q(title.trim() || '<标题>')}
-                {short ? ` --body ${q(short)}` : ''}
-                {column === 'inbox' ? ' --inbox' : ''}
-                {labelNames.map(n => ` --label ${q(n)}`).join('')}{' '}
-                <span className="dim">--board</span> {path}
-                <CopyCli text={cliText} />
-              </div>
-            </div>
             {created.length > 0 && (
               <div className="cr-sec cr-recent">
                 <div className="d-label">
@@ -809,7 +792,7 @@ export function Creator() {
               </div>
             )}
             <div className="cr-foot">
-              <label className="cr-keep">
+              <label className="cr-keep" title="创建后清空，继续录入下一条">
                 <button
                   type="button"
                   className={cx('toggle', keep && 'on')}
@@ -824,7 +807,7 @@ export function Creator() {
                   <i />
                 </button>
                 <span>
-                  连续新建<em>创建后清空，继续录入下一条</em>
+                  连续新建
                 </span>
               </label>
               <div className="cr-actions">
@@ -845,40 +828,3 @@ export function Creator() {
   );
 }
 
-/** 「等价的 CLI」整条命令（#522）：复制到终端就能执行。描述完整带上（界面上只显示前 40 个字），
- * macOS / Linux 用单引号（不展开 $、反引号，换行原样保留），Windows 用 PowerShell 的单引号 */
-export function creatorCli(o: { title: string; body: string; inbox: boolean; labels: string[]; path: string; ps: boolean }): string {
-  const q = (s: string) => (o.ps ? `'${s.replace(/'/g, "''")}'` : `'${s.replace(/'/g, `'\\''`)}'`);
-  return [
-    'board new',
-    q(o.title || '<标题>'),
-    o.body ? `--body ${q(o.body)}` : '',
-    o.inbox ? '--inbox' : '',
-    ...o.labels.map(n => `--label ${q(n)}`),
-    `--board ${o.path}`,
-  ]
-    .filter(Boolean)
-    .join(' ');
-}
-
-/** 「等价的 CLI」右上角的复制按钮：复制当前这条命令，成功后图标变勾并弹提示（toast 区是 aria-live） */
-function CopyCli({ text }: { text: string }) {
-  const [done, setDone] = useState(false);
-  return (
-    <button
-      type="button"
-      className={cx('cr-cli-copy', done && 'done')}
-      aria-label="复制等价的 CLI 命令"
-      title="复制命令"
-      onClick={async () => {
-        const ok = await copyText(text);
-        toast({ type: ok ? 'success' : 'error', title: ok ? '已复制命令' : '没能写入剪贴板', duration: 1800 });
-        if (!ok) return;
-        setDone(true);
-        setTimeout(() => setDone(false), 1400);
-      }}
-    >
-      <Icon name={done ? 'check' : 'copy'} />
-    </button>
-  );
-}

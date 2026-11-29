@@ -55,7 +55,7 @@ export const CardView = memo(function CardView({
   card: c, labels, filter, open, placeholder, flash, entering, delay, color, final, view, next, grouped,
 }: Props) {
   const held = !!c.holder;
-  // 只有被持有的卡片要每秒走表；做过的卡片显示「完成于几分钟前」，半分钟一次；其他卡片不起定时器
+  // 只有被持有的卡片要每秒走表；做过的卡片显示「结束于几分钟前」，半分钟一次；其他卡片不起定时器
   const now = useNow(held ? 1000 : c.finishedAt ? 30000 : null);
   const ref = useRef<HTMLElement>(null);
   const sel = useUI(s => s.labelSel);
@@ -206,7 +206,7 @@ export const CardView = memo(function CardView({
           ) : (
             t.runs > 0 && (
               <div className="card-claim worked">
-                {/* 累计耗时、领取次数、完成于排在同一行；窄的块里先省掉「累计」「完成于」两个词，还放不下时次要的文字省略 */}
+                {/* 累计耗时、领取次数、结束于排在同一行；窄的块里先省掉「累计」「结束于」两个词，还放不下时次要的文字省略 */}
                 <span className="run-pill" title={`累计 ${durWords(t.total)}，做过 ${t.runs} 次${t.lost ? `，其中 ${t.lost} 次异常退出` : ''}`}>
                   <Icon name="timer" />
                   <span className="rp-text">
@@ -214,12 +214,12 @@ export const CardView = memo(function CardView({
                     {clock(t.total)}
                   </span>
                 </span>
-                <span className="claim-sub" title={c.finishedAt ? `${t.runs} 次 · 完成于 ${dateTime(c.finishedAt)}` : `${t.runs} 次`}>
+                <span className="claim-sub" title={c.finishedAt ? `${t.runs} 次 · 结束于 ${dateTime(c.finishedAt)}` : `${t.runs} 次`}>
                   {t.runs} 次
                   {c.finishedAt && (
                     <>
                       {' · '}
-                      <span className="rp-k">完成于 </span>
+                      <span className="rp-k">结束于 </span>
                       {since(c.finishedAt, now)}
                     </>
                   )}

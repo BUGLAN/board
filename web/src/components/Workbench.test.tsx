@@ -5,7 +5,7 @@ import { workspace } from '../../test/fixtures';
 import { useData } from '../store/data';
 import { setSide, setTab, useUI } from '../store/ui';
 import { CtxMenu } from './overlays/CtxMenu';
-import { ActivityBar, SidePanel } from './Workbench';
+import { ActivityBar, opText, SidePanel } from './Workbench';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -118,5 +118,14 @@ describe('窗口窄于 1200px 时侧栏默认收起（default/main#756）', () =
     useUI.setState({ tab: 'projects', side: false });
     setTab('board');
     expect(useUI.getState().side).toBe(true);
+  });
+});
+
+describe('侧栏最近动态的计时事件（default/main#753）', () => {
+  it('beat 写成「开始第 n 次」「结束第 n 次」，不单写「心跳」', () => {
+    expect(opText({ op: 'beat', text: '开始第 1 次（第一次心跳；每 10 秒一次，连续 5 次没收到判定异常退出）' })).toBe('开始第 1 次');
+    expect(opText({ op: 'beat', text: '结束了心跳，第 2 次耗时 1 分 25 秒' })).toBe('结束第 2 次');
+    expect(opText({ op: 'lost', text: '' })).toBe('心跳中断，释放了');
+    expect(opText({ op: 'claim', text: '' })).toBe('领取了');
   });
 });

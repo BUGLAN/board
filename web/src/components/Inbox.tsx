@@ -556,8 +556,8 @@ export function InboxPage() {
             <div className="ib-empty">
               {all?.length ? (
                 <>
+                  <Icon name="filter" />
                   <b>没有符合的条目</b>
-                  <span>换个词试试，或者清除筛选。</span>
                   <button
                     className="btn sm"
                     type="button"
@@ -577,11 +577,10 @@ export function InboxPage() {
                     <i />
                   </div>
                   <b>全部整理完了</b>
-                  <span>
-                    agent 用 <code>board new --inbox</code> 记下的想法、需求会出现在这里，
-                    <br />
-                    整理清楚后再放进「{home}」。
-                  </span>
+                  <button className="btn sm" type="button" onClick={() => openCreator('inbox')}>
+                    <Icon name="plus" />
+                    记一条
+                  </button>
                 </>
               )}
             </div>
@@ -1878,13 +1877,12 @@ export function LaterPage({ cards, labels, project, path, bulkHost }: { cards: C
             <Icon name="timer" />
           </div>
           <b>没有收起来的条目</b>
-          <span>在「未整理」里往右滑一条，暂时不想处理的就收到这里。</span>
         </div>
       )}
       {cards.length > 0 && list && !list.length && (
         <div className="ib-empty">
+          <Icon name="filter" />
           <b>没有符合的条目</b>
-          <span>换个词试试，或者清除筛选。</span>
           <button className="btn sm" type="button" onClick={() => setFilter('')}>
             清除筛选
           </button>

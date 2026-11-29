@@ -905,7 +905,7 @@ async function openSplitRef(id: number) {
 function ClaimPart({ card: c, on, busy }: { card: Card; on: boolean; busy: boolean }) {
   const start = boardFlow(useData(s => s.board)).home?.name ?? '待办';
   const online = useOnline();
-  // 有人在做：这一次的耗时每秒走；没人在做时只有「完成于 N 分钟前」，30 秒更新一次；详情关着时不更新
+  // 有人在做：这一次的耗时每秒走；没人在做时只有「结束于 N 分钟前」，30 秒更新一次；详情关着时不更新
   const now = useNow(on ? (c.holder ? 1000 : 30_000) : null);
   if (c.column === 'inbox') {
     return (
@@ -1025,8 +1025,8 @@ function RunStats({ t, idle, finishedAt, now }: { t: ReturnType<typeof timing>; 
         异常退出 <b className={cx(t.lost > 0 && 'bad')}>{t.lost}</b>
       </span>
       {finishedAt && now != null && (
-        <span title={`完成于 ${dateTime(finishedAt)}`}>
-          完成于 <b>{since(finishedAt, now)}</b>
+        <span title={`结束于 ${dateTime(finishedAt)}`}>
+          结束于 <b>{since(finishedAt, now)}</b>
         </span>
       )}
     </div>

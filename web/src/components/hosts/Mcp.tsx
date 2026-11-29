@@ -18,7 +18,7 @@ import type { HostInfo, McpServer, McpVar } from '../../lib/types';
 import { cx } from '../../lib/util';
 import { optimistic, useData } from '../../store/data';
 import { confirm, toast, toastError } from '../../store/ui';
-import { Tip, useNow } from '../bits';
+import { EmptyState, Tip, useNow } from '../bits';
 import { Icon } from '../Icon';
 import { AgentIcon } from './bits';
 import { ChipInput } from './ChipInput';
@@ -181,7 +181,18 @@ export function McpSection({ hosts }: { hosts: HostInfo[] }) {
         </div>
       )}
       {!list && !err && <p className="hp-note">正在读取…</p>}
-      {list && !list.length && <p className="hp-note">还没有：点「添加」，或在桌面端「从本机导入」</p>}
+      {list && !list.length && !edit && (
+        <EmptyState
+          icon={<Icon name="terminal" />}
+          text="还没有 MCP 服务器"
+          action={
+            <button className="btn sm" type="button" disabled={!!busy} onClick={() => setEdit({ s: blankMcp(), editing: false })}>
+              <Icon name="plus" />
+              添加
+            </button>
+          }
+        />
+      )}
       {list && list.length > 0 && (
         <div className="sy-list sy-mcp">
           {list.map(s => {

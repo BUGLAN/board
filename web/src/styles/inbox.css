@@ -234,6 +234,7 @@
 .ib-empty b { font-family: var(--f-display); font-size: 17px; color: var(--text-2); }
 .ib-empty code { font-family: var(--f-mono); font-size: 12px; padding: 1px 5px; border-radius: var(--r-xs); background: var(--surface-3); }
 .ib-empty .btn { margin-top: 6px; }
+.ib-empty > svg { width: 24px; height: 24px; color: var(--text-4); }
 .ib-line.sk { cursor: default; }
 .ib-line.sk:hover { background: none; }
 .ib-line.sk + .ib-line.sk { box-shadow: inset 0 1px 0 var(--line); }

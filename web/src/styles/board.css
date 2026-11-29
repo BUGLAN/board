@@ -637,16 +637,10 @@ body.is-dragging, body.is-dragging * { cursor: grabbing !important; user-select:
 .bs-keep .switch { margin-top: 1px; }
 .bs-keep-t { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
 .bs-keep-t b { display: flex; align-items: center; font-size: 13.5px; font-weight: 600; color: var(--text); }
-.bs-keep-t > span { font-size: 12px; line-height: 1.55; color: var(--text-2); }
 
 /* 每个状态的排序依据 */
 .bs-rules { margin-top: 10px; border-radius: var(--r-md); box-shadow: inset 0 0 0 1px var(--line); }
 .bs-rules-h { display: flex; align-items: center; justify-content: space-between; height: 30px; padding: 0 10px 0 12px; font-size: 11px; color: var(--text-3); border-bottom: 1px solid var(--line); }
-.bs-rules-off {
-  display: flex; align-items: center; gap: 8px; padding: 9px 12px; font-size: 12px; color: var(--text-2);
-  border-bottom: 1px solid var(--line); background: color-mix(in srgb, var(--surface-3) 60%, transparent);
-}
-.bs-rules-off svg { width: 14px; height: 14px; flex: none; color: var(--text-3); }
 .bs-rule { --c: var(--c-todo); display: flex; align-items: center; gap: 8px; min-height: 44px; padding: 6px 8px 6px 12px; transition: background-color var(--dur-2), opacity var(--dur-3); }
 .bs-rule + .bs-rule { border-top: 1px solid var(--line); }
 .bs-rule.cur { background: color-mix(in srgb, var(--c) 8%, transparent); }
@@ -679,7 +673,6 @@ body.is-dragging, body.is-dragging * { cursor: grabbing !important; user-select:
 .bs-badge.live { color: color-mix(in oklab, var(--brand), var(--ink)); background: var(--brand-soft); }
 .bs-thumb { height: 96px; padding: 6px; border-radius: var(--r-sm); background: var(--surface-2); box-shadow: inset 0 0 0 1px var(--line); overflow: hidden; }
 .bs-thumb.empty { display: grid; place-items: center; font-size: 11.5px; color: var(--text-3); background: transparent; box-shadow: none; border: 1px dashed var(--line-2); }
-.bs-lay-s { min-height: 2.9em; font-size: 11.5px; line-height: 1.45; color: var(--text-3); }
 .bs-lay .btn { width: 100%; }
 
 /* 白板设置末尾：代码仓库、标签是项目的，一行去项目设置 */
@@ -878,17 +871,6 @@ section.cc > .cc-form { margin-bottom: 4px; border-radius: var(--r-md); box-shad
 .bs-seg[data-scene="same"] .seg-pill { transform: translateX(100%); }
 .bs-stage, .bs-pv-map { padding: 10px; border-radius: var(--r-md); background: color-mix(in srgb, var(--bg) 65%, transparent); box-shadow: inset 0 0 0 1px var(--line); }
 .bs-stage { position: relative; min-height: 236px; }
-.bs-steps { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 7px; }
-.bs-steps li { display: flex; gap: 9px; font-size: 12px; line-height: 18px; color: var(--text-3); transition: color var(--dur-2); }
-.bs-steps li i {
-  flex: none; width: 18px; height: 18px; border-radius: 50%; display: grid; place-items: center; font-style: normal;
-  font-family: var(--f-mono); font-size: 10.5px; font-weight: 600; color: var(--text-3); background: var(--surface-3);
-  transition: background-color var(--dur-2), color var(--dur-2);
-}
-.bs-steps li.on { color: var(--text); }
-.bs-steps li.on i { color: #fff; background: var(--brand); }
-.bs-steps li.done i { color: color-mix(in oklab, var(--brand), var(--ink)); background: color-mix(in srgb, var(--brand) 22%, transparent); }
-.bs-pv-note { font-size: 11px; line-height: 1.5; color: var(--text-3); }
 .bs-pv-txt { font-size: 12.5px; line-height: 1.6; color: var(--text-2); }
 .bs-phase { display: flex; align-items: center; gap: 6px; font-size: 11.5px; color: var(--text-3); }
 .bs-phase span { padding: 1px 8px; border-radius: 999px; transition: color var(--dur-2), background-color var(--dur-2), box-shadow var(--dur-2); }
