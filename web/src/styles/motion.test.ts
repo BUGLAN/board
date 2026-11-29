@@ -88,11 +88,12 @@ describe('常驻的循环动画', () => {
     const pref = stopped(settings.slice(settings.indexOf('/* ---------------- 偏好：减弱动效'), settings.indexOf('@media (prefers-reduced-motion: reduce)')))
       .filter(s => s.startsWith(':root[data-motion="reduced"] '))
       .map(s => s.replace(':root[data-motion="reduced"] ', ''));
+    // 系统那一份每个选择器前面加了 :root（抬高优先级、不用 !important，default/main#757），比较时去掉
     const system = [
       ...stopped(all(settings, '@media (prefers-reduced-motion: reduce)')),
       ...stopped(all(read('layout.css'), '@media (prefers-reduced-motion: reduce)')),
-    ];
-    expect(pref).toEqual(expect.arrayContaining(['.logo i', '.card.doing::before', '.col-dot', '.pj-elsewhere', '.pj-live i', '.pt-live i']));
+    ].map(s => s.replace(/^:root /, ''));
+    expect(pref).toEqual(expect.arrayContaining(['.logo i', '.card.doing::before', '.col:has(.card.doing) .col-dot', '.pj-elsewhere', '.pj-live i', '.pt-live i']));
     for (const s of pref) expect(system, `系统减少动态效果时 ${s} 没停`).toContain(s);
   });
 });

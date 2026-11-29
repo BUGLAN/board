@@ -27,6 +27,7 @@ html[data-titlebar="custom"] .topbar { padding-right: 0; }
 .win-btn svg * { vector-effect: non-scaling-stroke; }
 .win-btn:hover { color: var(--text); background: color-mix(in srgb, var(--text) 7%, transparent); }
 .win-btn:active { background: color-mix(in srgb, var(--text) 12%, transparent); }
+/* Windows 标题栏的关闭按钮：照系统的红色写死，不随主题、项目颜色变 */
 .win-btn.close:hover { color: #fff; background: #C42B1C; }
 .win-btn.close:active { color: #fff; background: #B22A1B; }
 .win-btn:focus-visible { outline: 2px solid var(--brand); outline-offset: -2px; }
@@ -72,19 +73,19 @@ html[data-titlebar="custom"] .topbar { padding-right: 0; }
   .side-inner { width: 100%; }
   .side-resize { display: none; }
   .side-head { height: 48px; padding: 0 16px; }
-  .side-title { font-size: 13px; }
+  .side-title { font-size: var(--fs-md); }
   .capture { margin: 0 14px 12px; }
 
   .activitybar {
-    flex-direction: row; align-items: stretch; gap: 4px; padding: 5px 12px env(safe-area-inset-bottom);
+    flex-direction: row; align-items: stretch; gap: var(--sp-2); padding: 5px 12px env(safe-area-inset-bottom);
     border-right: 0; border-top: 1px solid var(--line);
     background: var(--glass-strong);
   }
-  .ab-item { flex: 1; width: auto; height: 50px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; }
+  .ab-item { flex: 1; width: auto; height: 50px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: var(--sp-2); }
   .ab-item svg { width: 22px; height: 22px; }
   .ab-item.on { background: transparent; box-shadow: none; color: color-mix(in oklab, var(--brand), var(--ink)); }
   .ab-item.on svg { transform: translateY(-1px) scale(1.06); }
-  .ab-label { display: block; font-size: 11px; font-weight: 500; }
+  .ab-label { display: block; font-size: var(--fs-xs); font-weight: 500; }
   .ab-spacer, .ab-indicator { display: none; }
 
   .topbar { gap: 10px; padding: 0 12px 0 14px; padding-top: env(safe-area-inset-top); }
@@ -97,12 +98,12 @@ html[data-titlebar="custom"] .topbar { padding-right: 0; }
   /* 状态块不再常驻毛玻璃（#698）：手机上每块一张模糊合成层，滚动、静置都在耗电；底色调得不那么透，背景透上来的少一些 */
   .col { backdrop-filter: none; -webkit-backdrop-filter: none; background: color-mix(in srgb, var(--surface-2) 82%, transparent); }
 
-  .page-head { height: 44px; padding: 0 16px; gap: 8px; }
-  .tab-head { min-height: 44px; gap: 8px; flex-wrap: wrap; }
+  .page-head { height: 44px; padding: 0 16px; gap: var(--sp-4); }
+  .tab-head { min-height: 44px; gap: var(--sp-4); flex-wrap: wrap; }
   .crumbs > span, .crumbs > svg { display: none; }
   .page-actions .btn kbd { display: none; }
   /* 筛选条件：页头放不下时单独占一行 */
-  .page-board .page-head { flex-wrap: wrap; height: auto; min-height: 44px; row-gap: 4px; padding-top: 4px; padding-bottom: 4px; }
+  .page-board .page-head { flex-wrap: wrap; height: auto; min-height: 44px; row-gap: var(--sp-2); padding-top: 4px; padding-bottom: 4px; }
   .page-board .filter-pill { order: 3; flex-basis: 100%; justify-content: space-between; }
   .filter-btn { width: 38px; padding: 0; }
   .filter-btn svg { margin: 0; }
@@ -111,16 +112,16 @@ html[data-titlebar="custom"] .topbar { padding-right: 0; }
   .drawer.board-sheet { height: 80dvh; display: flex; flex-direction: column; }
   .drawer.board-sheet > .side-view { display: flex; flex: 1; min-height: 0; animation: none; }
   .col-tabs {
-    position: relative; z-index: 10; display: flex; gap: 4px; padding: 0 12px 6px; overflow-x: auto; flex: none;
+    position: relative; z-index: 10; display: flex; gap: var(--sp-2); padding: 0 12px 6px; overflow-x: auto; flex: none;
   }
   .ct {
     --c: var(--c-todo);
-    position: relative; z-index: 1; flex: 1 0 auto; display: inline-flex; align-items: center; justify-content: center; gap: 6px;
-    height: 34px; padding: 0 10px; border-radius: var(--r-sm); font-size: 13px; font-weight: 500; color: var(--text-3);
+    position: relative; z-index: 1; flex: 1 0 auto; display: inline-flex; align-items: center; justify-content: center; gap: var(--sp-3);
+    height: 34px; padding: 0 10px; border-radius: var(--r-sm); font-size: var(--fs-md); font-weight: 500; color: var(--text-3);
     transition: color var(--dur-2);
   }
   .ct i { width: 7px; height: 7px; border-radius: var(--r-hair); background: var(--c); opacity: .6; transition: opacity var(--dur-2), transform var(--dur-3) var(--spring); }
-  .ct .n { font-family: var(--f-mono); font-size: 11px; color: var(--text-3); }
+  .ct .n { font-family: var(--f-mono); font-size: var(--fs-xs); color: var(--text-3); }
   .ct.on { color: var(--text); }
   .ct.on i { opacity: 1; transform: scale(1.3); }
   /* 手机：状态块上下排列，不做磁吸 */
@@ -130,8 +131,8 @@ html[data-titlebar="custom"] .topbar { padding-right: 0; }
   .col-head { cursor: default; }
   .wf-bar { margin: 0 12px 8px; overflow-x: auto; }
   .wf-toggle {
-    flex: none; display: flex; align-items: center; gap: 6px; width: calc(100% - 24px); height: 36px; margin: 0 12px 8px; padding: 0 12px;
-    border-radius: var(--r-sm); font-size: 12.5px; color: var(--text-2); background: var(--glass); box-shadow: inset 0 0 0 1px var(--line);
+    flex: none; display: flex; align-items: center; gap: var(--sp-3); width: calc(100% - 24px); height: 36px; margin: 0 12px 8px; padding: 0 12px;
+    border-radius: var(--r-sm); font-size: var(--fs-md); color: var(--text-2); background: var(--glass); box-shadow: inset 0 0 0 1px var(--line);
   }
   .wf-toggle svg { width: 14px; height: 14px; color: var(--text-3); }
   .wf-toggle svg:last-child { margin-left: auto; }
@@ -185,14 +186,14 @@ html[data-titlebar="custom"] .topbar { padding-right: 0; }
   .bs-proj > span { flex-basis: calc(100% - 26px); }
   .bs-proj > .btn { margin-left: 26px; }
   .bs-rules-h { display: none; }
-  .bs-rule { flex-wrap: wrap; row-gap: 6px; padding: 8px 8px 10px 12px; }
+  .bs-rule { flex-wrap: wrap; row-gap: var(--sp-3); padding: 8px 8px 10px 12px; }
   .bs-rule-ctl { flex-basis: 100%; padding-left: 18px; }
   .bs-rule-ctl .input.sel, .bs-rule-ctl .bs-dir { flex: 1; width: auto; }
   .bs-rule .input.sel { height: 36px; }
-  .bs-lays { gap: 6px; }
+  .bs-lays { gap: var(--sp-3); }
   .bs-lay { padding: 7px; }
   .bs-thumb { height: 66px; padding: 4px; }
-  .d-title { font-size: 21px; }
+  .d-title { font-size: var(--fs-2xl); }
 
   /* 设置 */
   .settings { padding: 0 14px 60px; }

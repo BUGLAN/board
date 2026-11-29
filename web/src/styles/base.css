@@ -8,7 +8,7 @@ html, body { height: 100%; }
 html { -webkit-text-size-adjust: 100%; -webkit-font-smoothing: antialiased; -moz-osx-font-smoothing: grayscale; }
 body {
   font-family: var(--f-sans);
-  font-size: 14px;
+  font-size: var(--fs-base);
   line-height: 1.5;
   color: var(--text);
   background: var(--bg);
@@ -33,8 +33,8 @@ a { color: inherit; }
 .atmosphere .grid { --gl: var(--grid-line); }
 .atmosphere .lit {
   --gl: var(--grid-lit);
-  -webkit-mask-image: radial-gradient(260px circle at var(--px, -999px) var(--py, -999px), #000, transparent);
-  mask-image: radial-gradient(260px circle at var(--px, -999px) var(--py, -999px), #000, transparent);
+  -webkit-mask-image: radial-gradient(260px circle at var(--px, -999px) var(--py, -999px), var(--black), transparent);
+  mask-image: radial-gradient(260px circle at var(--px, -999px) var(--py, -999px), var(--black), transparent);
   opacity: 0; transition: opacity var(--dur-3) var(--ease-out);
 }
 .atmosphere[data-lit] .lit { opacity: 1; }
@@ -68,13 +68,14 @@ a { color: inherit; }
 
 /* ---- 焦点 ---- */
 :focus { outline: none; }
-:focus-visible { outline: 2px solid color-mix(in srgb, var(--brand) 70%, transparent); outline-offset: 2px; border-radius: var(--r-xs); }
+/* 不带 border-radius：outline 跟着元素自己的圆角画，没设圆角的元素聚焦时不会被改成圆角（default/main#757） */
+:focus-visible { outline: 2px solid color-mix(in srgb, var(--brand) 70%, transparent); outline-offset: 2px; }
 /* 自带焦点样式的输入框不再叠加 outline */
 input:focus-visible, textarea:focus-visible { outline: none; }
 /* 「跳到主内容」（#523）：平时视觉上隐藏（读屏仍能读到），聚焦时出现在左上角最上层；深浅色都用 surface 底 + 正文色 */
 .skip-link {
   position: fixed; top: 8px; left: 8px; z-index: 10000; padding: 8px 14px; border-radius: var(--r-sm);
-  font-size: 13px; font-weight: 600; color: var(--text); background: var(--surface); box-shadow: var(--shadow-3), inset 0 0 0 1px var(--line);
+  font-size: var(--fs-md); font-weight: 600; color: var(--text); background: var(--surface); box-shadow: var(--shadow-3), inset 0 0 0 1px var(--line);
   text-decoration: none;
 }
 .skip-link:not(:focus) { width: 1px; height: 1px; padding: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; box-shadow: none; }
@@ -86,11 +87,11 @@ input:focus-visible, textarea:focus-visible { outline: none; }
   --btn-bg: var(--surface);
   --btn-fg: var(--text);
   --btn-line: var(--line-2);
-  position: relative; display: inline-flex; align-items: center; justify-content: center; gap: 7px;
+  position: relative; display: inline-flex; align-items: center; justify-content: center; gap: var(--sp-4);
   height: 34px; padding: 0 13px; border-radius: var(--r-sm);
   background: var(--btn-bg); color: var(--btn-fg);
   box-shadow: inset 0 0 0 1px var(--btn-line), var(--shadow-1);
-  font-size: 13px; font-weight: 500; white-space: nowrap; user-select: none;
+  font-size: var(--fs-md); font-weight: 500; white-space: nowrap; user-select: none;
   transition: transform var(--dur-1) var(--ease-out), background-color var(--dur-2) var(--ease-out), box-shadow var(--dur-2) var(--ease-out), color var(--dur-2);
 }
 .btn:hover { --btn-bg: var(--surface-2); --btn-line: var(--line-3); }
@@ -98,20 +99,23 @@ input:focus-visible, textarea:focus-visible { outline: none; }
 .btn[disabled] { opacity: .45; pointer-events: none; }
 .btn svg { width: 15px; height: 15px; margin-left: -2px; }
 .btn.sm svg { width: 14px; height: 14px; }
-.btn.sm { height: 28px; padding: 0 10px; font-size: 12px; border-radius: var(--r-sm); }
+.btn.sm { height: 28px; padding: 0 10px; font-size: var(--fs-sm); border-radius: var(--r-sm); }
 /* 触屏：按钮、分段切换至少 36px 高，手指点得准 */
 @media (pointer: coarse) {
   .btn, .btn.sm { height: auto; min-height: 36px; }
   .segmented button, .desc-tabs button { height: 36px; }
+  /* 小图标按钮、开关、标签胶囊：点按区域至少 32px，用透明的外扩（::before），看上去的大小不变（default/main#757） */
+  .switch, .lb { position: relative; }
+  :is(.icon-btn.sm, .switch, .lb)::before { content: ""; position: absolute; left: 50%; top: 50%; width: max(100%, 32px); height: max(100%, 32px); transform: translate(-50%, -50%); }
 }
 .btn.primary { --btn-bg: var(--invert); --btn-fg: var(--invert-text); --btn-line: transparent; }
 .btn.primary:hover { --btn-bg: color-mix(in srgb, var(--invert) 86%, var(--brand)); }
 .btn.brand { --btn-bg: var(--brand); --btn-fg: var(--brand-fg); --btn-line: transparent; box-shadow: 0 6px 18px -6px color-mix(in srgb, var(--brand) 70%, transparent); }
-.btn.brand:hover { --btn-bg: color-mix(in srgb, var(--brand) 88%, #fff); }
+.btn.brand:hover { --btn-bg: color-mix(in srgb, var(--brand) 88%, var(--white)); }
 .btn.danger { --btn-fg: var(--danger); }
 .btn.danger:hover { --btn-bg: var(--danger-soft); --btn-line: color-mix(in srgb, var(--danger) 40%, transparent); }
-.btn.danger-solid { --btn-bg: var(--danger); --btn-fg: #fff; --btn-line: transparent; }
-.btn.danger-solid:hover { --btn-bg: color-mix(in srgb, var(--danger) 86%, #000); }
+.btn.danger-solid { --btn-bg: var(--danger); --btn-fg: var(--danger-fg); --btn-line: transparent; }
+.btn.danger-solid:hover { --btn-bg: color-mix(in srgb, var(--danger) 86%, var(--black)); }
 .btn.ghost { --btn-bg: transparent; --btn-line: transparent; box-shadow: none; }
 .btn.ghost:hover { --btn-bg: var(--surface-3); }
 
@@ -131,11 +135,15 @@ input:focus-visible, textarea:focus-visible { outline: none; }
 /* ---- Tooltip（data-tip）：全站共用 body 上的一个浮层（components/bits FloatTips） ----
    浮层用 popover 的 top layer 画，放在所有卡片、弹窗、操作栏和滚动区域之上；位置由 lib/tooltip 按视口翻转、夹紧。
    z-index 只给不支持 popover 的浏览器兜底，不能靠逐个组件加 z-index 来抢层级 */
+/* 提示浮层的样子：整个界面只有这一套（default/main#757）——全站的 data-tip、大盘图表的悬停（.sp-tip、.pg-tip）、
+   接单时段的拖动提示（.sd-tip）都用它，各自只管自己的位置 */
+:is(.float-tip, .sp-tip, .pg-tip, .sd-tip) {
+  padding: 5px 8px; border-radius: var(--r-xs); background: var(--invert); color: var(--invert-text); box-shadow: var(--shadow-2);
+  font-size: var(--fs-sm); font-weight: 500; letter-spacing: .01em; line-height: 1.45;
+}
 .float-tip {
   position: fixed; inset: auto; z-index: 1000; margin: 0; border: 0; max-width: min(320px, calc(100vw - 16px));
-  width: max-content; pointer-events: none;
-  padding: 5px 8px; border-radius: var(--r-xs); background: var(--invert); color: var(--invert-text);
-  font-size: 11.5px; font-weight: 500; white-space: pre-wrap; overflow-wrap: anywhere; letter-spacing: .01em; line-height: 1.45;
+  width: max-content; pointer-events: none; white-space: pre-wrap; overflow-wrap: anywhere;
   animation: float-tip-in var(--dur-2) var(--ease-out) both;
 }
 .float-tip[data-placed="false"] { visibility: hidden; }
@@ -148,20 +156,20 @@ input:focus-visible, textarea:focus-visible { outline: none; }
    触屏和窄屏上所有输入框都用 16px（各处给输入框写的小字号都盖掉，所以要 !important）；本来就更大的（卡片标题）不动。
    桌面宽屏不变；不用 viewport 的 maximum-scale（安卓上会禁掉双指缩放） */
 @media (pointer: coarse), (max-width: 480px) {
-  :is(input, textarea, select, [contenteditable="true"], [contenteditable=""]):not(.d-title) { font-size: 16px !important; }
+  :is(input, textarea, select, [contenteditable="true"], [contenteditable=""]):not(.d-title) { font-size: var(--fs-xl) !important; }
 }
 
 /* ---- 输入 ---- */
 .input, .textarea {
   width: 100%; border: 0; border-radius: var(--r-sm); background: var(--surface-2);
-  box-shadow: inset 0 0 0 1px var(--line); padding: 9px 11px; font-size: 13.5px; color: var(--text);
+  box-shadow: inset 0 0 0 1px var(--line); padding: 9px 11px; font-size: var(--fs-base); color: var(--text);
   transition: box-shadow var(--dur-2) var(--ease-out), background-color var(--dur-2);
 }
 .input::placeholder, .textarea::placeholder { color: var(--text-3); }
 .input:focus, .textarea:focus { background: var(--surface); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--brand) 55%, transparent), 0 0 0 4px var(--brand-soft); }
 .textarea { resize: none; line-height: 1.55; min-height: 70px; }
 /* 选择框（components/bits Select）：代替系统的 <select>，箭头是项目自己的图标，各平台长得一样；点开的列表是 .ctx.ctx-select */
-.input.sel { display: inline-flex; align-items: center; justify-content: space-between; gap: 6px; width: auto; max-width: 100%; text-align: left; white-space: nowrap; cursor: pointer; }
+.input.sel { display: inline-flex; align-items: center; justify-content: space-between; gap: var(--sp-3); width: auto; max-width: 100%; text-align: left; white-space: nowrap; cursor: pointer; }
 .sel-v { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .sel > svg { flex: none; width: 13px; height: 13px; margin-right: -1px; color: var(--text-3); transition: transform var(--dur-2) var(--ease-out), color var(--dur-1); }
 .sel:hover:not(:disabled) { box-shadow: inset 0 0 0 1px var(--line-3); }
@@ -169,6 +177,7 @@ input:focus-visible, textarea:focus-visible { outline: none; }
 .sel.open > svg { transform: rotate(180deg); }
 .sel.open, .sel:focus-visible { background: var(--surface); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--brand) 55%, transparent), 0 0 0 4px var(--brand-soft); outline: none; }
 .sel:disabled { opacity: .5; cursor: not-allowed; }
+/* 校验没过：红框要盖过输入框聚焦时的描边，所以要 !important */
 .invalid { animation: shake .42s var(--ease-out); box-shadow: inset 0 0 0 1px var(--danger), 0 0 0 4px var(--danger-soft) !important; }
 @keyframes shake {
   0%, 100% { transform: translateX(0); }
@@ -181,17 +190,17 @@ input:focus-visible, textarea:focus-visible { outline: none; }
 /* ---- kbd / chip / code ---- */
 kbd, .kbd {
   display: inline-grid; place-items: center; min-width: 19px; height: 19px; padding: 0 5px;
-  border-radius: var(--r-xs); font-family: var(--f-mono); font-size: 11px; font-weight: 500; color: var(--text-3);
+  border-radius: var(--r-xs); font-family: var(--f-mono); font-size: var(--fs-xs); font-weight: 500; color: var(--text-3);
   background: var(--surface); box-shadow: inset 0 0 0 1px var(--line-2), 0 1px 0 var(--line-2);
 }
 .chip {
-  display: inline-flex; align-items: center; gap: 5px; height: 22px; padding: 0 8px; border-radius: 999px;
-  font-size: 11.5px; font-weight: 500; color: var(--text-2); background: var(--surface-3); white-space: nowrap;
+  display: inline-flex; align-items: center; gap: var(--sp-3); height: 22px; padding: 0 8px; border-radius: 999px;
+  font-size: var(--fs-sm); font-weight: 500; color: var(--text-2); background: var(--surface-3); white-space: nowrap;
 }
 .chip .dot { width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
 .code-chip {
   display: inline-flex; align-items: center; height: 20px; padding: 0 6px; border-radius: var(--r-xs);
-  font-family: var(--f-mono); font-size: 11px; font-weight: 500; letter-spacing: .02em;
+  font-family: var(--f-mono); font-size: var(--fs-xs); font-weight: 500; letter-spacing: .02em;
   color: var(--danger-text); background: var(--danger-soft);
 }
 .mono { font-family: var(--f-mono); }
@@ -202,11 +211,11 @@ kbd, .kbd {
   position: relative; display: inline-grid; place-items: center; flex: none;
   width: 22px; height: 22px; border-radius: 50%;
   /* 身份色都偏亮：字母用深色（对比度 ≥ 6:1）；人和系统的底色是灰色，字母用面板色 */
-  font-family: var(--f-display); font-size: 11.5px; font-weight: 700; line-height: 1; color: var(--avatar-fg, #18181A);
-  background: radial-gradient(120% 120% at 30% 20%, color-mix(in srgb, var(--c) 70%, #fff), var(--c) 55%, color-mix(in srgb, var(--c) 70%, #000));
+  font-family: var(--f-display); font-size: var(--fs-sm); font-weight: 700; line-height: 1; color: var(--avatar-fg, var(--on-bright));
+  background: radial-gradient(120% 120% at 30% 20%, color-mix(in srgb, var(--c) 70%, var(--white)), var(--c) 55%, color-mix(in srgb, var(--c) 70%, var(--black)));
   box-shadow: 0 0 0 2px var(--surface), 0 2px 6px -1px color-mix(in srgb, var(--c) 60%, transparent);
 }
-.avatar.lg { width: 38px; height: 38px; font-size: 18px; }
+.avatar.lg { width: 38px; height: 38px; font-size: var(--fs-2xl); }
 .avatar.human { --c: var(--text-2); --avatar-fg: var(--surface); }
 /* 登录后的「人」是 GitHub 头像：图片填满圆形、按原比例裁切，不撑破各处的小尺寸头像 */
 .avatar.photo { overflow: hidden; }
@@ -255,4 +264,15 @@ kbd, .kbd {
 /* 区块里的空状态（bits EmptyState）：图标 + 一句话 + 按钮（default/main#753） */
 .empty-state { display: flex; flex-direction: column; align-items: center; gap: 10px; padding: 26px 16px; text-align: center; }
 .empty-state > svg { width: 24px; height: 24px; color: var(--text-4); }
-.empty-state > b { font-size: 13px; font-weight: 600; color: var(--text-2); }
+.empty-state > b { font-size: var(--fs-md); font-weight: 600; color: var(--text-2); }
+
+/* 转圈（加载中、保存中）：整个界面只有这一份，都是 .8s 一圈（default/main#757） */
+@keyframes spin { to { transform: rotate(360deg); } }
+
+/* 拖动卡片、拖状态块、调宽、连线时整页一个光标、不选中文字：要盖过每个元素自己的 cursor，所以要 !important（default/main#757 合成一条） */
+body.tile-moving, body.is-dragging { --drag-cursor: grabbing; }
+body.tile-sizing { --drag-cursor: ew-resize; }
+body.is-resizing { --drag-cursor: col-resize; }
+.connecting { --drag-cursor: crosshair; }
+:is(body.tile-moving, body.tile-sizing, body.is-dragging, body.is-resizing, .connecting),
+:is(body.tile-moving, body.tile-sizing, body.is-dragging, body.is-resizing, .connecting) * { cursor: var(--drag-cursor) !important; user-select: none !important; }

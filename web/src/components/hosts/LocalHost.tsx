@@ -312,7 +312,7 @@ export function LocalHostPanel({ h }: { h: HostInfo }) {
               <b>开机时自动启动</b>
               <span>登录系统时在后台启动桌面端：不弹窗口，只显示托盘 / Dock 图标，照常接任务</span>
             </div>
-            <button className={cx('toggle', autoOn && 'on')} type="button" role="switch" aria-checked={autoOn} aria-label="开机时自动启动" onClick={() => void toggleAuto()}>
+            <button className={cx('switch', autoOn && 'on')} type="button" role="switch" aria-checked={autoOn} aria-label="开机时自动启动" onClick={() => void toggleAuto()}>
               <i />
             </button>
           </div>

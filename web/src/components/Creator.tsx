@@ -783,7 +783,7 @@ export function Creator() {
               <label className="cr-keep" title="创建后清空，继续录入下一条">
                 <button
                   type="button"
-                  className={cx('toggle', keep && 'on')}
+                  className={cx('switch', keep && 'on')}
                   role="switch"
                   aria-checked={keep}
                   aria-label="连续新建"

@@ -4,13 +4,13 @@
 
 /* 启动 / 连不上服务 */
 .boot {
-  flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px;
-  color: var(--text-3); font-size: 13px; text-align: center; padding: 24px;
+  flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: var(--sp-5);
+  color: var(--text-3); font-size: var(--fs-md); text-align: center; padding: 24px;
   animation: enter-up var(--dur-4) var(--ease-out) both;
 }
 .boot .logo { width: 44px; height: 44px; padding: 10px 9px; border-radius: var(--r-md); }
-.boot b { font-family: var(--f-display); font-size: 16px; color: var(--text); }
-.boot code { font-family: var(--f-mono); font-size: 12px; padding: 4px 10px; border-radius: var(--r-sm); color: var(--term-text); background: var(--term-bg); }
+.boot b { font-family: var(--f-display); font-size: var(--fs-xl); color: var(--text); }
+.boot code { font-family: var(--f-mono); font-size: var(--fs-sm); padding: 4px 10px; border-radius: var(--r-sm); color: var(--term-text); background: var(--term-bg); }
 
 /* Markdown 任务列表：marked 输出的 ul 里只有任务项时去掉缩进 */
 .md ul.tasks { padding-left: 1.3em; }
@@ -25,7 +25,7 @@
 
 /* Agent → 接入 agent：skill 调用不是 shell 命令，不显示 $ */
 .code-line.plain code::before { content: none; }
-.set-card .set-p kbd { font-size: 11px; }
+.set-card .set-p kbd { font-size: var(--fs-xs); }
 
 /* 登录页（也用来显示「正在连接」） */
 .login { position: relative; z-index: 1; min-height: 100dvh; display: grid; place-items: center; padding: 24px 16px; }
@@ -39,10 +39,10 @@
   animation: enter-up var(--dur-4) var(--ease-out) both;
 }
 .login-card .logo { width: 48px; height: 48px; padding: 11px 10px; border-radius: var(--r-md); }
-.login-card h1 { font-family: var(--f-display); font-weight: 800; font-size: 26px; letter-spacing: -.02em; }
-.login-card p { font-size: 13.5px; line-height: 1.6; color: var(--text-2); text-wrap: pretty; }
-.login-err { width: 100%; padding: 9px 12px; border-radius: var(--r-sm); font-size: 12.5px; line-height: 1.5; text-align: left; color: var(--danger-text); background: var(--danger-soft); }
-.login-btn { width: 100%; height: 40px; margin-top: 4px; font-size: 14px; text-decoration: none; }
+.login-card h1 { font-family: var(--f-display); font-weight: 800; font-size: var(--fs-3xl); letter-spacing: -.02em; }
+.login-card p { font-size: var(--fs-base); line-height: 1.6; color: var(--text-2); text-wrap: pretty; }
+.login-err { width: 100%; padding: 9px 12px; border-radius: var(--r-sm); font-size: var(--fs-md); line-height: 1.5; text-align: left; color: var(--danger-text); background: var(--danger-soft); }
+.login-btn { width: 100%; height: 40px; margin-top: 4px; font-size: var(--fs-base); text-decoration: none; }
 .login-btn svg { width: 17px; height: 17px; }
 /* 桌面端：在浏览器里登录，等结果 */
 .login-btn.waiting { cursor: default; gap: 10px; --btn-bg: color-mix(in srgb, var(--invert) 82%, transparent); }
@@ -50,35 +50,34 @@
 .login-spin {
   width: 14px; height: 14px; flex: none; border-radius: 50%;
   border: 2px solid currentColor; border-right-color: transparent; opacity: .75;
-  animation: login-spin .8s linear infinite;
+  animation: spin .8s linear infinite;
 }
-@keyframes login-spin { to { transform: rotate(360deg); } }
-.login-card .login-hint { font-size: 12.5px; line-height: 1.6; color: var(--text-3); }
+.login-card .login-hint { font-size: var(--fs-md); line-height: 1.6; color: var(--text-3); }
 .login-retry { margin-left: 4px; padding: 0; color: var(--text-2); font-weight: 500; text-decoration: underline; text-underline-offset: 3px; text-decoration-color: var(--line-3); }
 .login-retry:hover { color: var(--text); text-decoration-color: currentColor; }
 
 /* 设置 · 账号；Agent → 访问令牌 */
 .acct-avatar { width: 34px; height: 34px; flex: none; border-radius: 50%; box-shadow: 0 0 0 1px var(--line-2); }
-.set-sub { display: flex; align-items: center; gap: 8px; margin: 18px 0 6px; font-size: 13.5px; font-weight: 600; }
+.set-sub { display: flex; align-items: center; gap: var(--sp-4); margin: 18px 0 6px; font-size: var(--fs-base); font-weight: 600; }
 .set-sub svg { width: 15px; height: 15px; color: var(--text-3); }
 .token-list { list-style: none; margin: 0 0 10px; padding: 0; border-radius: var(--r-md); overflow: hidden; box-shadow: inset 0 0 0 1px var(--line); }
-.token-list li { display: flex; align-items: center; gap: 12px; padding: 10px 12px; }
+.token-list li { display: flex; align-items: center; gap: var(--sp-5); padding: 10px 12px; }
 .token-list li + li { border-top: 1px solid var(--line); }
 .token-list li > svg { width: 16px; height: 16px; flex: none; color: var(--text-3); }
 .token-main { flex: 1; min-width: 0; }
-.token-main b { display: block; font-size: 13px; font-weight: 500; }
-.token-main span { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; color: var(--text-3); }
-.token-main code { font-family: var(--f-mono); font-size: 11.5px; }
-.token-list li.token-empty { justify-content: center; font-size: 12.5px; color: var(--text-3); }
-.token-new { display: flex; gap: 8px; margin-bottom: 14px; }
+.token-main b { display: block; font-size: var(--fs-md); font-weight: 500; }
+.token-main span { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--fs-sm); color: var(--text-3); }
+.token-main code { font-family: var(--f-mono); font-size: var(--fs-sm); }
+.token-list li.token-empty { justify-content: center; font-size: var(--fs-md); color: var(--text-3); }
+.token-new { display: flex; gap: var(--sp-4); margin-bottom: 14px; }
 .token-new .input { flex: 1; min-width: 0; height: 32px; }
 .token-fresh { margin-bottom: 10px; padding: 12px; border-radius: var(--r-md); background: var(--brand-soft); }
-.token-fresh b { display: block; margin-bottom: 8px; font-size: 12.5px; font-weight: 500; }
+.token-fresh b { display: block; margin-bottom: 8px; font-size: var(--fs-md); font-weight: 500; }
 .token-fresh .code-block { margin-bottom: 8px; }
-.env-cmd-note { margin: -2px 0 10px; font-size: 12px; color: var(--text-3); }
-.env-apply { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 10px; margin-bottom: 10px; }
+.env-cmd-note { margin: -2px 0 10px; font-size: var(--fs-sm); color: var(--text-3); }
+.env-apply { display: flex; align-items: center; flex-wrap: wrap; gap: var(--sp-3) 10px; margin-bottom: 10px; }
 .env-apply .btn { flex: none; }
-.env-apply span { flex: 1 1 220px; font-size: 12.5px; color: var(--text-2); }
+.env-apply span { flex: 1 1 220px; font-size: var(--fs-md); color: var(--text-2); }
 .token-fresh .code-line code { min-width: 0; }
 
 /* ---------------- 附件（PRD §5） ---------------- */
@@ -96,7 +95,7 @@
 .md a.file-link[data-text] { cursor: zoom-in; }
 
 /* 卡片详情：附件列表 */
-.att-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; }
+.att-list { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--sp-2); }
 .att-list li { display: grid; grid-template-columns: 36px minmax(0, 1fr) auto; align-items: center; gap: 10px; padding: 4px 6px 4px 4px; border-radius: var(--r-sm); }
 .att-list li:hover { background: var(--surface-2); }
 .att-thumb {
@@ -106,11 +105,11 @@
 .att-thumb img { width: 100%; height: 100%; object-fit: cover; }
 .att-thumb.file { cursor: default; color: var(--text-3); }
 .att-thumb.file svg { width: 17px; height: 17px; }
-.att-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; color: var(--text); text-decoration: none; }
+.att-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--fs-md); color: var(--text); text-decoration: none; }
 .att-name:hover { text-decoration: underline; text-underline-offset: 3px; }
-.att-meta { font-size: 11.5px; color: var(--text-3); white-space: nowrap; }
+.att-meta { font-size: var(--fs-sm); color: var(--text-3); white-space: nowrap; }
 
-/* 拖入文件时高亮输入框 */
+/* 拖入文件时高亮输入框：要盖过输入框聚焦、悬停时的描边，所以要 !important */
 .drop-on .textarea, .comment-box.drop-on {
   box-shadow: inset 0 0 0 1.5px var(--brand), 0 0 0 4px var(--brand-soft) !important;
 }
@@ -127,23 +126,23 @@
    遮罩、模糊和淡入都放在这一层，切换图片时它不重新挂载（default/main#328：切图时整屏闪） */
 .lightbox {
   position: fixed; inset: 0; z-index: 400; display: grid; grid-template: minmax(0, 1fr) / minmax(0, 1fr); place-items: center; padding: 40px 24px 84px;
-  background: rgba(8, 8, 10, .8); backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px);
+  background: var(--lightbox-bg); backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px);
   cursor: zoom-out; animation: lb-in var(--dur-3) var(--ease-out) both;
 }
 /* 图片那一层占满可视区、图片叠放在格子正中：新图解码好之前，上一张仍原样垫在下面 */
 .lb-stage { display: grid; grid-template: minmax(0, 1fr) / minmax(0, 1fr); place-items: center; width: 100%; height: 100%; min-width: 0; min-height: 0; }
 .lb-stage > * { grid-area: 1 / 1; }
-.lightbox .lb-img { display: block; min-width: 0; min-height: 0; max-width: 100%; max-height: 100%; object-fit: contain; border-radius: var(--r-sm); box-shadow: 0 30px 80px rgba(0, 0, 0, .5); }
+.lightbox .lb-img { display: block; min-width: 0; min-height: 0; max-width: 100%; max-height: 100%; object-fit: contain; border-radius: var(--r-sm); box-shadow: var(--shadow-3); }
 .lb-bar {
   position: absolute; left: 50%; bottom: 22px; transform: translateX(-50%); max-width: calc(100% - 32px);
-  display: flex; align-items: center; gap: 8px; padding: 6px 6px 6px 14px; border-radius: var(--r-md); cursor: default;
-  font-size: 12.5px; color: var(--text-2); background: var(--glass-strong); box-shadow: var(--shadow-3);
+  display: flex; align-items: center; gap: var(--sp-4); padding: 6px 6px 6px 14px; border-radius: var(--r-md); cursor: default;
+  font-size: var(--fs-md); color: var(--text-2); background: var(--glass-strong); box-shadow: var(--shadow-3);
 }
 .lb-bar .lb-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 50vw; }
 /* 多张图片：上一张 / 位置 / 下一张，在文件名右边 */
-.lb-nav { display: flex; align-items: center; gap: 2px; padding-left: 8px; margin-left: 2px; border-left: 1px solid var(--line-2); }
+.lb-nav { display: flex; align-items: center; gap: var(--sp-1); padding-left: 8px; margin-left: 2px; border-left: 1px solid var(--line-2); }
 .lb-nav .icon-btn:disabled { opacity: .35; cursor: default; }
-.lb-pos { min-width: 44px; text-align: center; font-family: var(--f-mono); font-size: 12px; color: var(--text-2); font-variant-numeric: tabular-nums; }
+.lb-pos { min-width: 44px; text-align: center; font-family: var(--f-mono); font-size: var(--fs-sm); color: var(--text-2); font-variant-numeric: tabular-nums; }
 .lightbox .lb-img { animation: lb-img-in var(--dur-2) var(--ease-out) both; }
 /* 垫在下面的上一张不参与淡入，也不能把新图的鼠标操作挡住 */
 .lightbox .lb-img.lb-prev { animation: none; box-shadow: none; pointer-events: none; }
@@ -161,24 +160,24 @@
   border-radius: var(--r-lg); background: var(--surface); box-shadow: inset 0 0 0 1px var(--line), var(--shadow-3);
   animation: enter-up var(--dur-3) var(--ease-out) both;
 }
-.tv-head { display: flex; align-items: center; gap: 8px; flex: none; min-height: 52px; padding: 8px 10px 8px 18px; box-shadow: inset 0 -1px 0 var(--line); }
+.tv-head { display: flex; align-items: center; gap: var(--sp-4); flex: none; min-height: 52px; padding: 8px 10px 8px 18px; box-shadow: inset 0 -1px 0 var(--line); }
 .tv-head > svg { flex: none; width: 16px; height: 16px; color: var(--text-3); }
-.tv-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 14px; font-weight: 600; color: var(--text); }
-.tv-meta { flex: none; font-size: 11.5px; color: var(--text-3); }
+.tv-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--fs-base); font-weight: 600; color: var(--text); }
+.tv-meta { flex: none; font-size: var(--fs-sm); color: var(--text-3); }
 .tv-head .spacer { flex: 1; }
 .tv-note {
-  display: flex; align-items: center; gap: 8px; flex: none; padding: 8px 18px; font-size: 12.5px; color: var(--warn-text);
+  display: flex; align-items: center; gap: var(--sp-4); flex: none; padding: 8px 18px; font-size: var(--fs-md); color: var(--warn-text);
   background: color-mix(in srgb, var(--warn-text) 8%, transparent); box-shadow: inset 0 -1px 0 var(--line);
 }
 .tv-note svg { flex: none; width: 14px; height: 14px; }
 .tv-body {
   flex: 1; min-height: 0; margin: 0; padding: 16px 18px 24px; overflow: auto; outline: none;
-  font-family: var(--f-mono); font-size: 12.5px; line-height: 1.65; color: var(--text); tab-size: 4;
+  font-family: var(--f-mono); font-size: var(--fs-md); line-height: 1.65; color: var(--text); tab-size: 4;
   white-space: pre-wrap; overflow-wrap: anywhere; background: var(--surface-2);
 }
-.tv-loading { display: grid; gap: 12px; padding: 20px 18px; }
-.tv-empty { display: grid; place-content: center; justify-items: center; gap: 6px; flex: 1; font-size: 13px; color: var(--text-3); }
-.tv-empty b { font-size: 14px; color: var(--text-2); }
+.tv-loading { display: grid; gap: var(--sp-5); padding: 20px 18px; }
+.tv-empty { display: grid; place-content: center; justify-items: center; gap: var(--sp-3); flex: 1; font-size: var(--fs-md); color: var(--text-3); }
+.tv-empty b { font-size: var(--fs-base); color: var(--text-2); }
 @media (max-width: 760px) {
   .tv-wrap { padding: 0; place-items: stretch; }
   .tv { width: 100%; height: 100%; border-radius: 0; }
@@ -205,9 +204,9 @@
 /* 还在新建的临时卡片：没有编号、不能打开和拖动 */
 .card.draft .card-id, .card.draft .ct-id { letter-spacing: .12em; }
 /* 详情头部：这张卡片有还没确认的修改 */
-.d-saving { display: inline-flex; align-items: center; gap: 5px; margin-left: 8px; font-size: 11.5px; color: var(--text-3); opacity: 0; transition: opacity var(--dur-2) var(--ease-out); }
+.d-saving { display: inline-flex; align-items: center; gap: var(--sp-3); margin-left: 8px; font-size: var(--fs-sm); color: var(--text-3); opacity: 0; transition: opacity var(--dur-2) var(--ease-out); }
 .d-saving.on { opacity: 1; transition-delay: 240ms; }
-.d-saving i { display: none; width: 9px; height: 9px; border-radius: 50%; border: 1.5px solid currentColor; border-right-color: transparent; animation: login-spin .8s linear infinite; }
+.d-saving i { display: none; width: 9px; height: 9px; border-radius: 50%; border: 1.5px solid currentColor; border-right-color: transparent; animation: spin .8s linear infinite; }
 .d-saving.on i { display: block; }
 /* 连续新建里还没确认的一行 */
 .cr-recent-row.pending { opacity: .6; cursor: progress; }
@@ -216,7 +215,7 @@
 .btn.is-busy[disabled] { opacity: .7; }
 .btn.is-busy::before {
   content: ""; flex: none; width: 11px; height: 11px; border-radius: 50%;
-  border: 1.5px solid currentColor; border-right-color: transparent; animation: login-spin .8s linear infinite;
+  border: 1.5px solid currentColor; border-right-color: transparent; animation: spin .8s linear infinite;
 }
 .btn.is-busy > svg { display: none; }
 @media (prefers-reduced-motion: reduce) { .card.saving { animation: none; opacity: .7; } }
@@ -229,15 +228,15 @@
 .crash { position: fixed; inset: 0; display: grid; place-items: center; padding: 24px; background: var(--bg); color: var(--text); }
 /* 页面里的错误边界只盖住主内容区（.main），顶部、侧栏和其他 Tab 照常可用 */
 .crash.area { position: absolute; inset: 0; z-index: 1; }
-.crash-box { display: flex; flex-direction: column; align-items: flex-start; gap: 12px; width: min(520px, 100%); }
-.crash-box b { font-size: 18px; font-weight: 600; }
+.crash-box { display: flex; flex-direction: column; align-items: flex-start; gap: var(--sp-5); width: min(520px, 100%); }
+.crash-box b { font-size: var(--fs-2xl); font-weight: 600; }
 .crash-box p { margin: 0; color: var(--text-2); line-height: 1.6; }
 .crash-box pre {
   margin: 0; width: 100%; max-height: 40vh; overflow: auto; padding: 10px 12px; border-radius: var(--r-md);
-  font-family: var(--f-mono); font-size: 12px; white-space: pre-wrap; word-break: break-word;
+  font-family: var(--f-mono); font-size: var(--fs-sm); white-space: pre-wrap; word-break: break-word;
   color: var(--text-2); background: var(--surface-2); box-shadow: inset 0 0 0 1px var(--line-2);
 }
 /* 出错的组件：比原因淡一档，免得抢在原因前面 */
-.crash-h { margin: -4px 0 -6px; font-size: 12px; font-weight: 600; color: var(--text-3); }
+.crash-h { margin: -4px 0 -6px; font-size: var(--fs-sm); font-weight: 600; color: var(--text-3); }
 .crash-box pre.crash-stack { max-height: 26vh; color: var(--text-3); }
-.crash-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.crash-actions { display: flex; flex-wrap: wrap; gap: var(--sp-4); }

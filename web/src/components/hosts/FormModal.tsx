@@ -95,7 +95,7 @@ export function FormTile({ on, mark, color, title, desc, onClick }: { on: boolea
 /** 项目自己的开关（不用系统的勾选框） */
 export function FormSwitch({ on, onClick, label }: { on: boolean; onClick: () => void; label: string }) {
   return (
-    <button type="button" role="switch" aria-checked={on} aria-label={label} className={cx('toggle fm-switch', on && 'on')} onClick={onClick}>
+    <button type="button" role="switch" aria-checked={on} aria-label={label} className={cx('switch fm-switch', on && 'on')} onClick={onClick}>
       <i />
     </button>
   );

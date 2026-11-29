@@ -364,7 +364,7 @@ function SkeletonColumn({ col, index, count, fake }: { col: Status; index: numbe
         <div className={cx('col-list', `view-${view}`)} style={{ ['--tile-ch' as string]: 2 }}>
           {Array.from({ length: n }, (_, i) =>
             view === 'tile' ? (
-              <Skeleton key={i} className="sk-tile" h={24} r={6} />
+              <Skeleton key={i} className="sk-tile" h="var(--sk-h)" r={6} />
             ) : view === 'line' ? (
               <div key={i} className="sk-done" aria-hidden="true">
                 <Skeleton w={14} h={14} r={4} />

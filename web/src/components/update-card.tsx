@@ -167,7 +167,8 @@ export function UpdateCard() {
             正在下载并安装…
           </div>
           <div className={`up-bar${pct == null ? ' indet' : ''}`}>
-            <i style={{ width: `${pct ?? 0}%` }} />
+            {/* 不知道进度时宽度由 CSS 的 .indet 定（来回滑），不写内联宽度 */}
+            <i style={pct == null ? undefined : { width: `${pct}%` }} />
           </div>
           <div className="up-meter">
             <span>{install.progress ? progressText(install.progress) : '正在连接…'}</span>

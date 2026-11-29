@@ -65,7 +65,8 @@ export function Mark({ id, title }: { id: string; title?: string }) {
 /** agent 自己的图标；不认识的 agent 用两个字母 */
 export function AgentIcon({ id }: { id: string }) {
   const m = agentMark(id);
-  return m.icon ? <LogoArt mark={m} className="hp-logo" /> : <b style={{ ['--ac' as string]: m.color }}>{m.short}</b>;
+  // 没有 logo 的 agent 画字母徽章：整个界面只有 .ag-badge 这一种（default/main#757）
+  return m.icon ? <LogoArt mark={m} className="hp-logo" /> : <b className="ag-badge" style={{ ['--ac' as string]: m.color }}>{m.short}</b>;
 }
 
 /** agent 胶囊：图标、名称、启动环境（「Codex · Git Bash」）、版本号、「默认」 */

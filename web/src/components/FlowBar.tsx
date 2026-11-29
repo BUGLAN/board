@@ -529,7 +529,8 @@ function StatusMenu({
   };
   const sw = (on: boolean, label: string, hint: string, set: () => void, locked?: string) => (
     <button type="button" className={cx('wf-sw', on && 'on')} onClick={locked ? undefined : set} aria-pressed={on} aria-disabled={!!locked}>
-      <span className="wf-sw-track">
+      {/* 和别处同一个开关（.switch），开着时用状态色 */}
+      <span className={cx('switch', on && 'on')} aria-hidden="true">
         <i />
       </span>
       <span className="wf-sw-text">

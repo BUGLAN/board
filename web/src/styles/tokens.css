@@ -1,7 +1,7 @@
 /* ==========================================================================
    Board · Design Tokens
    所有颜色 / 字体 / 动效曲线 / 尺寸都在这里定义。
-   主题：默认跟随系统；html[data-theme="light|dark"] 可强制指定。
+   主题：默认跟随系统；html[data-theme="light|dark"] 可强制指定；实际用哪套看 html[data-scheme]（public/theme.js 设）。
    扩展：新增主题只需追加一个 :root[data-theme="xxx"] 块覆盖变量。
    ========================================================================== */
 
@@ -61,6 +61,29 @@
   --on-c: #fff;
   /* 「稍后再做」（未整理里收起的条目）：页头条数、横滑提示 */
   --c-later: #4F74B8;
+  /* 大盘图表（单一色相蓝）：柱子、对比柱，热力图从浅到深 6 阶；深色主题按深色底重新取阶 */
+  --sp-bar: #2a78d6; --sp-bar-hi: #184f95; --sp-bar2: #eb6834;
+  --sp-l1: #cde2fb; --sp-l2: #9ec5f4; --sp-l3: #5598e7; --sp-l4: #256abf; --sp-l5: #104281;
+
+  /* 固定的黑白：用来和别的颜色混（悬停加亮、压暗）、做遮罩，不随主题变 */
+  --white: #fff;
+  --black: #000;
+  /* 实心危险色上的字（删除按钮）；亮色底（agent 身份色徽章）上的深色字 */
+  --danger-fg: #fff;
+  --on-bright: #18181A;
+  /* 开关的圆钮；彩色块上的一圈高光 */
+  --knob: #fff;
+  --gloss: rgba(255, 255, 255, .15);
+  /* 色块（颜色选择、状态色）的描边：浅色主题用深色、深色主题用浅色，两种底上都看得见（default/main#757） */
+  --swatch-line: rgba(0, 0, 0, .15);
+  /* 标签没给颜色时的默认色 */
+  --lc-default: #888;
+  /* 「做不下去」那一段（大盘的卡片时间线） */
+  --c-gaveup: #B5468C;
+  /* 自定义颜色按钮上的色环 */
+  --rainbow: conic-gradient(from 180deg, #FF5C5C, #FFB020, #E8E04D, #3DDC97, #2DD4BF, #4DB5FF, #B98CFF, #FF5C8A, #FF5C5C);
+  /* 放大看图片的底：接近黑色，看图不受界面颜色干扰，深浅主题一样 */
+  --lightbox-bg: rgba(8, 8, 10, .8);
 
   --shadow-1: 0 1px 0 rgba(26, 24, 20, .04), 0 1px 3px rgba(26, 24, 20, .06);
   --shadow-2: 0 1px 0 rgba(26, 24, 20, .03), 0 6px 18px -6px rgba(26, 24, 20, .16);
@@ -70,6 +93,13 @@
   --term-bg: #121214;
   --term-text: #E6E5E0;
   --term-dim: #7E7D85;
+  /* 终端代码块（深色底，深浅主题一样）上的分隔线、悬停、选中、聚焦描边、滚动条和「已复制」的绿 */
+  --term-line: rgba(255, 255, 255, .06);
+  --term-hover: rgba(255, 255, 255, .08);
+  --term-active: rgba(255, 255, 255, .14);
+  --term-focus: rgba(255, 255, 255, .35);
+  --term-scroll: rgba(255, 255, 255, .25);
+  --term-ok: #3DDC97;
 
 
 
@@ -82,6 +112,30 @@
   --dur-2: 240ms;
   --dur-3: 420ms;
   --dur-4: 680ms;
+
+  /* ---- 字号（default/main#757）：样式里一律用这几档（tokens.css 以外不写 px），最小 11px ---- */
+  --fs-xs: 11px;    /* 计数、徽章、辅助小字 */
+  --fs-sm: 12px;    /* 次要文字、标签、表格里的字 */
+  --fs-md: 13px;    /* 正文、按钮、输入框 */
+  --fs-base: 14px;  /* 卡片标题、强调的正文 */
+  --fs-lg: 15px;    /* 页头、弹窗、区块的标题 */
+  --fs-xl: 16px;    /* 大一号的标题；触屏输入框（避免 iOS 聚焦时放大） */
+  --fs-2xl: 20px;   /* 卡片详情标题、大号数字 */
+  --fs-3xl: 26px;   /* 展示用的大数字、大标题 */
+  --fs-4xl: 44px;   /* 空状态、计时的超大数字 */
+  /* 行内代码跟着所在文字缩小一点，但不小于最小字号 */
+  --fs-code: max(11px, .9em);
+
+  /* ---- 间距（default/main#757）：4 的倍数，外加 2、6；gap 都用这几档 ---- */
+  --sp-1: 2px;
+  --sp-2: 4px;
+  --sp-3: 6px;
+  --sp-4: 8px;
+  --sp-5: 12px;
+  --sp-6: 16px;
+  --sp-7: 20px;
+  --sp-8: 24px;
+  --sp-9: 32px;
 
   /* ---- 尺寸 ---- */
   /* 圆角：以卡片 13px 为准。状态块 / 弹窗大一号，按钮 / 输入框小一号，标签等小控件 6px；
@@ -103,56 +157,9 @@
   color-scheme: light;
 }
 
-/* ---- 深色：跟随系统 ---- */
-@media (prefers-color-scheme: dark) {
-  :root:not([data-theme="light"]) {
-    --bg: #0C0D0F;
-    --bg-2: #131417;
-    --grid-line: rgba(255, 255, 255, .022);
-    --grid-lit: rgba(255, 255, 255, .1);
-    --surface: #18191C;
-    --surface-2: #1E1F23;
-    --surface-3: #26272C;
-    --glass: rgba(22, 23, 26, .72);
-    --glass-strong: rgba(26, 27, 31, .92);
-    --scrim: rgba(0, 0, 0, .5);
-    --line: rgba(255, 255, 255, .07);
-    --line-2: rgba(255, 255, 255, .11);
-    --line-3: rgba(255, 255, 255, .2);
-    --text: #EDECE8;
-    --text-2: #A6A5AB;
-    --text-3: #93929A;
-    --text-4: #4A4A51;
-    --invert: #EDECE8;
-    --invert-text: #121214;
-    --brand: #FF6A33;
-    --brand-soft: rgba(255, 106, 51, .14);
-    --ink: #000 0%;
-    --danger: #FF4D61;
-    --danger-soft: rgba(255, 77, 97, .13);
-    --ok: #3DDC97;
-    --agent-ink: #E3E5EB;
-    --warn: #FFB020;
-    --warn-text: #FFB020;
-    --danger-text: #FF6B7C;
-    --c-inbox: #B98CFF;
-    --c-todo: #8F9AB4;
-    --c-doing: #FF9A3C;
-    --c-review: #4DB5FF;
-    --c-done: #3DDC97;
-    --on-c: #18181A;
-    --c-later: #7FA2E8;
-    --shadow-1: 0 1px 0 rgba(255, 255, 255, .03) inset, 0 1px 2px rgba(0, 0, 0, .4);
-    --shadow-2: 0 1px 0 rgba(255, 255, 255, .04) inset, 0 8px 22px -8px rgba(0, 0, 0, .7);
-    --shadow-3: 0 1px 0 rgba(255, 255, 255, .05) inset, 0 30px 60px -18px rgba(0, 0, 0, .8);
-    --shadow-drag: 0 1px 0 rgba(255, 255, 255, .06) inset, 0 40px 70px -18px rgba(0, 0, 0, .9);
-    --term-bg: #08090A;
-    color-scheme: dark;
-  }
-}
-
-/* ---- 深色：手动指定 ---- */
-:root[data-theme="dark"] {
+/* ---- 深色（default/main#757）：只写这一段。data-scheme 由 public/theme.js 在首帧前设好：
+   手动选了深色，或者跟随系统、系统是深色时为 dark ---- */
+:root[data-scheme="dark"] {
   --bg: #0C0D0F;
   --bg-2: #131417;
   --grid-line: rgba(255, 255, 255, .022);
@@ -189,11 +196,14 @@
   --c-done: #3DDC97;
   --on-c: #18181A;
   --c-later: #7FA2E8;
+  --sp-bar: #3987e5; --sp-bar-hi: #86b6ef; --sp-bar2: #d95926;
+  --sp-l1: #0d366b; --sp-l2: #184f95; --sp-l3: #256abf; --sp-l4: #3987e5; --sp-l5: #86b6ef;
   --shadow-1: 0 1px 0 rgba(255, 255, 255, .03) inset, 0 1px 2px rgba(0, 0, 0, .4);
   --shadow-2: 0 1px 0 rgba(255, 255, 255, .04) inset, 0 8px 22px -8px rgba(0, 0, 0, .7);
   --shadow-3: 0 1px 0 rgba(255, 255, 255, .05) inset, 0 30px 60px -18px rgba(0, 0, 0, .8);
   --shadow-drag: 0 1px 0 rgba(255, 255, 255, .06) inset, 0 40px 70px -18px rgba(0, 0, 0, .9);
   --term-bg: #08090A;
+  --swatch-line: rgba(255, 255, 255, .2);
   color-scheme: dark;
 }
 
