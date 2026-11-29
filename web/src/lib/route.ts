@@ -37,6 +37,15 @@ export function parseRoute(pathname: string, search = ''): Route {
   return { path: `${project}/${board}`, card, tab: found };
 }
 
+/** 打开页面时显示哪个 Tab（default/main#749）：地址带 ?tab= 时用它；没有 ?tab=、但路径是「项目/白板」（或带卡片编号）时是白板 Tab
+    （白板 Tab 的地址按约定不写 ?tab=，和浏览器后退、前进的处理一致）；认不出白板路径（例如根路径 /）时才用记住的 Tab */
+export function initialTabOf(pathname: string, search: string, remembered: unknown): Tab {
+  const r = parseRoute(pathname, search);
+  if (r.tab) return r.tab;
+  if (r.path) return 'board';
+  return isTab(remembered) ? remembered : 'board';
+}
+
 /** 由白板、卡片和 Tab 拼出地址（pathname + search）；路径里的标识已经校验过 */
 export function routeUrl(path: string | null, card: number | null, tab: Tab = 'board'): string {
   const base = path ? `/${path}${card != null ? `/${card}` : ''}` : '/';

@@ -3,7 +3,7 @@
    ========================================================================== */
 import { create } from 'zustand';
 import type { ApiError } from '../lib/api';
-import { syncUrl } from '../lib/route';
+import { initialTabOf, syncUrl } from '../lib/route';
 import { isTab, TAB_ORDER, type Tab } from '../lib/tabs';
 import type { ColumnKey, Dispatch, Label } from '../lib/types';
 import { pref } from '../lib/util';
@@ -181,12 +181,7 @@ interface UIState {
   boardSheet: boolean;
 }
 
-const initialTab = (): Tab => {
-  const q = new URLSearchParams(location.search).get('tab');
-  if (isTab(q)) return q;
-  const p = pref.get<Tab>('tab', 'board');
-  return TAB_ORDER.includes(p) ? p : 'board';
-};
+const initialTab = (): Tab => initialTabOf(location.pathname, location.search, pref.get<Tab>('tab', 'board'));
 
 /** 侧栏展开 / 收起按 Tab 各记一份：切到别的 Tab 再切回来，恢复上次的选择 */
 const sides = (): Partial<Record<Tab, boolean>> => pref.get('sides', {});
@@ -230,6 +225,8 @@ export const useUI = create<UIState>(() => ({
 }));
 
 const set = useUI.setState;
+// 按地址定下的初始 Tab 也记下来（和 setTab 一样）：不然记住的 Tab 会过期，下次打开根路径时回到很久以前的 Tab（default/main#749）
+pref.set('tab', useUI.getState().tab);
 const get = useUI.getState;
 
 /* ------------------------------ Tab / 侧栏 ------------------------------ */
