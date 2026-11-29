@@ -6,7 +6,7 @@ import { hiddenBy, hiddenRules, ruleError, visibleLabels } from '../../lib/sideb
 import { cx, isImeKey, replay } from '../../lib/util';
 import { deleteLabelPatch, editLabelPatch, hiddenLabelsKey, hiddenLabelsPatch, labelKey, optimistic, reorderLabels, useBusy, useData, type Patch } from '../../store/data';
 import { closeLabels, closePicker, confirm, manageLabels, toastError, updatePicker, useUI } from '../../store/ui';
-import { ColorPick, InfoTip, LabelChip, Tip } from '../bits';
+import { ColorPick, DialogHead, InfoTip, LabelChip, Tip } from '../bits';
 import type { Label } from '../../lib/types';
 import { Icon } from '../Icon';
 import { usePresence } from './presence';
@@ -438,15 +438,7 @@ function LabelManagerBody({ pk, on }: { pk: string; on: boolean }) {
       }}
     >
       <div className="dialog lbm" role="dialog" aria-modal="true" aria-label="管理标签">
-        <div className="lbm-head">
-          <h3>管理标签</h3>
-          <span className="lbm-sub">
-            {p?.name} · {labels.length} 个标签
-          </span>
-          <button type="button" className="icon-btn" aria-label="关闭" onClick={closeLabels}>
-            <Icon name="close" />
-          </button>
-        </div>
+        <DialogHead className="lbm-head" icon="tag" title="管理标签" where={`${p?.name ?? ''} · ${labels.length} 个标签`} onClose={closeLabels} />
         {labels.length > 0 && (
           <div className="lbm-cols" aria-hidden="true">
             <span />
@@ -523,7 +515,7 @@ function LabelManagerBody({ pk, on }: { pk: string; on: boolean }) {
             <input ref={input} placeholder="新标签名称，回车新建" maxLength={24} autoComplete="off" spellCheck={false} aria-label="新标签名称" value={name} onChange={e => setName(e.target.value)} />
           </span>
           <IconToggle kind="human" on={newHuman} onChange={setNewHuman} />
-          <button type="submit" className={cx('btn sm primary', creating && 'is-busy')} disabled={creating} aria-busy={creating || undefined}>
+          <button type="submit" className={cx('btn sm brand', creating && 'is-busy')} disabled={creating} aria-busy={creating || undefined}>
             <Icon name="plus" />
             新建
           </button>

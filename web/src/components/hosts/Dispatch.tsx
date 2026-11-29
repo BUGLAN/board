@@ -11,7 +11,7 @@ import type { Dispatch, HostInfo } from '../../lib/types';
 import { cx, durWords, hhmm, isImeKey } from '../../lib/util';
 import { joinPatch, optimistic, unqueueCard, useData, type Patch } from '../../store/data';
 import { confirm, openDispatch, openHost, openSession, toast, toastError, useUI } from '../../store/ui';
-import { Tip, useNow } from '../bits';
+import { DialogHead, Tip, useNow } from '../bits';
 import { Icon } from '../Icon';
 import { usePresence } from '../overlays/presence';
 import { AgentChip, Dot, Mark } from './bits';
@@ -295,7 +295,7 @@ function DispatchBody({ cards, move, on }: { cards: number[]; move?: number; on:
   return (
     <div className={cx('dialog-wrap', on && 'on')} onClick={e => e.target === e.currentTarget && close()}>
       <div className="dialog dp-dialog" role="dialog" aria-modal="true" aria-label={heading}>
-        <h3>{heading}</h3>
+        <DialogHead icon="dispatch" title={heading} onClose={close} />
         <p className="dp-sub">{single != null ? title : `共 ${cards.length} 张卡片，按会话分组排队`}</p>
         {route?.from && route.into && (
           <p className="dp-note dp-split">

@@ -354,6 +354,42 @@ export function ColorPick({ value, custom, onPick, label = '颜色' }: { value: 
   );
 }
 
+/** 设置类弹窗的页头（default/main#752）：图标 + 标题（同一字号）+ 灰字的位置 + 右侧关闭；children 放在位置后面（复盘台的进度、草稿提示） */
+export function DialogHead({
+  icon,
+  title,
+  where,
+  children,
+  onClose,
+  closeLabel = '关闭',
+  className,
+}: {
+  icon: Parameters<typeof Icon>[0]['name'];
+  title: ReactNode;
+  where?: ReactNode;
+  children?: ReactNode;
+  onClose: () => void;
+  closeLabel?: string;
+  className?: string;
+}) {
+  return (
+    <header className={cx('dlg-head', className)}>
+      <span className="dlg-ttl">
+        <Icon name={icon} />
+        {title}
+      </span>
+      {where && <span className="dlg-where">{where}</span>}
+      {children}
+      <span className="spacer" />
+      <Tip text={`${closeLabel}  esc`}>
+        <button type="button" className="icon-btn dlg-close" aria-label={closeLabel} data-tip-align="end" onClick={onClose}>
+          <Icon name="close" />
+        </button>
+      </Tip>
+    </header>
+  );
+}
+
 /** 区块里的空状态：图标 + 一句话 + 按钮（default/main#753），不写说明段落 */
 export function EmptyState({ icon, text, action }: { icon: ReactNode; text: string; action?: ReactNode }) {
   return (

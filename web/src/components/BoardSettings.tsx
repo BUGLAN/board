@@ -18,7 +18,7 @@ import type { BoardSnapshot, Label, Order, Status, Tile } from '../lib/types';
 import { cx, isImeKey, reduceMotion } from '../lib/util';
 import { boardAutoPatch, colCount, flowKey, optimistic, saveSetting, useBusy, useCurrent, useData } from '../store/data';
 import { closePicker, openBoardSettings, openProjectSettings, toast, useUI } from '../store/ui';
-import { Select, Sync, useSync } from './bits';
+import { DialogHead, Select, Sync, useSync } from './bits';
 import { pack, withDefaults } from './BoardView';
 import { Icon } from './Icon';
 
@@ -183,20 +183,7 @@ function Body({ board, path, focus, on, close }: { board: BoardSnapshot; path: s
   const pvStatus = pv.mode === 'order' ? statuses.find(s => s.key === pv.key) ?? statuses[0] : null;
   return (
     <>
-      <header className="d-head">
-        <span className="bs-ttl">
-          <Icon name="settings" />
-          白板设置
-        </span>
-        <span className="d-col bs-where">
-          <i />
-          {meta ? `${meta.project.name} / ${meta.board.name}` : path}
-        </span>
-        <span className="spacer" />
-        <button type="button" className="icon-btn sm" aria-label="关闭" title="关闭（Esc）" onClick={close}>
-          <Icon name="close" />
-        </button>
-      </header>
+      <DialogHead className="d-head" icon="settings" title="白板设置" where={meta ? `${meta.project.name} / ${meta.board.name}` : path} onClose={close} />
       <div className="drawer-body">
         <div className="d-grid">
           <div className="d-main">

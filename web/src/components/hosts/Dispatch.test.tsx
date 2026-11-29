@@ -150,7 +150,7 @@ describe('批量派送对话框', () => {
     }));
 
     await act(async () => root.render(<DispatchDialog />));
-    expect(host.querySelector('h3')?.textContent).toBe('派发 4 张卡片');
+    expect(host.querySelector('.dlg-ttl')?.textContent).toBe('派发 4 张卡片');
     expect(host.querySelector('.dp-sub')?.textContent).toBe('共 4 张卡片，按会话分组排队');
     expect(host.querySelector('.dp-plan')?.textContent).toBe('可派发 2 张；跳过 2 张：#1 已有排队或在跑的派发；#2 在锁定状态「doing」');
     const button = host.querySelector<HTMLButtonElement>('.dialog-actions .btn.brand')!;

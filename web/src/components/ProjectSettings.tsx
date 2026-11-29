@@ -15,7 +15,7 @@ import { cx, isImeKey } from '../lib/util';
 import { patchProject, repoPatch, saveSetting, useData } from '../store/data';
 import { projectDirError } from '../lib/projectDir';
 import { manageLabels, openProjectSettings, useUI } from '../store/ui';
-import { InfoTip, Sync, useSync } from './bits';
+import { DialogHead, InfoTip, Sync, useSync } from './bits';
 import { Icon } from './Icon';
 
 export function ProjectSettings() {
@@ -168,23 +168,7 @@ function Body({ p, close }: { p: ProjectInfo; close: () => void }) {
 
   return (
     <>
-      <header className="d-head">
-        <span className="bs-ttl">
-          <Icon name="folder" />
-          项目设置
-        </span>
-        <span className="d-col bs-where">
-          <i style={{ background: p.color }} />
-          {p.name}
-        </span>
-        <span className="ps-sub">
-          {p.boards.length} 块白板：{p.boards.map(b => b.name).join('、')}
-        </span>
-        <span className="spacer" />
-        <button type="button" className="icon-btn sm" aria-label="关闭" title="关闭（Esc）" onClick={close}>
-          <Icon name="close" />
-        </button>
-      </header>
+      <DialogHead className="d-head" icon="folder" title="项目设置" where={`${p.name} · ${p.boards.length} 块白板：${p.boards.map(b => b.name).join('、')}`} onClose={close} />
       <div className="drawer-body">
         <div className="d-grid ps-grid">
           <div className="d-main ps-main">

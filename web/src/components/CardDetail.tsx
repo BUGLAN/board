@@ -134,10 +134,11 @@ function Body({ card: c, on, loading, error }: { card: Detail; on: boolean; load
   const i = list.indexOf(c.id);
   const skipped = omittedIn(board, c.column);
 
-  // 打开时把焦点放到关闭按钮，避免误触快捷键输入
+  // 打开时把焦点放到详情本身（tabIndex -1，不画焦点框），避免误触快捷键输入；不放在关闭按钮上：
+  // 用链接打开、页面上还没有鼠标操作时，程序设置的焦点也会画出 :focus-visible 的框（default/main#752）。按 Tab 进入详情里的控件
   useEffect(() => {
     if (!on) return;
-    const t = setTimeout(() => bodyRef.current?.querySelector<HTMLElement>('[data-act="close"]')?.focus({ preventScroll: true }), 60);
+    const t = setTimeout(() => bodyRef.current?.focus({ preventScroll: true }), 60);
     return () => clearTimeout(t);
   }, [on]);
 
@@ -249,8 +250,10 @@ function Body({ card: c, on, loading, error }: { card: Detail; on: boolean; load
   };
 
   const creator = c.createdBy;
+  const canBack = canCardBack();
+  const canFwd = canCardFwd();
   return (
-    <div className="drawer-body" ref={bodyRef}>
+    <div className="drawer-body" ref={bodyRef} tabIndex={-1}>
       <div className="d-head">
         <button type="button" className="d-id" title="点击复制卡片引用" onClick={copyRef}>
           #{c.id}
@@ -279,18 +282,25 @@ function Body({ card: c, on, loading, error }: { card: Detail; on: boolean; load
           <i aria-hidden="true" />
           {saving ? '保存中' : ''}
         </span>
-        <span className="d-jump">
-          <Tip text={`返回  ${BACK_KEY}`}>
-            <button aria-label="返回" className="icon-btn sm" type="button" data-tip-align="start" disabled={!canCardBack()} onClick={cardBack}>
-              <Icon name="chevLeft" />
-            </button>
-          </Tip>
-          <Tip text={`前进  ${FWD_KEY}`}>
-            <button aria-label="前进" className="icon-btn sm" type="button" data-tip-align="start" disabled={!canCardFwd()} onClick={cardFwd}>
-              <Icon name="chevRight" />
-            </button>
-          </Tip>
-        </span>
+        {/* 返回 / 前进只在有历史时显示，只有一个能用时只显示那一个（default/main#752）；⌘[ ⌘] 不变 */}
+        {(canBack || canFwd) && (
+          <span className="d-jump">
+            {canBack && (
+              <Tip text={`返回  ${BACK_KEY}`}>
+                <button aria-label="返回" className="icon-btn sm" type="button" data-tip-align="start" onClick={cardBack}>
+                  <Icon name="chevLeft" />
+                </button>
+              </Tip>
+            )}
+            {canFwd && (
+              <Tip text={`前进  ${FWD_KEY}`}>
+                <button aria-label="前进" className="icon-btn sm" type="button" data-tip-align="start" onClick={cardFwd}>
+                  <Icon name="chevRight" />
+                </button>
+              </Tip>
+            )}
+          </span>
+        )}
         <span className="spacer" />
         {mobile ? (
           // 手机上顶栏只放得下图标：这两件事收进「更多」菜单，菜单项带文字；点菜单外的地方关掉

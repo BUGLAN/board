@@ -24,7 +24,7 @@ import type { CardCron, CardCronInput, HostInfo, Label, Profile, Workspace } fro
 import { cx, isImeKey } from '../lib/util';
 import { cardCronKey, cardCronPatch, optimistic, saveSetting, useBusy, useCurrent, useData } from '../store/data';
 import { closePicker, confirm, openCardCrons, openPicker, setTab, toast, toastError, useUI } from '../store/ui';
-import { DescTabs, InfoTip, LabelChip, Markdown, Segmented, Sync, Tip, useNow, useSync } from './bits';
+import { DescTabs, DialogHead, InfoTip, LabelChip, Markdown, Segmented, Sync, Tip, useNow, useSync } from './bits';
 import { Dot } from './hosts/bits';
 import { PMark } from './profiles/bits';
 import { Icon } from './Icon';
@@ -642,20 +642,7 @@ export function CardCronDialog({ path }: { path: string }) {
       <aside ref={box} className={cx('drawer bs-modal ps-modal cc-modal', on && 'on')} role="dialog" aria-modal="true" aria-hidden={!on} aria-label="定时建卡">
         {shown && (
           <>
-            <header className="d-head">
-              <span className="bs-ttl">
-                <Icon name="timer" />
-                定时建卡
-              </span>
-              <span className="d-col bs-where">
-                <i />
-                {cur ? `${cur.project.name} / ${cur.board.name}` : path}
-              </span>
-              <span className="spacer" />
-              <button type="button" className="icon-btn sm" aria-label="关闭" title="关闭（Esc）" onClick={close}>
-                <Icon name="close" />
-              </button>
-            </header>
+            <DialogHead className="d-head" icon="timer" title="定时建卡" where={cur ? `${cur.project.name} / ${cur.board.name}` : path} onClose={close} />
             <div className="drawer-body">
               <div className="d-grid ps-grid">
                 <div className="d-main ps-main cc-dialog">

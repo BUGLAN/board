@@ -22,6 +22,8 @@
   --surface-3: #EFEDE7;
   --glass: rgba(255, 255, 255, .72);
   --glass-strong: rgba(255, 255, 255, .9);
+  /* 弹窗、抽屉、命令面板的遮罩：只压暗、不模糊，各处同一个浓度（default/main#752） */
+  --scrim: rgba(10, 10, 12, .32);
   --line: rgba(26, 24, 20, .08);
   --line-2: rgba(26, 24, 20, .14);
   --line-3: rgba(26, 24, 20, .22);
@@ -111,6 +113,7 @@
     --surface-3: #26272C;
     --glass: rgba(22, 23, 26, .72);
     --glass-strong: rgba(26, 27, 31, .92);
+    --scrim: rgba(0, 0, 0, .5);
     --line: rgba(255, 255, 255, .07);
     --line-2: rgba(255, 255, 255, .11);
     --line-3: rgba(255, 255, 255, .2);
@@ -156,6 +159,7 @@
   --surface-3: #26272C;
   --glass: rgba(22, 23, 26, .72);
   --glass-strong: rgba(26, 27, 31, .92);
+  --scrim: rgba(0, 0, 0, .5);
   --line: rgba(255, 255, 255, .07);
   --line-2: rgba(255, 255, 255, .11);
   --line-3: rgba(255, 255, 255, .2);

@@ -145,9 +145,6 @@
    各列固定宽度，名称列吃剩下的宽度：再长的名称、再窄的窗口都不会横向滚动 */
 .dialog.lbm { width: min(500px, 100%); min-width: 0; text-align: left; padding: 20px 20px 18px; }
 .lbm-head { display: flex; align-items: center; gap: 10px; min-width: 0; }
-.lbm-head h3 { font-family: var(--f-display); font-size: 18px; flex: none; }
-.lbm-sub { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; color: var(--text-3); }
-.lbm-head .icon-btn { margin-left: auto; flex: none; }
 .lbm-cols, .lbm-row { display: grid; grid-template-columns: 18px minmax(0, 1fr) 28px 28px 40px 28px; column-gap: 8px; align-items: center; }
 .lbm-cols { margin-top: 10px; padding: 0 6px 6px 8px; border-bottom: 1px solid var(--line); font-size: 11.5px; color: var(--text-3); }
 .lbm-cols > span { display: grid; place-items: center; }

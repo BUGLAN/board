@@ -11,7 +11,7 @@ import type { CardDetail } from '../lib/types';
 import { cx, isImeKey } from '../lib/util';
 import { draftCard, exec, joinPatch, movePatch, removeCard, useCurrent, useData } from '../store/data';
 import { openCopy, openPicker, toast, toastError, useUI } from '../store/ui';
-import { LabelChip } from './bits';
+import { DialogHead, LabelChip } from './bits';
 import { Icon } from './Icon';
 import { usePresence } from './overlays/presence';
 
@@ -112,7 +112,7 @@ function CopyBody({ src, on }: { src: CardDetail; on: boolean }) {
   return (
     <div className={cx('dialog-wrap', on && 'on')} onClick={e => e.target === e.currentTarget && close()}>
       <div className="dialog wide cpy-dialog" role="dialog" aria-modal="true" aria-label={`复制 #${src.id} 为新卡片`}>
-        <h3>复制 #{src.id} 为新卡片</h3>
+        <DialogHead icon="copy" title={`复制 #${src.id} 为新卡片`} onClose={close} />
 
         <div className="cpy-past" aria-label="原卡的经历，不带过去">
           <span className="cpy-past-k">原卡的经历</span>

@@ -5,10 +5,6 @@
 .drawer.rv-modal { z-index: 114; --modal-w: 900px; --modal-h: 760px; }
 .rv-body { display: flex; flex-direction: column; }
 .rv-head { gap: 10px; }
-.rv-title { display: inline-flex; align-items: center; gap: 8px; font-family: var(--f-display); font-size: 15px; font-weight: 700; white-space: nowrap; }
-.rv-title svg { width: 16px; height: 16px; color: var(--text-3); }
-.rv-title em { font-style: normal; font-family: inherit; font-size: 12.5px; font-weight: 500; color: var(--text-3); }
-.rv-left { font-size: 12.5px; font-weight: 600; color: var(--text-2); white-space: nowrap; }
 .rv-pos { min-width: 44px; text-align: center; font: 600 11.5px var(--f-mono); color: var(--text-3); }
 .rv-main { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 16px 22px 18px; animation: rv-in var(--dur-3) var(--ease-out); }
 @keyframes rv-in { from { opacity: 0; transform: translateY(6px); } }
@@ -64,7 +60,7 @@
   .rv-main { overflow: visible; padding: 10px 16px 14px; }
   .rv-body { overflow-y: auto; }
   .rv-foot { position: sticky; bottom: 0; padding: 10px 16px calc(12px + env(safe-area-inset-bottom)); }
-  .rv-title em { display: none; }
+  .rv-head .dlg-where { display: none; }
   .rv-need { right: 24px; top: 14px; }
 }
 /* 复用卡片详情的「派发记录」一节：去掉详情里的左右留白 */

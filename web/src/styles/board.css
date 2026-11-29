@@ -623,9 +623,6 @@ body.is-dragging, body.is-dragging * { cursor: grabbing !important; user-select:
 /* ==========================================================================
    白板设置（components/BoardSettings.tsx）：沿用卡片详情的居中弹窗（.scrim / .drawer / .d-*），右栏是预览
    ========================================================================== */
-.bs-ttl { display: inline-flex; align-items: center; gap: 8px; font-family: var(--f-display); font-size: 15px; font-weight: 700; letter-spacing: -.01em; white-space: nowrap; }
-.bs-ttl svg { width: 16px; height: 16px; color: var(--text-3); }
-.bs-where { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .bs-modal .d-main { padding-bottom: 18px; }
 
 /* 保留顺序：开关 + 说明，整行可点 */
@@ -688,7 +685,6 @@ body.is-dragging, body.is-dragging * { cursor: grabbing !important; user-select:
 .ps-modal .d-grid.ps-grid { grid-template-columns: minmax(0, 1fr); }
 /* 滚动容器 .d-main 占满弹窗宽度，滚动条落在弹窗右边缘（default/main#736）；居中限宽放在里面的内容上 */
 .ps-modal .d-main.ps-main > * { width: 100%; max-width: 720px; margin-left: auto; margin-right: auto; }
-.ps-sub { margin-left: 10px; font-size: 12px; color: var(--text-3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
 /* 「在左侧项目面板显示」：普通设置行的文字量级，标准小号开关放右边 */
 .ps-show { display: flex; align-items: flex-start; gap: 20px; padding: 2px 0; }
 .ps-show-copy { display: flex; flex: 1; flex-direction: column; gap: 2px; min-width: 0; }

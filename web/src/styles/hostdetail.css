@@ -127,7 +127,7 @@
 .hd-set .hp-ask { margin-top: 10px; }
 
 /* ---------- 选工作空间：盖在弹窗上的分栏视图 ---------- */
-.hd-sheet-scrim { position: fixed; inset: 0; z-index: 140; background: rgba(8, 8, 10, .38); animation: hd-fade var(--dur-2) var(--ease-out) both; }
+.hd-sheet-scrim { position: fixed; inset: 0; z-index: 140; background: var(--scrim); animation: hd-fade var(--dur-2) var(--ease-out) both; }
 .hd-sheet {
   position: fixed; z-index: 141; left: 50%; top: 50%; transform: translate(-50%, -50%);
   width: min(720px, calc(100vw - 32px)); display: flex; flex-direction: column;

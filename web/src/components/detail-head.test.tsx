@@ -100,8 +100,9 @@ describe('卡片详情顶栏 · 手机', () => {
     expect(more.getAttribute('aria-expanded')).toBe('true');
   });
 
-  it('返回 / 前进 / 更多 / 关闭 都在，「更多」打开后点菜单外关掉', () => {
-    for (const label of ['返回', '前进', '更多', '关闭']) expect(head().querySelector(`[aria-label="${label}"]`)).not.toBeNull();
+  it('更多 / 关闭 都在；没有可以返回、前进的历史时不画这两个按钮（default/main#752）；「更多」打开后点菜单外关掉', () => {
+    for (const label of ['更多', '关闭']) expect(head().querySelector(`[aria-label="${label}"]`)).not.toBeNull();
+    for (const label of ['返回', '前进']) expect(head().querySelector(`[aria-label="${label}"]`)).toBeNull();
     const more = head().querySelector<HTMLButtonElement>('.d-more > button')!;
     act(() => more.dispatchEvent(new MouseEvent('click', { bubbles: true })));
     expect(host.querySelector('.d-more-menu')).not.toBeNull();

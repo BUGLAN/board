@@ -20,7 +20,7 @@ import type { CardDetail, Status } from '../lib/types';
 import { cx, isImeKey, isMobile } from '../lib/util';
 import { exec, movePatch, useCardBusy, useCurrent, useData } from '../store/data';
 import { openReview, toastError, useUI } from '../store/ui';
-import { ActorAvatar, LabelChips, Markdown, Select, Tip, useNow } from './bits';
+import { ActorAvatar, DialogHead, LabelChips, Markdown, Select, Tip, useNow } from './bits';
 import { Icon } from './Icon';
 import { DispatchHistory } from './hosts/Dispatch';
 import { usePresence } from './overlays/presence';
@@ -200,14 +200,13 @@ function DeskBody({ req, on, close }: { req: Req; on: boolean; close: () => void
   const review = req.mode === 'review';
   return (
     <div className="drawer-body rv-body">
-      <div className="d-head rv-head">
-        <span className="rv-title">
-          <Icon name={review ? 'checkCircle' : 'alert'} />
-          {review ? '复盘台' : '处理'}
-          <em>{names}</em>
-        </span>
-        <span className="rv-left">{queue.length ? `还剩 ${queue.length} 张` : ''}</span>
-        <span className="spacer" />
+      <DialogHead
+        className="d-head rv-head"
+        icon={review ? 'checkCircle' : 'alert'}
+        title={review ? '复盘台' : '处理'}
+        where={queue.length ? `${names} · 还剩 ${queue.length} 张` : names}
+        onClose={close}
+      >
         {queue.length > 0 && (
           <span className="d-nav">
             <Tip text="上一张  K">
@@ -225,12 +224,7 @@ function DeskBody({ req, on, close }: { req: Req; on: boolean; close: () => void
             </Tip>
           </span>
         )}
-        <Tip text="关闭  esc">
-          <button aria-label="关闭" className="icon-btn" type="button" data-tip-align="end" onClick={close}>
-            <Icon name="close" />
-          </button>
-        </Tip>
-      </div>
+      </DialogHead>
       {!c ? (
         <div className="rv-empty">
           <Icon name="sparkle" />

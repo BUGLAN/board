@@ -5,15 +5,12 @@
 /* ---------------- 遮罩 ---------------- */
 .scrim {
   position: fixed; inset: 0; z-index: 100; pointer-events: none; opacity: 0; visibility: hidden;
-  background: color-mix(in srgb, #000 28%, transparent);
-  /* 只在打开时建模糊合成层（default/main#637）：opacity: 0 的 fixed + backdrop-filter 仍会占一张全屏纹理，
-     卡片详情开关一次后 iOS 滚动会一直带着这些层。关掉时立刻撤掉模糊，等淡出结束再隐藏 */
-  backdrop-filter: none; -webkit-backdrop-filter: none;
+  /* 遮罩只压暗、不模糊（default/main#752）：也就不再建全屏的模糊合成层（default/main#637） */
+  background: var(--scrim);
   transition: opacity var(--dur-3) var(--ease-out), visibility 0s linear var(--dur-3);
 }
 .scrim.on {
   opacity: 1; visibility: visible; pointer-events: auto;
-  backdrop-filter: blur(2px); -webkit-backdrop-filter: blur(2px);
   transition: opacity var(--dur-3) var(--ease-out), visibility 0s;
 }
 
@@ -40,6 +37,8 @@
 }
 .drawer-grab { display: none; }
 .drawer-body { flex: 1; min-height: 0; display: flex; flex-direction: column; overflow: hidden; }
+/* 打开详情时焦点落在容器上（tabIndex -1）：容器本身不画焦点框（default/main#752） */
+.drawer-body:focus, .drawer-body:focus-visible { outline: none; border-radius: 0; }
 
 .d-head {
   position: relative; z-index: 3; flex: none; display: flex; align-items: center; gap: 8px; height: 54px; padding: 0 12px 0 22px;
@@ -331,8 +330,7 @@ body.is-resizing, body.is-resizing * { cursor: col-resize !important; user-selec
 /* ---------------- 命令面板 ---------------- */
 .palette-wrap {
   position: fixed; inset: 0; z-index: 300; display: flex; justify-content: center; align-items: flex-start; padding: 12vh 16px 16px;
-  background: color-mix(in srgb, #000 30%, transparent);
-  backdrop-filter: blur(4px); -webkit-backdrop-filter: blur(4px);
+  background: var(--scrim);
   opacity: 0; pointer-events: none; transition: opacity var(--dur-2) var(--ease-out);
 }
 .palette-wrap.on { opacity: 1; pointer-events: auto; }
@@ -375,7 +373,7 @@ body.is-resizing, body.is-resizing * { cursor: col-resize !important; user-selec
 /* ---------------- 确认对话框 ---------------- */
 .dialog-wrap {
   position: fixed; inset: 0; z-index: 320; display: grid; place-items: center; padding: 16px;
-  background: color-mix(in srgb, #000 35%, transparent); backdrop-filter: blur(4px); -webkit-backdrop-filter: blur(4px);
+  background: var(--scrim);
   opacity: 0; pointer-events: none; transition: opacity var(--dur-2) var(--ease-out);
 }
 .dialog-wrap.on { opacity: 1; pointer-events: auto; }
@@ -493,13 +491,6 @@ body.is-resizing, body.is-resizing * { cursor: col-resize !important; user-selec
 /* ---------------- 新建：居中弹窗（与详情同一套尺寸） ---------------- */
 .creator { --modal-h: 600px; --accent: var(--brand); }
 .creator[data-dest="inbox"] { --accent: var(--c-inbox); }
-.cr-badge {
-  display: inline-flex; align-items: center; gap: 7px; height: 28px; padding: 0 12px 0 9px; border-radius: 999px;
-  font-size: 13px; font-weight: 600; color: color-mix(in oklab, var(--accent), var(--ink));
-  background: color-mix(in srgb, var(--accent) 13%, transparent); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 26%, transparent);
-  transition: color var(--dur-3), background-color var(--dur-3), box-shadow var(--dur-3);
-}
-.cr-badge svg { width: 14px; height: 14px; }
 .cr-draft { display: inline-flex; align-items: center; gap: 8px; height: 24px; padding: 0 4px 0 10px; border-radius: 999px; font-size: 11.5px; color: var(--warn-text); background: color-mix(in srgb, var(--warn) 12%, transparent); animation: pop-in var(--dur-3) var(--spring); }
 .cr-draft button { height: 18px; padding: 0 7px; border-radius: 999px; font-size: 11px; color: var(--text-2); background: var(--surface); }
 .cr-draft button:hover { color: var(--text); }
@@ -611,3 +602,13 @@ body.is-resizing, body.is-resizing * { cursor: col-resize !important; user-selec
 .dialog-check input { margin-top: 3px; accent-color: var(--brand); }
 .dialog-check em { display: block; margin-top: 2px; font-style: normal; font-size: 11.5px; color: var(--text-3); }
 .dialog-check.off { color: var(--text-3); cursor: not-allowed; }
+
+/* 设置类弹窗的页头（bits DialogHead，default/main#752）：图标 + 标题 + 灰字位置 + 关闭，各弹窗一样 */
+.dlg-head { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.dlg-head .spacer { flex: 1; }
+.dlg-ttl { flex: none; display: inline-flex; align-items: center; gap: 8px; font-family: var(--f-display); font-size: 15px; font-weight: 700; letter-spacing: -.01em; white-space: nowrap; color: var(--text); }
+.dlg-ttl svg { width: 16px; height: 16px; color: var(--text-3); }
+.dlg-where { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12.5px; color: var(--text-3); }
+.dlg-close { flex: none; }
+/* 居中的小弹窗（.dialog）：页头和正文之间留出间距，关闭按钮贴右上 */
+.dialog > .dlg-head { margin: -6px -8px 12px 0; }

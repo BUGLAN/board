@@ -12,7 +12,7 @@ import { boardFlow } from '../lib/schema';
 import { accel, autosize, cx, isImeKey, pref, replay } from '../lib/util';
 import { addPromptPatch, closeDetail, draftCard, editPromptPatch, exec, loadPrompts, PROMPTS_BUSY, removePromptPatch, savePrompts, useBusy, useCurrent, useData } from '../store/data';
 import { closeCreator, openCreator, openPicker, reveal, setTab, toast, toastError, useUI } from '../store/ui';
-import { DescTabs, LabelChip, Markdown, Tip, Title } from './bits';
+import { DescTabs, DialogHead, LabelChip, Markdown, Title } from './bits';
 import { BoardIcon24, Icon, InboxIcon24 } from './Icon';
 
 interface Draft {
@@ -397,17 +397,14 @@ export function Creator() {
       }}
     >
       <div className="drawer-body">
-        <div className="d-head">
-          <span className="cr-badge">
-            <Icon name="plus" sw={1.9} />
-            <span>{column === 'inbox' ? '记一条未整理' : '新建卡片'}</span>
-          </span>
-          {cur && (
-            <span className="cr-project">
-              <i style={{ background: cur.project.color }} />
-              {cur.project.name} / {cur.board.name}
-            </span>
-          )}
+        <DialogHead
+          className="d-head"
+          icon={column === 'inbox' ? 'inbox' : 'plus'}
+          title={column === 'inbox' ? '记一条未整理' : '新建卡片'}
+          where={cur ? `${cur.project.name} / ${cur.board.name}` : undefined}
+          closeLabel="关闭（保留草稿）"
+          onClose={close}
+        >
           {restored && (
             <span className="cr-draft">
               已恢复上次未提交的草稿
@@ -433,13 +430,7 @@ export function Creator() {
               </button>
             </span>
           )}
-          <span className="spacer" />
-          <Tip text="关闭（保留草稿）  esc">
-            <button aria-label="关闭（保留草稿）" className="icon-btn" type="button" data-tip-align="end" onClick={close}>
-              <Icon name="close" />
-            </button>
-          </Tip>
-        </div>
+        </DialogHead>
         <form
           className="d-grid"
           noValidate
@@ -714,9 +705,6 @@ export function Creator() {
                     onClick={e => {
                       e.preventDefault();
                       setColumn(k);
-                      root.current
-                        ?.querySelector('.cr-badge')
-                        ?.animate([{ transform: 'scale(.9)' }, { transform: 'none' }], { duration: 300, easing: 'cubic-bezier(.34,1.56,.64,1)' });
                       titleRef.current?.focus();
                     }}
                   >
