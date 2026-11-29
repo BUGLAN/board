@@ -5,13 +5,11 @@
 .page-ms { position: relative; overflow: hidden; }
 .msp-scroll { flex: 1; min-height: 0; overflow-y: auto; }
 /* 内容区宽度和未整理、大盘、机器、设置一致：--page-w（tokens.css） */
-.msp-wrap { width: 100%; max-width: var(--page-w); margin: 0 auto; padding: 24px 28px 120px; animation: msp-in var(--dur-3) var(--ease-out); }
+.msp-wrap { width: 100%; max-width: var(--page-w); margin: 0 auto; padding: 0 28px 120px; animation: msp-in var(--dur-3) var(--ease-out); }
 @keyframes msp-in { from { opacity: 0; transform: translateY(6px); } }
 @media (prefers-reduced-motion: reduce) { .msp-wrap { animation: none; } }
 
 /* ---------------- 页头 ---------------- */
-.msp-crumb { display: flex; align-items: center; gap: 6px; min-height: 30px; font-size: 12px; color: var(--text-3); }
-.msp-crumb > svg { width: 12px; height: 12px; }
 .msp-nav { margin-left: auto; display: inline-flex; align-items: center; gap: 2px; }
 .msp-nav .icon-btn svg { width: 15px; height: 15px; }
 .msp-nav .icon-btn:disabled { opacity: .35; cursor: default; }
@@ -140,7 +138,7 @@ button.msp-row:hover { background: color-mix(in srgb, var(--text) 3.5%, transpar
 
 /* ---------------- 手机 ---------------- */
 @media (max-width: 760px) {
-  .msp-wrap { padding: 14px 16px 120px; }
+  .msp-wrap { padding: 0 16px 120px; }
   .msp-row { grid-template-columns: 10px 40px minmax(0, 1fr) auto; }
   .msp-row .msp-tags { display: none; }
   .msp-num b { font-size: 22px; }

@@ -18,14 +18,13 @@
 }
 
 /* 内容区宽度和未整理、里程碑、机器、设置一致：--page-w（tokens.css） */
-.sp-page { width: 100%; max-width: var(--page-w); margin: 0 auto; padding: 26px 28px 100px; display: flex; flex-direction: column; gap: 14px; }
+.sp-page { width: 100%; max-width: var(--page-w); margin: 0 auto; padding: 0 28px 100px; display: flex; flex-direction: column; gap: 14px; }
 
 /* ---------- 页头与时间范围 ---------- */
-.sp-head { display: flex; align-items: flex-end; flex-wrap: wrap; gap: 12px 20px; margin-bottom: 4px; }
-.sp-head > div:first-child { flex: 1; min-width: 200px; }
-.sp-head h1 { font-family: var(--f-display); font-size: 30px; font-weight: 800; letter-spacing: -.03em; line-height: 1.1; }
-.sp-head p { margin-top: 4px; font-size: 13px; color: var(--text-3); }
-.sp-range { display: flex; flex-direction: column; align-items: flex-end; gap: 6px; }
+/* 页头是 .tab-head（default/main#751）：右边一行，日期范围在前、时间范围控件在后 */
+.sp-head { flex-wrap: wrap; margin-bottom: -4px; }
+.sp-range { display: flex; flex-direction: row; align-items: center; gap: 12px; }
+.sp-range > .sp-range-note { order: -1; }
 .sp-seg { display: inline-flex; gap: 2px; }
 .sp-seg button.on { background: var(--surface); box-shadow: var(--shadow-1), inset 0 0 0 1px var(--line-2); border-radius: var(--r-xs); }
 .sp-range-note { display: flex; gap: 10px; font-size: 12px; color: var(--text-2); font-variant-numeric: tabular-nums; }
@@ -203,8 +202,10 @@
   .sp-two { grid-template-columns: minmax(0, 1fr); }
 }
 @media (max-width: 760px) {
-  .sp-page { padding: 18px 16px 90px; }
-  .sp-range { align-items: flex-start; }
+  .sp-page { padding: 0 16px 90px; }
+  .sp-range { flex-direction: column; align-items: flex-start; gap: 6px; }
+  .sp-range > .sp-range-note { order: 0; }
+  .sp-head .page-actions { margin-left: 0; padding-bottom: 8px; }
   .sp-pop { width: min(268px, calc(100vw - 16px)); }
   .sp-pop-field { grid-template-columns: 1fr; gap: 3px; }
   .sp-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); }
@@ -327,7 +328,6 @@
 .sp-ov-sibs em { font-style: normal; font-size: 11.5px; color: var(--text-3); }
 
 /* ---------- 侧栏：范围导航 ---------- */
-.sp-head-k { display: block; margin-bottom: 2px; font-size: 11.5px; font-weight: 600; letter-spacing: .08em; color: var(--text-3); }
 .sp-nav { padding: 4px 8px 16px; }
 .sp-nav-legend { display: flex; gap: 12px; margin: 4px 8px 10px; font-size: 11px; color: var(--text-3); }
 .sp-nav-legend span { display: inline-flex; align-items: center; gap: 5px; }

@@ -389,19 +389,13 @@ export function HostsPage() {
   return (
     <div className="page page-hosts" data-page="hosts">
       <div className="hp-b">
-        <div className="hp-b-head">
-          <div>
-            <h1>机器</h1>
-            <p>
-              {view === 'compare'
-                ? '每台机器一行，对比就绪的每一项和 agent 的版本、模型、启动环境；和其他机器不一致的格子标出来。'
-                : view === 'sched'
-                  ? '每台机器什么时候接单、同时开几个会话、一个会话做几张、自动领还是只做派给它的；所有机器的 board 自动升级。哪些卡交给哪个 agent（领取规则）在「Agent」里。'
-                  : '每台机器常驻一个 board host，同时开几个会话，一个会话接着做排好的几张卡：点卡片看详情，点机器改规则。'}
-            </p>
-          </div>
+        {/* 页头（default/main#751）：一行小标题，右边是视图切换和操作，不写副标题 */}
+        <header className="tab-head hp-b-head">
+          <nav className="crumbs" aria-label="位置">
+            <b>机器</b>
+          </nav>
           {hosts.length > 0 && (
-            <div className="hp-b-acts">
+            <div className="page-actions hp-b-acts">
               <Segmented value={view} options={VIEWS} onChange={setHostsView} />
               <FleetActions hosts={hosts} />
               <button className="btn sm" type="button" onClick={() => openHost('new')}>
@@ -410,7 +404,7 @@ export function HostsPage() {
               </button>
             </div>
           )}
-        </div>
+        </header>
         {hosts.length === 0 ? (
           <>
             <div className="hp-empty-page">

@@ -206,12 +206,11 @@ export function SettingsPage() {
   return (
     <div className="page page-settings" data-page="settings" ref={page}>
       <div className="settings">
-        <header className="settings-hero">
-          <h1>设置</h1>
-          {/* 按下面区块的顺序写 */}
-          <p>
-            账号、界面的显示方式{canUpdate ? '、桌面端更新' : ''}，以及快捷键。agent 的接入、访问令牌、共用配置在「Agent」里；让这台电脑接任务在「机器 → 添加机器」。
-          </p>
+        {/* 页头（default/main#751）：一行小标题，不写副标题 */}
+        <header className="tab-head settings-hero">
+          <nav className="crumbs" aria-label="位置">
+            <b>设置</b>
+          </nav>
         </header>
 
         <section className="set-card" id="set-account" style={{ ['--i' as string]: 1 }}>

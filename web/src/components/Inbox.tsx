@@ -470,21 +470,14 @@ export function InboxPage() {
     <div className="page page-inbox" ref={setPageEl}>
       <div className="ib-scroll">
         <div className="ib-wrap" ref={wrap}>
-          <header className="ib-head">
-            <div>
-              <TitleTabs page={page} count={count} laterN={laterCards?.length ?? null} trashN={board?.path === path ? (board.trash ?? 0) : null} />
-              {/* agent 新记下、人还没看过的条数；没有时不占地方 */}
-              {plain && all && newCount > 0 && (
-                <div className="ib-newline">
-                  <span className="ib-new mono">{newCount} 条新的</span>
-                  <button type="button" className="ib-link ib-markall" onClick={() => void doMarkAll(setSent)}>
-                    全部标为已读
-                  </button>
-                </div>
-              )}
-            </div>
+          {/* 页头（default/main#751）：一行小标题「未整理」，后面是三页的分段控件，右边是列表 / 逐条、分组、排序 */}
+          <header className="tab-head ib-head">
+            <nav className="crumbs" aria-label="位置">
+              <b>未整理</b>
+            </nav>
+            <TitleTabs page={page} count={count} laterN={laterCards?.length ?? null} trashN={board?.path === path ? (board.trash ?? 0) : null} />
             {/* 列表 / 逐条、分组只管「未整理」：看「稍后再做」「回收站」时不放 */}
-            {plain && <div className="ib-modes">
+            {plain && <div className="page-actions ib-modes">
               <DescTabs
                 mode={view}
                 setMode={m => setView(m as View)}
@@ -516,8 +509,15 @@ export function InboxPage() {
               </button>
             </div>}
           </header>
-          {later && <p className="ib-later-sub">暂时不处理的条目收在这里，不算在「未整理」的条数里。左滑一条放回「未整理」，回到原来的位置。</p>}
-          {page === 'trash' && <p className="ib-later-sub">删除的卡片放在这里，一直留着、不会自动清理：可以恢复到原来的状态；在这里点「永久删除」才会连同附件一起删掉。</p>}
+          {/* agent 新记下、人还没看过的条数；没有时不占地方 */}
+          {plain && all && newCount > 0 && (
+            <div className="ib-newline">
+              <span className="ib-new mono">{newCount} 条新的</span>
+              <button type="button" className="ib-link ib-markall" onClick={() => void doMarkAll(setSent)}>
+                全部标为已读
+              </button>
+            </div>
+          )}
 
           {/* 手机上没有侧栏：筛选和「记一条」放在页头下面 */}
           <div className="ib-mtools">
@@ -1799,7 +1799,7 @@ function SwipeHint({ dir, label, icon }: { dir: SwipeDir; label: string; icon: '
 function TitleTabs({ page, count, laterN, trashN }: { page: Page; count: number | null; laterN: number | null; trashN: number | null }) {
   const pick = (p: Page) => p !== page && setInbox({ page: p, checked: [], open: null });
   return (
-    <h1 className="ib-title" role="tablist" aria-label="未整理 / 稍后再做 / 回收站">
+    <div className="segmented ib-title" role="tablist" aria-label="未整理 / 稍后再做 / 回收站">
       <button type="button" role="tab" aria-selected={page === 'inbox'} className={cx(page === 'inbox' && 'on')} onClick={() => pick('inbox')}>
         未整理
         {count != null && <span className="ib-total mono">{count}</span>}
@@ -1812,7 +1812,7 @@ function TitleTabs({ page, count, laterN, trashN }: { page: Page; count: number 
         回收站
         {!!trashN && <span className="ib-later-n mono">{trashN}</span>}
       </button>
-    </h1>
+    </div>
   );
 }
 

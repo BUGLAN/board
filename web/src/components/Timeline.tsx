@@ -148,19 +148,21 @@ export function TimelinePage() {
     <div className="page page-tl">
       <div className="gt-scroll" ref={scroll}>
         <div className="gt-wrap">
-          {/* 页头和里程碑页同一套：项目 › 白板，右边是总数 */}
-          <div className="msp-crumb gt-crumb">
-            {project ? (
-              <>
-                <span>{project.name}</span>
-                <Icon name="chevRight" />
-                <span>{boardInfo?.name ?? '全部白板'}</span>
-              </>
-            ) : (
-              <Skeleton w={160} h={12} />
-            )}
-            {data && sum && <span className="gt-sum">{sum}</span>}
-          </div>
+          {/* 页头和里程碑页同一套（default/main#751）：项目 › 白板，最后一段用标题字号；右边是总数 */}
+          <header className="tab-head gt-crumb">
+            <nav className="crumbs" aria-label="位置">
+              {project ? (
+                <>
+                  <span>{project.name}</span>
+                  <Icon name="chevRight" />
+                  <b>{boardInfo?.name ?? '全部白板'}</b>
+                </>
+              ) : (
+                <Skeleton w={160} h={12} />
+              )}
+            </nav>
+            {data && sum && <span className="page-actions gt-sum">{sum}</span>}
+          </header>
           <div className="gt-main">
             {!data ? (
               error ? <div className="gt-empty">{error}</div> : <TimelineSkeleton />

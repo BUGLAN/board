@@ -212,11 +212,14 @@ function VersionView({
 
   return (
     <>
-      <div className="msp-crumb">
-        <span>{project.name}</span>
-        <Icon name="chevRight" />
-        <span>里程碑</span>
-        <span className="msp-nav">
+      {/* 页头（default/main#751）：面包屑这一行就是页头，最后一段用标题字号；右边是上一个 / 下一个版本 */}
+      <header className="tab-head msp-crumb">
+        <nav className="crumbs" aria-label="位置">
+          <span>{project.name}</span>
+          <Icon name="chevRight" />
+          <b>里程碑</b>
+        </nav>
+        <span className="page-actions msp-nav">
           <Tip text="新一点的版本（K）">
             <button type="button" className="icon-btn" aria-label="新一点的版本" disabled={i <= 0} onClick={() => step(pages, page, -1)}>
               <Icon name="chevUp" />
@@ -228,7 +231,7 @@ function VersionView({
             </button>
           </Tip>
         </span>
-      </div>
+      </header>
 
       <header className="msp-h">
         <span className="msp-name">

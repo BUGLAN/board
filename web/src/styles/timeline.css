@@ -10,7 +10,7 @@
   --gt-gap: 10px;
   --gt-rail-x: calc(var(--gt-rw) / 2);
   /* 内容区宽度、内边距和里程碑、未整理、大盘、机器、设置一致：--page-w（tokens.css），切 Tab 时左右边界不动 */
-  width: 100%; max-width: var(--page-w); margin: 0 auto; padding: 24px 28px 120px;
+  width: 100%; max-width: var(--page-w); margin: 0 auto; padding: 0 28px 120px;
   /* 时间轴 | 版本索引（右栏，跟着滚动吸顶） */
   display: grid; grid-template-columns: minmax(0, 1fr) 96px; column-gap: 28px; align-items: start;
 }
@@ -18,9 +18,9 @@
 .gt-wrap > .gt-main:last-child { grid-column: 1 / -1; }
 
 /* ---------------- 页头 ---------------- */
-/* 页头用里程碑页的 .msp-crumb（项目 › 白板），这里只补跨两栏和右边的总数 */
-.gt-crumb { grid-column: 1 / -1; min-height: 34px; margin-bottom: 4px; }
-.gt-sum { margin-left: auto; }
+/* 页头（.tab-head，项目 › 白板）跨两栏，右边是总数 */
+.gt-crumb { grid-column: 1 / -1; margin-bottom: 4px; }
+.gt-sum { font-size: 12px; color: var(--text-3); }
 
 /* ---------------- 一段：版本 ---------------- */
 .gt-seg + .gt-seg { margin-top: 10px; }
@@ -152,7 +152,7 @@
 
 /* ---------------- 手机 ---------------- */
 @media (max-width: 760px) {
-  .gt-wrap { --gt-rw: 16px; --gt-gap: 8px; padding: 14px 16px 120px; }
+  .gt-wrap { --gt-rw: 16px; --gt-gap: 8px; padding: 0 16px 120px; }
   .gt-card { flex-wrap: wrap; align-items: flex-start; row-gap: 6px; }
   .gt-id { padding-top: 2px; }
   .gt-title { flex-basis: calc(100% - 44px); white-space: normal; }

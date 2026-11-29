@@ -100,7 +100,9 @@ describe('Agent tab 的侧栏目录', () => {
     expect(navItems()).toEqual(['模型供应商', 'MCP 服务器', 'skills', 'Git 凭据', '分工', '定时建卡', '跑多久停', '接入 agent', '访问令牌']);
     expect(GROUPS.flatMap(g => g.secs).length).toBe(9);
     expect(host.querySelector('.ag-nav .sn-item.on')?.textContent).toBe('模型供应商');
-    expect(host.querySelector('.hp-b-head p')?.textContent).toBe('共用配置 · 模型供应商');
+    // 页头只有一行「Agent」，当前一节由左侧导航标出（default/main#751）
+    expect(host.querySelector('.hp-b-head .crumbs')?.textContent).toBe('Agent');
+    expect(host.querySelector('.hp-b-head p')).toBeNull();
     expect(host.querySelectorAll('.ag-sec > *')).toHaveLength(1);
     expect(host.querySelector('.sc-providers')).not.toBeNull();
   });
@@ -113,7 +115,7 @@ describe('Agent tab 的侧栏目录', () => {
     await show();
     await click([...host.querySelectorAll('.ag-nav .sn-item')].find(b => b.textContent === '访问令牌'));
     await act(async () => {});
-    expect(host.querySelector('.hp-b-head p')?.textContent).toBe('接入 · 访问令牌');
+    expect(host.querySelector('.ag-nav .sn-item.on')?.textContent).toBe('访问令牌');
     expect(host.querySelector('#ag-tokens')).not.toBeNull();
     expect(host.querySelector('.sc-providers')).toBeNull();
     // 令牌列表切过来就取（以前在设置页只在 tab 是 settings 时取）

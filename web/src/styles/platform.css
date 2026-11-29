@@ -98,6 +98,7 @@ html[data-titlebar="custom"] .topbar { padding-right: 0; }
   .col { backdrop-filter: none; -webkit-backdrop-filter: none; background: color-mix(in srgb, var(--surface-2) 82%, transparent); }
 
   .page-head { height: 44px; padding: 0 16px; gap: 8px; }
+  .tab-head { min-height: 44px; gap: 8px; flex-wrap: wrap; }
   .crumbs > span, .crumbs > svg { display: none; }
   .page-actions .btn kbd { display: none; }
   /* 筛选条件：页头放不下时单独占一行 */
@@ -194,8 +195,7 @@ html[data-titlebar="custom"] .topbar { padding-right: 0; }
   .d-title { font-size: 21px; }
 
   /* 设置 */
-  .settings { padding: 12px 14px 60px; }
-  .settings-hero h1 { font-size: 24px; }
+  .settings { padding: 0 14px 60px; }
   .set-card { padding: 16px 16px 6px; }
   .set-row { flex-wrap: wrap; gap: 10px; }
   .code-line span { display: none; }

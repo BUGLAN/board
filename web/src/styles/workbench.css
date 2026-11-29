@@ -223,7 +223,11 @@
 .crumbs { display: flex; align-items: center; gap: 6px; font-size: 12.5px; color: var(--text-3); min-width: 0; }
 .crumbs svg { width: 13px; height: 13px; color: var(--text-4); }
 .crumbs b { font-family: var(--f-display); font-size: 15px; font-weight: 700; color: var(--text); letter-spacing: -.01em; }
-.page-actions { margin-left: auto; display: flex; gap: 6px; }
+.page-actions { margin-left: auto; display: flex; align-items: center; gap: 6px; }
+/* 白板以外各 Tab 的页头（default/main#751）：和白板页一样一行小标题（.crumbs b），右边放本页的操作，不写副标题；
+   放在各页内容区（.ib-wrap、.msp-wrap……）的最上面，内容区上边距都是 0：切 Tab 时标题的位置、高度不动 */
+.tab-head { display: flex; align-items: center; gap: 12px; min-height: 46px; flex: none; min-width: 0; }
+.tab-head > .crumbs { flex: none; }
 .filter-pill {
   display: inline-flex; align-items: center; gap: 6px; height: 26px; padding: 0 4px 0 10px; border-radius: 999px;
   font-size: 12px; color: color-mix(in oklab, var(--brand), var(--ink)); background: var(--brand-soft); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--brand) 25%, transparent);

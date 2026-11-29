@@ -4,12 +4,10 @@
 
 .page-settings { overflow-y: auto; scroll-behavior: auto; }
 /* 页面容器和未整理、里程碑、大盘、机器用同一个内容区宽度（--page-w，tokens.css），宽屏下切换 Tab 左右边界一致；
-   里面的卡片再用一层窄容器（--set-w）收窄，表单和说明保持原来 760px 以内的行宽，不被拉得难读 */
-.settings { width: 100%; max-width: var(--page-w); margin: 0 auto; padding: 28px 28px 80px; }
-.settings > * { max-width: var(--set-w); margin-left: auto; margin-right: auto; }
-.settings-hero { padding: 10px 2px 20px; animation: enter-up var(--dur-4) var(--ease-out) both; }
-.settings-hero h1 { font-family: var(--f-display); font-size: 30px; font-weight: 800; letter-spacing: -.03em; }
-.settings-hero p { margin-top: 4px; color: var(--text-3); font-size: 13.5px; }
+   里面的内容限宽 --set-w（960px）、靠左，左边和页头对齐（default/main#751） */
+.settings { width: 100%; max-width: var(--page-w); margin: 0 auto; padding: 0 28px 80px; }
+.settings > * { max-width: var(--set-w); margin-left: 0; margin-right: auto; }
+.settings-hero { margin-bottom: 6px; }
 
 /* 底部：服务端 / 桌面端版本，部署后用来确认线上是不是新版 */
 .settings-foot {
@@ -203,7 +201,7 @@
 
 /* 手机窄屏：标签和控件上下堆叠，分段控件、令牌、本机目录等不把页面撑出横向滚动（Agent tab 里从设置页搬去的两张卡同样） */
 @media (max-width: 480px) {
-  .page-settings .settings { padding: 10px 10px 60px; }
+  .page-settings .settings { padding: 0 10px 60px; }
   :is(.page-settings, .page-agent) .set-card { padding: 14px 14px 6px; }
   :is(.page-settings, .page-agent) .set-row { flex-direction: column; align-items: stretch; gap: 8px; }
   :is(.page-settings, .page-agent) .set-control { width: 100%; min-width: 0; }
@@ -228,10 +226,12 @@
    ========================================================================== */
 .page-agent { overflow-y: auto; overflow-x: hidden; position: relative; }
 .page-agent > .hp-b { width: 100%; }
-.ag-b .set-card { max-width: 980px; margin: 0 0 14px; }
+/* Agent 页和设置页一样限宽 --set-w、靠左（default/main#751） */
+.ag-b > * { max-width: var(--set-w); }
+.ag-b .set-card { margin: 0 0 14px; }
 /* 没有机器时页面顶部的一行提示 */
 .ag-nohost {
-  display: flex; align-items: center; gap: 10px; max-width: 980px; margin: 0 0 18px; padding: 10px 12px 10px 14px;
+  display: flex; align-items: center; gap: 10px; margin: 0 0 18px; padding: 10px 12px 10px 14px;
   border: 1px dashed var(--line-2); border-radius: var(--r-md); font-size: 12.5px; color: var(--text-2);
 }
 .ag-nohost > svg { width: 16px; height: 16px; color: var(--text-3); flex: none; }
@@ -245,12 +245,11 @@
 .ag-nav .sn-item { width: 100%; border: 0; background: none; text-align: left; cursor: pointer; font-family: inherit; }
 .ag-nav .sn-item.on { background: var(--surface); }
 .ag-nav .sn-item > span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-/* 页头「组 · 节」：桌面是一行字；手机上没有侧栏，换成选择框 */
+/* 手机上没有侧栏：页头放一个选择框换节；桌面上不显示 */
 .input.sel.ag-pick { display: none; }
 
 @media (max-width: 760px) {
-  .ag-where { display: none; }
-  .input.sel.ag-pick { display: flex; width: 100%; margin-top: 8px; }
+  .input.sel.ag-pick { display: flex; flex: 1; min-width: 0; }
   /* 提示一行放不下：按钮换到下一行 */
   .ag-nohost { flex-wrap: wrap; }
   .ag-nohost > span { flex-basis: calc(100% - 26px); }

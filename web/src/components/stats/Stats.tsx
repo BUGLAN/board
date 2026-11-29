@@ -266,7 +266,7 @@ export function RangeBar({ loading }: { loading: boolean }) {
           ),
         )}
       </div>
-      <span className="sp-range-note">
+      <span className="sp-range-note" title={`时区 ${TZ}`}>
         {loading && <i className="sp-loading">正在更新</i>}
         {span(from, to)}
         <em>对比 {span(from - (to - from), from)}</em>
@@ -297,29 +297,19 @@ export function RangeBar({ loading }: { loading: boolean }) {
   );
 }
 
+/** 页头（default/main#751）：一行小标题（白板名、项目名或「全部项目」），右边是时间范围和日期；时区在日期的悬停里 */
 function Head({ loading }: { loading: boolean }) {
   const cur = useCurrent();
-  const ws = useData(s => s.ws);
   const scope = useSP(s => s.scope);
-  const projects = ws?.projects ?? [];
-  const nBoards = projects.reduce((n, p) => n + p.boards.length, 0);
   const title = scope === 'all' ? '全部项目' : scope === 'project' ? cur?.project.name : cur?.board.name;
-  const where =
-    scope === 'all'
-      ? `${projects.length} 个项目 · ${nBoards} 块白板`
-      : scope === 'project'
-        ? `${cur?.project.key} · ${cur?.project.boards.length ?? 0} 块白板`
-        : cur?.board.path;
   return (
-    <header className="sp-head">
-      <div>
-        <span className="sp-head-k">大盘</span>
-        <h1>{title}</h1>
-        <p>
-          {where} · 时区 {TZ}
-        </p>
+    <header className="tab-head sp-head">
+      <nav className="crumbs" aria-label="位置">
+        <b>{title}</b>
+      </nav>
+      <div className="page-actions">
+        <RangeBar loading={loading} />
       </div>
-      <RangeBar loading={loading} />
     </header>
   );
 }

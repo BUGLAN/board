@@ -22,7 +22,7 @@ import { RunLimits } from '../hosts/Sched';
 import { Division } from '../profiles/Division';
 import { SharedConfig } from '../hosts/Shared';
 import { AccessCard, TokensCard } from './Access';
-import { GROUPS, goSec, groupOf, secOf, useAgentSec, type SecId } from './AgentNav';
+import { GROUPS, goSec, useAgentSec, type SecId } from './AgentNav';
 
 const SEC_OPTIONS = GROUPS.flatMap(g => g.secs.map(s => ({ value: s.id, label: `${g.title} · ${s.title}` })));
 
@@ -54,16 +54,14 @@ export function AgentPage() {
   return (
     <div className="page page-agent" data-page="agent">
       <div className="hp-b ag-b">
-        <div className="hp-b-head">
-          <div>
-            <h1>Agent</h1>
-            <p className="ag-where">
-              {groupOf(sec).title} · {secOf(sec).title}
-            </p>
-            {/* 手机上没有侧栏：页头这一行换成选择框，从这里换节 */}
-            <Select className="ag-pick" value={sec} options={SEC_OPTIONS} onChange={v => goSec(v as SecId)} aria-label="Agent 的哪一节" />
-          </div>
-        </div>
+        {/* 页头（default/main#751）：一行小标题；左侧导航已经标出当前一节，不再写「共用配置 · 模型供应商」 */}
+        <header className="tab-head hp-b-head">
+          <nav className="crumbs" aria-label="位置">
+            <b>Agent</b>
+          </nav>
+          {/* 手机上没有侧栏：页头这一行放选择框，从这里换节 */}
+          <Select className="ag-pick" value={sec} options={SEC_OPTIONS} onChange={v => goSec(v as SecId)} aria-label="Agent 的哪一节" />
+        </header>
 
         {ws && hosts.length === 0 && (
           <div className="ag-nohost">
