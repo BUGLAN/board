@@ -72,6 +72,14 @@ function xTicks(t0: number, t1: number, px: number) {
   return out;
 }
 
+/** 横轴从第一条数据开始（default/main#755）：去掉第一张卡新建之前全是 0 的那一段，留最后一个 0 点，曲线从 0 升起 */
+export function trimProgress(p: StatsProgress): StatsProgress {
+  const first = p.t.findIndex((_, j) => p.n.some(row => row[j] > 0));
+  const j0 = first > 0 ? first - 1 : 0;
+  if (!j0) return p;
+  return { ...p, since: p.t[j0], t: p.t.slice(j0), n: p.n.map(row => row.slice(j0)) };
+}
+
 export function ProgressChart({ p, versions = [], height = 276 }: { p: StatsProgress; versions?: ProgressVersion[]; height?: number }) {
   const [ref, W] = useWidth<HTMLDivElement>();
   // 悬停：图里是某个采样时刻（hi），版本那一行是某次发版（hv）

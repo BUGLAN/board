@@ -2,7 +2,7 @@ import { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import { afterEach, describe, expect, it } from 'vitest';
 import type { StatsProgress } from '../../lib/types';
-import { bigVersion, ProgressChart, ProgressLegend, yTicks, type ProgressVersion } from './progress';
+import { bigVersion, ProgressChart, ProgressLegend, trimProgress, yTicks, type ProgressVersion } from './progress';
 
 /* jsdom 没有 ResizeObserver：图表用它量宽度，这里给一个什么都不做的 */
 class RO {
@@ -127,5 +127,23 @@ describe('进步曲线', () => {
     const host = mount(<ProgressChart p={p} versions={[{ ...versions[0], project: 'Board 开源仓库' }]} />);
     hover(host, xOf(versions[0].at), HEIGHT - B + 10);
     expect(tipLines(host)).toContain('Board 开源仓库');
+  });
+});
+
+describe('进步曲线的横轴从第一条数据开始（default/main#755）', () => {
+  const early = { ...p, since: t0 - 30 * 24 * HOUR, t: [t0 - 30 * 24 * HOUR, t0 - 2 * HOUR, ...t], n: p.n.map(row => [0, 0, ...row]) };
+
+  it('去掉第一张卡之前全是 0 的那段，留最后一个 0 点', () => {
+    const q = trimProgress(early);
+    expect(q.since).toBe(t0 - 2 * HOUR);
+    expect(q.t[0]).toBe(t0 - 2 * HOUR);
+    expect(q.t).toHaveLength(t.length + 1);
+    expect(q.n.every(row => row.length === q.t.length && row[0] === 0)).toBe(true);
+  });
+
+  it('一开始就有数据、或者一张卡都没有时不变', () => {
+    expect(trimProgress(p)).toBe(p);
+    const empty = { ...p, n: p.n.map(row => row.map(() => 0)) };
+    expect(trimProgress(empty)).toBe(empty);
   });
 });

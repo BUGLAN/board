@@ -16,13 +16,13 @@ import type { BoardInfo, ProjectInfo, Stats, StatsBrief, StatsProfile, StatsScop
 import { agentColor, cx, isImeKey } from '../../lib/util';
 import { useCurrent, useData } from '../../store/data';
 import { openReview } from '../../store/ui';
-import { ProjectAvatar } from '../bits';
+import { ProjectAvatar, Title } from '../bits';
 import { NoHostsNote } from '../NoHosts';
 import { Icon, StatsIcon24 } from '../Icon';
 import { CalHeat, HeatLegend, HourHeat, PairBars, Spark, TrendBars, fmtDay, useWidth } from './charts';
 import { HINT, LEAD_BINS, METRICS, TZ, binOf, durParts, fmtDur, metricFmt, metricValue, num, pct, recent, type Metric } from './format';
 import { AgentTimeline, CardTimeline } from './timeline';
-import { ProgressChart, ProgressLegend } from './progress';
+import { ProgressChart, ProgressLegend, trimProgress } from './progress';
 import './stats.css';
 
 /* ------------------------------ 状态 ------------------------------ */
@@ -366,13 +366,9 @@ export function BoardOverview({ s }: { s: Stats }) {
             {p.name}
             {p.desc && <em> · {p.desc}</em>}
           </span>
-          <h2>{b.name}</h2>
           <p>{b.desc || <i>这块白板还没有一句话描述</i>}</p>
         </div>
         <div className="sp-ov-meta">
-          <span>
-            <b className="mono">{b.path}</b>
-          </span>
           <span>
             创建于 {fmtDate(b.createdAt)} · 已经 {days} 天
           </span>
@@ -566,13 +562,9 @@ function ProjectOverview({ s }: { s: Stats }) {
         <ProjectAvatar name={p.name} color={p.color} className="sp-ov-av" />
         <div className="sp-ov-title">
           <span className="sp-ov-crumb">项目</span>
-          <h2>{p.name}</h2>
           <p>{p.desc || <i>这个项目还没有一句话描述</i>}</p>
         </div>
         <div className="sp-ov-meta">
-          <span>
-            <b className="mono">{p.key}</b>
-          </span>
           <span>
             创建于 {fmtDate(p.createdAt)} · {p.boards.length} 块白板 · {p.labels.length} 个标签
           </span>
@@ -624,12 +616,13 @@ function ProgressCard({ s }: { s: Stats }) {
     const names = new Map((ws?.projects ?? []).map(x => [x.key, x.name]));
     return (p?.versions ?? []).map(v => ({ ...v, project: s.scope === 'all' ? (names.get(v.project) ?? v.project) : undefined }));
   }, [p, ws, s.scope]);
-  if (!p) return null;
-  const days = Math.max(1, Math.round((s.now - p.since) / DAY));
+  const q = useMemo(() => p && trimProgress(p), [p]);
+  if (!q) return null;
+  const days = Math.max(1, Math.round((s.now - q.since) / DAY));
   return (
-    <Card title="进步曲线" id="sp-progress" className="sp-progress" extra={<Note>创建以来 {days} 天</Note>}>
-      <ProgressChart p={p} versions={versions} />
-      <ProgressLegend p={p} versions={versions.length} />
+    <Card title="进步曲线" id="sp-progress" className="sp-progress" extra={<Note>第一张卡以来 {days} 天</Note>}>
+      <ProgressChart p={q} versions={versions} />
+      <ProgressLegend p={q} versions={versions.length} />
     </Card>
   );
 }
@@ -703,7 +696,7 @@ function NowCard({ s }: { s: Stats }) {
               <span className="sp-stuck-t">
                 {many && <span className="sp-tag">{c.board}</span>}
                 <em>#{c.card}</em>
-                {c.title}
+                <Title text={c.title} />
                 {(c.holder || c.note) && <small>{c.holder ?? c.note}</small>}
               </span>
               <b>{fmtDur(s.now - c.since)}</b>
@@ -887,12 +880,38 @@ function Trend({ s }: { s: Stats }) {
   );
 }
 
+/** 看的范围是什么时候建的：白板、项目的创建时间，全部项目时取最早的项目 */
+function useSince(scope: Stats['scope']): number | null {
+  const cur = useCurrent();
+  const ws = useData(st => st.ws);
+  if (scope === 'board') return cur?.board.createdAt ?? null;
+  if (scope === 'project') return cur?.project.createdAt ?? null;
+  const all = (ws?.projects ?? []).map(p => p.createdAt);
+  return all.length ? Math.min(...all) : null;
+}
+
+/** 热力图从 since 所在的那一周画起要几列（按 7 天一列切，和 CalHeat 一样）；没有 since 时全画 */
+export function calWeeks(days: { t: number }[], since: number | null) {
+  const n = Math.ceil(days.length / 7);
+  if (since == null) return n;
+  let k = 0;
+  for (let i = 0; i < n; i++) {
+    const last = days[Math.min(days.length - 1, i * 7 + 6)];
+    if (last.t + DAY > since) break;
+    k++;
+  }
+  return Math.max(1, n - k);
+}
+
 /* 日历热力图放在白板概览里（占满一行的宽处）：格子跟着放大，不留一大块空白，和下方「创建以来」各块的尺寸协调 */
 function CalCard({ s }: { s: Stats }) {
   const [ref, W] = useWidth<HTMLDivElement>();
+  const since = useSince(s.scope);
   // 先按最小 14px 的格子算出放得下几周（最多 26 周，接口只给这么多），再把格子放大到占满行宽（最多 30px）
-  const weeks = Math.max(8, Math.min(26, Math.floor((W - 44) / 17)));
-  const cell = Math.max(14, Math.min(30, Math.floor((W - 44 - (weeks - 1) * 3) / weeks)));
+  const fit = Math.max(8, Math.min(26, Math.floor((W - 44) / 17)));
+  const cell = Math.max(14, Math.min(30, Math.floor((W - 44 - (fit - 1) * 3) / fit)));
+  // 白板（或项目）建了没多久：从创建的那一周画起，格子大小不变、靠左（default/main#755）
+  const weeks = Math.min(fit, calWeeks(s.dayHeat, since));
   return (
     <Card title="日历热力图" id="sp-cal" className="sp-cal-card" extra={<Note>最近 {weeks} 周 · 每天的动态条数</Note>}>
       <div ref={ref} />
@@ -1174,10 +1193,10 @@ export function StatsSide() {
       <div className="side-scroll sp-nav">
         <div className="sp-nav-legend">
           <span>
-            <em>n</em>现在待复盘
+            <i className="sp-nav-dot review" />现在待复盘
           </span>
           <span>
-            <b>n</b>这段时间完成
+            <i className="sp-nav-dot" />这段时间完成
           </span>
         </div>
         <button type="button" className={cx('sp-nav-row top', scope === 'all' && 'active')} onClick={() => set({ scope: 'all' })}>

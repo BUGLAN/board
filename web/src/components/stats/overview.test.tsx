@@ -3,7 +3,7 @@ import { createRoot } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { ProjectInfo, Stats, Workspace } from '../../lib/types';
 import { useData } from '../../store/data';
-import { BoardOverview } from './Stats';
+import { BoardOverview, calWeeks } from './Stats';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -101,9 +101,9 @@ describe('大盘的白板概览', () => {
     expect(host.querySelector('.sp-ov')!.textContent).not.toContain('这段说明文字不该出现在大盘里');
     expect(host.querySelector('.sp-ov-readme')).toBeNull();
     expect(host.querySelector('.sp-ov-blank')).toBeNull();
-    // 头部信息还在
-    expect(host.querySelector('.sp-ov-title h2')!.textContent).toBe('主白板');
-    expect(host.querySelector('.sp-ov-meta')!.textContent).toContain('default/main');
+    // 头部信息还在：项目名、描述、创建时间
+    expect(host.querySelector('.sp-ov-crumb')!.textContent).toContain('默认项目');
+    expect(host.querySelector('.sp-ov-meta')!.textContent).toContain('创建于');
   });
 
   it('日历热力图在概览里，占住原「白板说明」的位置', () => {
@@ -129,5 +129,29 @@ describe('大盘的白板概览', () => {
     // 日历热力图在「创建以来」上面：文档顺序上先出现
     const html = host.querySelector('.sp-ov')!.innerHTML;
     expect(html.indexOf('sp-ov-cal')).toBeLessThan(html.indexOf('sp-ov-facts'));
+  });
+});
+
+describe('大盘不重复页头里的名称，热力图从创建的那一周画起（default/main#755）', () => {
+  it('白板名、路径只在页头：概览里没有', () => {
+    const text = host.querySelector('.sp-ov')!.textContent!;
+    expect(text).not.toContain('主白板');
+    expect(text).not.toContain('default/main');
+    expect(host.querySelector('.sp-ov-title h2')).toBeNull();
+  });
+
+  it('白板建了 10 天：热力图只画到创建的那一周，不是 26 周', () => {
+    const cols = host.querySelectorAll('.sp-cal .sp-cal-col').length;
+    expect(cols).toBe(calWeeks(days, now - 10 * DAY));
+    expect(cols).toBeGreaterThan(0);
+    expect(cols).toBeLessThanOrEqual(3);
+  });
+
+  it('calWeeks：建了 30 天约 5 列；超过 26 周、没有创建时间时照旧全画', () => {
+    expect(calWeeks(days, now - 30 * DAY)).toBeGreaterThanOrEqual(5);
+    expect(calWeeks(days, now - 30 * DAY)).toBeLessThanOrEqual(6);
+    expect(calWeeks(days, now - 400 * DAY)).toBe(26);
+    expect(calWeeks(days, null)).toBe(26);
+    expect(calWeeks(days, now)).toBe(1);
   });
 });

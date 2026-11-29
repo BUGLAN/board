@@ -394,7 +394,9 @@ export function CalHeat({
       <div className="sp-cal-weeks">
         {weeks.map((w, i) => {
           const first = new Date(w[0].t);
-          const newMonth = i === 0 || first.getDate() <= 7;
+          // 第一列紧挨着月初那一列时不标，免得两个月份叠在一起（画的周数少时常见）
+          const nextStarts = !!weeks[i + 1] && new Date(weeks[i + 1][0].t).getDate() <= 7;
+          const newMonth = i === 0 ? !nextStarts : first.getDate() <= 7;
           return (
             <div className="sp-cal-col" key={w[0].t}>
               <span className="sp-cal-m">{newMonth ? `${first.getMonth() + 1}月` : ''}</span>

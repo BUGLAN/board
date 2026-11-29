@@ -294,7 +294,6 @@
 .sp-ov-title { flex: 1; min-width: 0; }
 .sp-ov-crumb { font-size: 12.5px; font-weight: 600; color: var(--text-2); }
 .sp-ov-crumb em { font-style: normal; font-weight: 400; color: var(--text-3); }
-.sp-ov-title h2 { margin-top: 2px; font-family: var(--f-display); font-size: 24px; font-weight: 800; letter-spacing: -.02em; }
 .sp-ov-title p { margin-top: 2px; font-size: 13.5px; color: var(--text-2); }
 .sp-ov-title p i { color: var(--text-4); }
 .sp-ov-meta { display: flex; flex-direction: column; align-items: flex-end; gap: 4px; font-size: 12px; color: var(--text-3); white-space: nowrap; }
@@ -331,7 +330,10 @@
 .sp-head-k { display: block; margin-bottom: 2px; font-size: 11.5px; font-weight: 600; letter-spacing: .08em; color: var(--text-3); }
 .sp-nav { padding: 4px 8px 16px; }
 .sp-nav-legend { display: flex; gap: 12px; margin: 4px 8px 10px; font-size: 11px; color: var(--text-3); }
-.sp-nav-legend span { display: inline-flex; align-items: center; gap: 4px; }
+.sp-nav-legend span { display: inline-flex; align-items: center; gap: 5px; }
+/* 图例的色点和右边两个计数同色：待复盘是警示色，完成是计数的字色（default/main#755） */
+.sp-nav-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--text-2); }
+.sp-nav-dot.review { background: var(--warn); }
 .sp-nav-group { margin-top: 6px; }
 .sp-nav-row {
   width: 100%; display: grid; grid-template-columns: 22px minmax(0, 1fr) auto; align-items: center; gap: 8px;
@@ -351,8 +353,8 @@
 .sp-nav-live.on { background: var(--ok); box-shadow: 0 0 0 3px color-mix(in srgb, var(--ok) 22%, transparent); }
 .sp-nav-n, .sp-nav-legend { font-variant-numeric: tabular-nums; }
 .sp-nav-n { display: inline-flex; align-items: center; gap: 6px; }
-.sp-nav-n b, .sp-nav-legend b { min-width: 22px; text-align: right; font-size: 12px; font-weight: 600; color: var(--text-2); }
-.sp-nav-n em, .sp-nav-legend em { font-style: normal; display: inline-grid; place-items: center; min-width: 18px; height: 18px; padding: 0 5px; border-radius: 999px; font-size: 11px; font-weight: 700; color: var(--warn); background: color-mix(in srgb, var(--warn) 15%, transparent); }
+.sp-nav-n b { min-width: 22px; text-align: right; font-size: 12px; font-weight: 600; color: var(--text-2); }
+.sp-nav-n em { font-style: normal; display: inline-grid; place-items: center; min-width: 18px; height: 18px; padding: 0 5px; border-radius: 999px; font-size: 11px; font-weight: 700; color: var(--warn); background: color-mix(in srgb, var(--warn) 15%, transparent); }
 
 /* ---------- 对比表 ---------- */
 .sp-cmp { margin-top: 2px; }
