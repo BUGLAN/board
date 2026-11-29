@@ -158,7 +158,8 @@ fn recovers_when_a_locked_worktree_directory_was_deleted() {
     assert!(same(Path::new(v["worktree"].as_str().unwrap()), &wt), "{v}");
     assert_eq!(git(&wt, &["rev-parse", "HEAD"]), r.tip());
     let list = git(&r.main, &["worktree", "list", "--porcelain"]);
-    assert_eq!(list.matches(&format!("worktree {}", wt.display())).count(), 1, "{list}");
+    let expected = format!("worktree {}", wt.display().to_string().replace('\\', "/"));
+    assert_eq!(list.matches(&expected).count(), 1, "{list}");
 }
 
 /// 用完留着、下一个会话接手（default/main#622）：另一个会话还在线、锁着它的 worktree 时不碰它的，自己新建；
