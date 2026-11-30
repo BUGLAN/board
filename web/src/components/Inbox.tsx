@@ -470,11 +470,8 @@ export function InboxPage() {
     <div className="page page-inbox" ref={setPageEl}>
       <div className="ib-scroll">
         <div className="ib-wrap" ref={wrap}>
-          {/* 页头（default/main#751）：一行小标题「未整理」，后面是三页的分段控件，右边是列表 / 逐条、分组、排序 */}
+          {/* 页头：大标题就是三页的切换（正在看的那页大字），右边是列表 / 逐条、分组、排序 */}
           <header className="tab-head ib-head">
-            <nav className="crumbs" aria-label="位置">
-              <b>未整理</b>
-            </nav>
             <TitleTabs page={page} count={count} laterN={laterCards?.length ?? null} trashN={board?.path === path ? (board.trash ?? 0) : null} />
             {/* 列表 / 逐条、分组只管「未整理」：看「稍后再做」「回收站」时不放 */}
             {plain && <div className="page-actions ib-modes">
@@ -1799,7 +1796,7 @@ function SwipeHint({ dir, label, icon }: { dir: SwipeDir; label: string; icon: '
 function TitleTabs({ page, count, laterN, trashN }: { page: Page; count: number | null; laterN: number | null; trashN: number | null }) {
   const pick = (p: Page) => p !== page && setInbox({ page: p, checked: [], open: null });
   return (
-    <div className="segmented ib-title" role="tablist" aria-label="未整理 / 稍后再做 / 回收站">
+    <div className="ib-title" role="tablist" aria-label="未整理 / 稍后再做 / 回收站">
       <button type="button" role="tab" aria-selected={page === 'inbox'} className={cx(page === 'inbox' && 'on')} onClick={() => pick('inbox')}>
         未整理
         {count != null && <span className="ib-total mono">{count}</span>}

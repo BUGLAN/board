@@ -93,7 +93,7 @@ describe('常驻的循环动画', () => {
       ...stopped(all(settings, '@media (prefers-reduced-motion: reduce)')),
       ...stopped(all(read('layout.css'), '@media (prefers-reduced-motion: reduce)')),
     ].map(s => s.replace(/^:root /, ''));
-    expect(pref).toEqual(expect.arrayContaining(['.logo i', '.card.doing::before', '.col:has(.card.doing) .col-dot', '.pj-elsewhere', '.pj-live i', '.pt-live i']));
+    expect(pref).toEqual(expect.arrayContaining(['.card.doing::before', '.col:has(.card.doing) .col-dot', '.pj-elsewhere', '.pj-live i', '.pt-live i']));
     for (const s of pref) expect(system, `系统减少动态效果时 ${s} 没停`).toContain(s);
   });
 });

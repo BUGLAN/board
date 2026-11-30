@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -45,13 +47,25 @@ describe('系统身份的头像', () => {
     expect(SYSTEM_NAME).toBe('board');
     expect(el.textContent).not.toContain('⏱');
     expect(el.textContent).not.toContain('系统');
-    expect(el.querySelectorAll('.brand-bars i')).toHaveLength(4);
+    expect(el.querySelectorAll('svg.brand-svg rect[rx="56"]')).toHaveLength(4);
   });
 
-  it('品牌图标的大小图标用同一组柱子、高度比例不变', () => {
+  it('品牌图标就是桌面端的应用图标：底板、四根柱子和 src-tauri/icons/source.svg 一致，不带动画', () => {
     act(() => root.render(<BrandMark className="logo" />));
-    const bars = [...host.querySelectorAll('i')] as HTMLElement[];
-    expect(bars.map(b => b.style.getPropertyValue('--h'))).toEqual(['100%', '70%', '46%', '82%']);
+    const svg = readFileSync(resolve(__dirname, '../../../src-tauri/icons/source.svg'), 'utf8');
+    const rects = (src: string) =>
+      [...src.matchAll(/<rect\b([^>]*?)\/?>/g)].map(m => {
+        const a = Object.fromEntries([...m[1].matchAll(/([\w-]+)="([^"]*)"/g)].map(([, k, v]) => [k, v]));
+        return [a.x, a.y, a.width, a.height, a.rx, (a.fill ?? '').toUpperCase()].join(' ');
+      });
+    const mine = [...host.querySelectorAll('rect')].map(r =>
+      ['x', 'y', 'width', 'height', 'rx', 'fill'].map(k => (k === 'fill' ? (r.getAttribute(k) ?? '').toUpperCase() : r.getAttribute(k))).join(' '),
+    );
+    // 底板的渐变 id 每个实例不同，只比几何；柱子连颜色一起比
+    const strip = (l: string[]) => l.map(x => x.replace(/URL\(#[^)]*\)/, 'URL'));
+    expect(strip(mine)).toEqual(strip(rects(svg)));
+    expect(host.querySelector('svg')?.getAttribute('viewBox')).toBe('64 64 896 896');
+    expect(host.querySelectorAll('i')).toHaveLength(0);
   });
 });
 
@@ -213,7 +227,7 @@ describe('按身份画头像（ActorAvatar）：动态、列表里 agent 也用�
   it('系统身份还是 board 的品牌图标（不受 agent 解析影响）', () => {
     act(() => root.render(<ActorAvatar actor={{ kind: 'system', name: 'board' }} />));
     const el = host.querySelector('.avatar') as HTMLElement;
-    expect(el.querySelectorAll('.brand-bars i')).toHaveLength(4);
+    expect(el.querySelectorAll('svg.brand-svg rect[rx="56"]')).toHaveLength(4);
   });
 });
 

@@ -74,18 +74,33 @@ export function useMeName(): string | null {
 /** 系统身份在界面上的称呼：动态、浮层、toast 里都显示成 board 本身（服务端 Actor::display() 用同一个词） */
 export const SYSTEM_NAME = 'board';
 
-/** 四根柱子的高度比例：顶栏、启动页、登录页和系统身份的头像都用它，换个尺寸还是同一组柱子 */
-const BRAND_BARS = ['100%', '70%', '46%', '82%'];
+/** Board 的品牌图标：就是桌面端的应用图标（src-tauri/icons/source.svg，裁掉四周 64 的留白、只留 896 见方的圆角方块），
+    静态、不随主题变，和 Dock、任务栏、安装包里的图标一模一样。顶栏、启动页、登录页（`.logo`）和
+    系统身份的头像（`.avatar.brand-mark`）都用它；改图标时两边一起改（bits.test 对着 source.svg 校验） */
+export const BRAND_BARS = [
+  { x: 232, h: 512, fill: '#8F9AB4' },
+  { x: 400, h: 358, fill: '#FF9A3C' },
+  { x: 568, h: 236, fill: '#4DB5FF' },
+  { x: 736, h: 420, fill: '#3DDC97' },
+];
 
-/** Board 的品牌图标：四根柱子一块牌子。`.logo` 是带底色的那块（顶栏、启动页、登录页）；
-    `.avatar.brand-mark` 沿用头像的圆形底，只放里面的柱子 */
 export function BrandMark({ className }: { className?: string }) {
+  // 渐变的 id 每个实例一份：同一页上有好几个图标（顶栏 + 动态里的头像），共用 id 会被别的实例卸载时带走
+  const bg = `brand-bg-${useId().replace(/[^a-zA-Z0-9_-]/g, '')}`;
   return (
-    <span className={cx(className)} aria-hidden="true">
-      {BRAND_BARS.map(h => (
-        <i key={h} style={{ ['--h' as string]: h }} />
+    <svg className={cx('brand-svg', className)} viewBox="64 64 896 896" aria-hidden="true" focusable="false">
+      <defs>
+        <linearGradient id={bg} x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0" stopColor="#26272C" />
+          <stop offset="1" stopColor="#0C0D0F" />
+        </linearGradient>
+      </defs>
+      <rect x="64" y="64" width="896" height="896" rx="200" fill={`url(#${bg})`} />
+      <rect x="64.5" y="64.5" width="895" height="895" rx="199.5" fill="none" stroke="#ffffff" strokeOpacity=".08" />
+      {BRAND_BARS.map(b => (
+        <rect key={b.x} x={b.x} y="256" width="112" height={b.h} rx="56" fill={b.fill} />
       ))}
-    </span>
+    </svg>
   );
 }
 
@@ -103,11 +118,11 @@ export function Avatar({ actor, className }: { actor: Actor; className?: string 
         {src ? <img src={src} alt="" draggable={false} onError={() => setBadSrc(src)} /> : name ? initial(name) : '你'}
       </span>
     );
-  // 系统身份就是 board 本身：头像换成品牌图标，底色用面板色，深色、浅色主题下柱子都看得清
+  // 系统身份就是 board 本身：头像就是桌面端的应用图标
   if (actor.kind === 'system')
     return (
       <span className={cx('avatar brand-mark', className)} title={actor.name || SYSTEM_NAME}>
-        <BrandMark className="brand-bars" />
+        <BrandMark />
       </span>
     );
   return (

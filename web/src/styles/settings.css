@@ -113,7 +113,6 @@
 /* ---------------- 偏好：减弱动效 ---------------- */
 /* :root[data-motion] 的优先级已经高过定义动画的规则，不用 !important */
 :root[data-motion="reduced"] { --dur-1: 1ms; --dur-2: 1ms; --dur-3: 1ms; --dur-4: 1ms; }
-:root[data-motion="reduced"] .logo i,
 :root[data-motion="reduced"] .card.doing::before,
 :root[data-motion="reduced"] .ie-art i,
 :root[data-motion="reduced"] .col:has(.card.doing) .col-dot,
@@ -127,10 +126,10 @@
 :root[data-motion="reduced"] .pres-item.is-logo.wait .logo-art { animation: none; opacity: .5; }
 
 /* 系统设置了「减少动态效果」：和上面的偏好一样停掉常驻的动画（#698）。时长变量 tokens.css 已经跟着系统改了，
-   但写死时长的循环动画（流光、呼吸、logo 柱子）变量管不到；顶栏的波纹、logo 状态在 layout.css 里，卡片上的心跳点在 board.css 里 */
+   但写死时长的循环动画（流光、呼吸）变量管不到；顶栏的波纹、logo 状态在 layout.css 里，卡片上的心跳点在 board.css 里 */
 /* 每个选择器前面加 :root：优先级高过各处定义动画的规则（心跳点是 .col:has(.card.doing) .col-dot），不用 !important（default/main#757） */
 @media (prefers-reduced-motion: reduce) {
-  :root .logo i, :root .card.doing::before, :root .ie-art i, :root .col:has(.card.doing) .col-dot, :root .pj-elsewhere, :root .pj-live i, :root .pt-live i { animation: none; }
+  :root .card.doing::before, :root .ie-art i, :root .col:has(.card.doing) .col-dot, :root .pj-elsewhere, :root .pj-live i, :root .pt-live i { animation: none; }
 }
 
 /* 本机：让这台电脑接任务（桌面端） */

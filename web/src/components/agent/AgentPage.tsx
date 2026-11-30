@@ -35,11 +35,11 @@ export function AgentPage() {
   usePollHosts(tab === 'agent');
 
   const body: Record<SecId, ReactNode> = {
-    // 模型供应商这一页：上面是各台机器报的官方订阅账号，下面是共用的供应商
+    // 模型供应商这一页：上面是共用的供应商，下面是各台机器报的官方订阅账号
     providers: (
       <div className="ag-providers">
-        <SubscriptionsSection />
         <ProvidersSection />
+        <SubscriptionsSection />
       </div>
     ),
     mcp: <McpSection hosts={hosts} />,

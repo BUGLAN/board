@@ -8,7 +8,7 @@
   color: var(--text-3); font-size: var(--fs-md); text-align: center; padding: 24px;
   animation: enter-up var(--dur-4) var(--ease-out) both;
 }
-.boot .logo { width: 44px; height: 44px; padding: 10px 9px; border-radius: var(--r-md); }
+.boot .logo { width: 44px; height: 44px; }
 .boot b { font-family: var(--f-display); font-size: var(--fs-xl); color: var(--text); }
 .boot code { font-family: var(--f-mono); font-size: var(--fs-sm); padding: 4px 10px; border-radius: var(--r-sm); color: var(--term-text); background: var(--term-bg); }
 
@@ -38,7 +38,7 @@
   backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px);
   animation: enter-up var(--dur-4) var(--ease-out) both;
 }
-.login-card .logo { width: 48px; height: 48px; padding: 11px 10px; border-radius: var(--r-md); }
+.login-card .logo { width: 48px; height: 48px; }
 .login-card h1 { font-family: var(--f-display); font-weight: 800; font-size: var(--fs-3xl); letter-spacing: -.02em; }
 .login-card p { font-size: var(--fs-base); line-height: 1.6; color: var(--text-2); text-wrap: pretty; }
 .login-err { width: 100%; padding: 9px 12px; border-radius: var(--r-sm); font-size: var(--fs-md); line-height: 1.5; text-align: left; color: var(--danger-text); background: var(--danger-soft); }
