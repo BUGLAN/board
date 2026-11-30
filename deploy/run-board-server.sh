@@ -1,5 +1,5 @@
 #!/bin/sh
-# 服务器运行入口（放在服务器目录，和 bin/、data/、.env 同级）。
+# 服务器运行入口（放在服务器目录，和 current、data/、.env 同级）。
 # 线上只接受 GitHub 登录模式；.env 缺失或配置不完整时直接退出，绝不退回 --local --demo。
 set -eu
 cd "$(dirname "$0")"
@@ -26,7 +26,7 @@ if [ -n "$missing" ]; then
   exit 1
 fi
 
-exec ./bin/board-server \
-  --host "${BOARD_HOST:-0.0.0.0}" \
+exec ./current/board-server \
+  --host "${BOARD_HOST:-127.0.0.1}" \
   --port "${BOARD_PORT:-7420}" \
   --db "$PWD/data/board.db"

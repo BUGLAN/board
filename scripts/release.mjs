@@ -11,7 +11,7 @@
    5. 把第 3 步生成的这一节写到 CHANGELOG.md 最上面
    6. 提交「chore: 发版 vX.Y.Z」，打附注 tag vX.Y.Z（说明里是这一版的 changelog）
    7. --push：推 main，再推 tag；然后等到这一版的 Release 附件 board-sha256.txt 可以下载（最多 60 分钟）才返回。
-      推 tag 只触发 GitHub Release 构建，不部署服务端；正常发版在服务机运行 release-lan.sh，它等本脚本成功后再调 deploy-lan.sh。
+      推 tag 只触发 GitHub Release 构建，不部署服务端；发版完成后用部署目录里的 deploy.sh 发布服务端。
       不带 --push 时只创建本地提交和 tag，打印推送命令。
       推 main 被拒（发版途中别人推了 main）：撤掉这次的发版提交和 tag，重新拉到最新再发一次；第二次还被拒才停下
    8. 推 tag 之前运行 board versions sync vX.Y.Z：按 git 历史给这一版的卡片打上版本标签（PRD §10.15）。
@@ -108,7 +108,7 @@ async function waitForReleaseAssets(tag) {
     if (Date.now() >= deadline)
       fail(
         `${tag} 的 Release 在 ${Math.ceil(timeout / 60_000)} 分钟内没有就绪（最后一次：${last}）。` +
-          `tag 已经推送，服务端没有部署；Release 出来后运行 deploy-lan.sh。`,
+          `tag 已经推送，服务端没有部署；Release 出来后运行部署目录里的 deploy.sh。`,
       );
     if (attempt === 1 || attempt % 4 === 0) console.log(`  第 ${attempt} 次检查还没好（${last}），继续等…`);
     await new Promise(r => setTimeout(r, Math.min(interval, Math.max(1, deadline - Date.now()))));
@@ -303,7 +303,7 @@ console.log(`已提交「chore: 发版 ${tag}」并打了 tag ${tag}（上一个
 const cmds = [`git push origin HEAD:${BRANCH}`, `git push origin ${tag}`];
 if (!push) {
   console.log(
-    `\n确认无误后推送（推 tag 只触发 Release 构建；服务端还没部署时运行 deploy-lan.sh，正常发版由 release-lan.sh 自动调用）：\n  ${cmds.join('\n  ')}`,
+    `\n确认无误后推送（推 tag 只触发 Release 构建；服务端还没部署时运行部署目录里的 deploy.sh）：\n  ${cmds.join('\n  ')}`,
   );
   process.exit(0);
 }
@@ -341,4 +341,4 @@ try {
   fail(`${BRANCH} 已推送，但 tag ${tag} 没推上去（没推 tag 就不会构建 Release）。重试：git push origin ${tag}`);
 }
 await waitForReleaseAssets(tag);
-console.log(`已推送 ${BRANCH} 和 ${tag}。服务端还没部署时运行 deploy-lan.sh。`);
+console.log(`已推送 ${BRANCH} 和 ${tag}。服务端还没部署时运行部署目录里的 deploy.sh。`);

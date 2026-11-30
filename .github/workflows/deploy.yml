@@ -12,8 +12,8 @@
 #                → release：等更早的 tag 都有可下载的 Release，再用 CHANGELOG.md 里这一版的段落建 GitHub Release，
 #                  附上 board-skills.zip、单独的 board 包（board-<平台>.tar.gz / .zip、board-sha256.txt）、桌面端安装包、更新包和 latest.json
 #                  （任一平台的安装包没构建出来、或更新清单缺平台，就不建 Release，不留残缺的附件）
-# 服务端部署不在 CI 里做：由局域网机器上的发版卡片执行 deploy/release-lan.sh，构建 board-server 后复制到
-# <服务器目录> 并重启 launchd。
+# 服务端部署不在 CI 里做：发版卡在构建机上执行 deploy.sh，把 board-server 上传到生产机的
+# releases/v* 目录，切换 current 并重启 systemd。
 name: test-and-release
 
 on:

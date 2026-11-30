@@ -21,7 +21,7 @@ set -a
 set +a
 port=${BOARD_PORT:-7420}
 
-exec ./bin/board-server healthcheck \
+exec ./current/board-server healthcheck \
   --url "http://127.0.0.1:${port}" \
   --expect-mode github \
   --expect-version "$version" \

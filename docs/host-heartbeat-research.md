@@ -55,7 +55,7 @@ SSE 断了 / 漏了一条
 3. **离线检测慢于任务下发。** 正常任务通过 SSE 是亚秒级，但机器无响应后要等满 50 秒才释放，卡片在这段时间不可用。这是可靠性和回收速度的取舍，应该显式做成两级：先显示“可疑/失联”，再延迟回收；不能只靠 WebSocket 的 close 事件，因为半开连接和进程被 kill 时 close 往往不会及时到达。
 4. **没有抖动和自适应退避。** 所有 host 从同一时间启动时会每 10 秒一起打服务端；多个 host 同时重连也会形成尖峰。心跳间隔应加少量随机抖动；机器多时应允许服务端下发或协商间隔。
 5. **当前 SSE 广播是单进程内存广播。** `broadcast::channel(256)` 只在当前服务端进程里有效；服务重启时连接断开，但数据库心跳和 `resume_after_downtime` 能把停机时间排除。以后如果部署多个服务端实例，SSE 必须换成跨实例 pub/sub；WebSocket 一样需要，而且还要处理连接粘性和会话状态。
-6. **代理和 NAT 不是当前瓶颈。** 10 秒 beat 和 15 秒 SSE keep-alive 都比 Cloudflare 的代理空闲/读超时短得多；Cloudflare Tunnel 对 SSE 需要 `Content-Type: text/event-stream`，Board 已经由 SSE 响应设置该类型，并加 `X-Accel-Buffering: no`（`crates/board-server/src/lib.rs:1298`、`docs/deploy.md:114`）。
+6. **代理和 NAT 不是当前瓶颈。** 10 秒 beat 和 15 秒 SSE keep-alive 都比 Cloudflare 的代理空闲/读超时短得多；Cloudflare Tunnel 对 SSE 需要 `Content-Type: text/event-stream`，Board 已经由 SSE 响应设置该类型，并加 `X-Accel-Buffering: no`（`crates/board-server/src/lib.rs:1298`、`docs/deploy.md`「首次准备」）。
 
 ## 方案对比
 

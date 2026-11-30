@@ -1,9 +1,9 @@
 #!/bin/sh
 # 在线备份 Board 数据库，保留最近 14 天。放在部署目录的 deploy/ 下运行。
-# 自动识别两种部署方式：
-#   - launchd 直接运行：部署目录根部有 bin/board-server
+# 自动识别部署方式：
+#   - 直接运行：部署目录根部有 bin/board-server，或 current/board-server（版本目录布局）
 #   - Docker：在 docker-compose.yml 所在目录运行
-# 每天 4:00 的 crontab 见 docs/deploy.md；备份文件在 data/backups/ 下。
+# 每天 4:00 的 systemd timer 见 docs/deploy.md；备份文件在 data/backups/ 下。
 # 可选异地同步：在 .env 里配置 BOARD_BACKUP_REMOTE 后，每次备份完把新备份和附件同步过去：
 #   - user@host:/path/to/backup  用 rsync（需要 SSH 免密和 rsync）
 #   - /mnt/backup/board          本地目录（挂载的移动硬盘、NFS 等），用 cp
@@ -24,8 +24,12 @@ fi
 
 name="board-$(date +%Y%m%d-%H%M%S).db"
 
-# launchd 直接部署：用服务器目录里正在运行的二进制。先写相对路径，备份命令会按部署目录解析。
-if [ -x bin/board-server ]; then
+# 直接部署：优先用 current 指向的版本，旧布局再用 bin/。先写相对路径，备份命令会按部署目录解析。
+if [ -x current/board-server ]; then
+    ./current/board-server --db data/board.db backup "data/backups/$name" || fail "备份数据库失败"
+    [ -f "data/backups/$name" ] || fail "备份命令没有生成 data/backups/$name"
+    find data/backups -name 'board-*.db' -mtime +14 -delete || fail "清理过期备份失败"
+elif [ -x bin/board-server ]; then
     ./bin/board-server --db data/board.db backup "data/backups/$name" || fail "备份数据库失败"
     [ -f "data/backups/$name" ] || fail "备份命令没有生成 data/backups/$name"
     find data/backups -name 'board-*.db' -mtime +14 -delete || fail "清理过期备份失败"
