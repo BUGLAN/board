@@ -183,6 +183,33 @@ pub fn isolate<'a>(cmd: &'a mut Command, home: &Path) -> &'a mut Command {
     cmd.env("HOME", home).env("USERPROFILE", home).env("NO_COLOR", "1").env("TMPDIR", &tmp).env("TMP", &tmp).env("TEMP", &tmp)
 }
 
+/// 测试自己直接跑的 git（建仓库、提交、打 tag、推送），和开发者机器上的 Git 配置隔开（default/main#770）：
+/// - 不读系统配置和 ~/.gitconfig：`GIT_CONFIG_NOSYSTEM=1`，`GIT_CONFIG_GLOBAL` 指向一个不存在的文件（git 当成空配置）。
+///   不隔开时，开了 `tag.gpgsign` 的机器上轻量 tag 变成要写说明的签名 tag，`git tag v0.1.0` 报「no tag message?」；
+///   开了 `commit.gpgsign` 的机器上提交要用本机的签名密钥，换一台没有密钥的机器就提交不了；
+/// - 作者、提交者写死，`GIT_EDITOR=true` 不弹编辑器，去掉继承来的 `GIT_DIR`。
+///
+/// 被测的 board 跑的 git 不经过这里：[`isolate`] 换了 HOME，读不到开发者的 ~/.gitconfig。
+/// 用法：`git_cmd(dir).args(["commit", "-q", "-m", "x"]).output()`；跑的是脚本（`sh -c "git …"`）时用 [`isolate_git`]
+pub fn git_cmd(dir: &Path) -> Command {
+    let mut cmd = Command::new("git");
+    cmd.arg("-C").arg(dir);
+    isolate_git(&mut cmd);
+    cmd
+}
+
+/// 给 `cmd`（以及它起的 git）设上 [`git_cmd`] 的隔离
+pub fn isolate_git(cmd: &mut Command) -> &mut Command {
+    cmd.env("GIT_CONFIG_NOSYSTEM", "1")
+        .env("GIT_CONFIG_GLOBAL", Path::new(env!("CARGO_TARGET_TMPDIR")).join("no-global.gitconfig"))
+        .env("GIT_AUTHOR_NAME", "t")
+        .env("GIT_AUTHOR_EMAIL", "t@example.com")
+        .env("GIT_COMMITTER_NAME", "t")
+        .env("GIT_COMMITTER_EMAIL", "t@example.com")
+        .env("GIT_EDITOR", "true")
+        .env_remove("GIT_DIR")
+}
+
 /// 以 `home` 为 HOME 执行 board（见 [`isolate`]），再带上 env 里的变量（给了临时目录就用给的）
 pub fn board(home: &Path, env: &[(&str, String)], args: &[&str]) -> Run {
     board_stdin(home, env, args, None)

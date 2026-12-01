@@ -1,43 +1,21 @@
 //! `board touched`（default/main#343）：推送前查出这次提交悄悄撤回了别的卡最近的改动。
 //! 不连服务端，只在临时的 git 仓库里跑：一个裸仓库当远端，「别人」先推一张卡，agent 在旧代码上开工、rebase 冲突时整份取自己那一版。
 
+mod common;
+
 use serde_json::Value;
 use std::path::Path;
 use std::process::Command;
 
 fn git(dir: &Path, args: &[&str]) -> String {
-    let out = Command::new("git")
-        .arg("-C")
-        .arg(dir)
-        .args(args)
-        .env("GIT_AUTHOR_NAME", "t")
-        .env("GIT_AUTHOR_EMAIL", "t@example.com")
-        .env("GIT_COMMITTER_NAME", "t")
-        .env("GIT_COMMITTER_EMAIL", "t@example.com")
-        .env("GIT_EDITOR", "true")
-        .env_remove("GIT_DIR")
-        .output()
-        .unwrap();
+    let out = common::git_cmd(dir).args(args).output().unwrap();
     assert!(out.status.success(), "git {args:?}：{}{}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr));
     String::from_utf8_lossy(&out.stdout).into_owned()
 }
 
 /// 跑 git，不管成败（rebase 冲突时会失败）
 fn git_try(dir: &Path, args: &[&str]) -> bool {
-    Command::new("git")
-        .arg("-C")
-        .arg(dir)
-        .args(args)
-        .env("GIT_AUTHOR_NAME", "t")
-        .env("GIT_AUTHOR_EMAIL", "t@example.com")
-        .env("GIT_COMMITTER_NAME", "t")
-        .env("GIT_COMMITTER_EMAIL", "t@example.com")
-        .env("GIT_EDITOR", "true")
-        .env_remove("GIT_DIR")
-        .output()
-        .unwrap()
-        .status
-        .success()
+    common::git_cmd(dir).args(args).output().unwrap().status.success()
 }
 
 struct Run {

@@ -5,25 +5,12 @@ mod common;
 
 use common::Server;
 use std::path::{Path, PathBuf};
-use std::process::Command;
 
 const ALPHA: &str = "test/alpha";
 const BETA: &str = "test/beta";
 
 fn git_try(dir: &Path, args: &[&str]) -> std::process::Output {
-    let out = Command::new("git")
-        .arg("-C")
-        .arg(dir)
-        .args(args)
-        .env("GIT_AUTHOR_NAME", "t")
-        .env("GIT_AUTHOR_EMAIL", "t@example.com")
-        .env("GIT_COMMITTER_NAME", "t")
-        .env("GIT_COMMITTER_EMAIL", "t@example.com")
-        .env("GIT_EDITOR", "true")
-        .env_remove("GIT_DIR")
-        .output()
-        .unwrap();
-    out
+    common::git_cmd(dir).args(args).output().unwrap()
 }
 
 fn git(dir: &Path, args: &[&str]) -> String {

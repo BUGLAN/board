@@ -1840,7 +1840,7 @@ fn selftest_checks_agent_git_and_version() {
     let rig = Rig::new();
     let root = rig.repo.parent().unwrap().to_path_buf();
     let sh = |script: &str| {
-        let out = Command::new("sh").arg("-c").arg(script).current_dir(&root).output().unwrap();
+        let out = common::isolate_git(Command::new("sh").arg("-c").arg(script).current_dir(&root)).output().unwrap();
         assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
     };
     // 远端写绝对路径：rig.host 会把 repo 搬进工作空间（`<工作空间>/default/main`），相对路径 ../origin.git 就指错了
@@ -1890,7 +1890,7 @@ fn selftest_checks_agent_git_and_version() {
     let git = item(&h, "git");
     assert_eq!(git["ok"], false, "{h}");
     assert!(git["why"].as_str().unwrap().contains("远端仓库不存在"), "{git}");
-    let refs = Command::new("git").args(["-C", root.join("origin.git").to_str().unwrap(), "for-each-ref"]).output().unwrap();
+    let refs = common::git_cmd(&root.join("origin.git")).arg("for-each-ref").output().unwrap();
     assert!(!String::from_utf8_lossy(&refs.stdout).contains("board-selftest"), "dry-run 不会推上去");
     let ops: Vec<String> = h["ops"].as_array().unwrap().iter().map(|o| o["text"].as_str().unwrap().to_string()).collect();
     assert!(ops.iter().any(|t| t.starts_with("自检通过")) && ops.iter().any(|t| t.contains("没通过")), "{ops:?}");
@@ -2492,14 +2492,8 @@ fn any_host_dispatch_and_move_end_to_end() {
 }
 
 fn git_in(dir: &Path, args: &[&str]) {
-    let ok = Command::new("git")
-        .arg("-C")
-        .arg(dir)
+    let ok = common::git_cmd(dir)
         .args(args)
-        .env("GIT_AUTHOR_NAME", "t")
-        .env("GIT_AUTHOR_EMAIL", "t@example.com")
-        .env("GIT_COMMITTER_NAME", "t")
-        .env("GIT_COMMITTER_EMAIL", "t@example.com")
         .stdout(Stdio::null())
         .stderr(Stdio::null())
         .status()
@@ -2555,7 +2549,7 @@ fn host_fetches_and_starts_the_agent_in_a_fresh_worktree() {
     assert!(local.contains("代码已经备好：当前目录就是你这个会话的 worktree，停在刚拉下来的 origin/main 上"), "{local}");
     // 用完留着（#622）：会话结束、里面没有没推的改动，board host 把它解锁，下一个会话（换了名字也一样）接手
     let locked = || {
-        let out = Command::new("git").arg("-C").arg(&proj).args(["worktree", "list", "--porcelain"]).output().unwrap();
+        let out = common::git_cmd(&proj).args(["worktree", "list", "--porcelain"]).output().unwrap();
         String::from_utf8_lossy(&out.stdout).contains("locked mbp/opus-5.5")
     };
     wait_until("会话结束后 worktree 解锁", Duration::from_secs(20), || !locked());
@@ -2606,7 +2600,7 @@ fn host_saves_unpushed_work_as_a_wip_branch_and_comments() {
     assert!(text.contains("board host（mbp）") && text.contains("1 个没提交的文件（half.txt）") && text.contains("退出码"), "{text}");
     // 远端真的有这条分支，里面是那个文件
     git_in(&up, &["fetch", "-q", "origin"]);
-    let out = Command::new("git").arg("-C").arg(&up).args(["show", "origin/wip/main/1:half.txt"]).output().unwrap();
+    let out = common::git_cmd(&up).args(["show", "origin/wip/main/1:half.txt"]).output().unwrap();
     assert_eq!(String::from_utf8_lossy(&out.stdout), "做到一半的内容\n");
     let (code, _) = stop(host);
     assert_eq!(code, 0);
@@ -2799,9 +2793,9 @@ fn host_keeps_reporting_while_push_and_fetch_hang() {
     let wip = acts.iter().position(|t| t.contains("已经保存到分支") && t.trim_end().ends_with("未完成的改动：wip/main/1"));
     let end = acts.iter().position(|t| t.starts_with("派发结束"));
     assert!(wip.is_some() && wip < end, "wip 评论在派发结束之前：{acts:?}");
-    let out = Command::new("git").arg("-C").arg(&root.join("origin-up")).args(["fetch", "-q", "origin"]).status().unwrap();
+    let out = common::git_cmd(&root.join("origin-up")).args(["fetch", "-q", "origin"]).status().unwrap();
     assert!(out.success());
-    let show = Command::new("git").arg("-C").arg(&root.join("origin-up")).args(["show", "origin/wip/main/1:half.txt"]).output().unwrap();
+    let show = common::git_cmd(&root.join("origin-up")).args(["show", "origin/wip/main/1:half.txt"]).output().unwrap();
     assert_eq!(String::from_utf8_lossy(&show.stdout), "做到一半的内容\n");
     slow(&rig, "push", None);
     // 2. 拉不到最新代码：派发前的拉取失败，记下来报给服务端
