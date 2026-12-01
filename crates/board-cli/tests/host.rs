@@ -1155,6 +1155,10 @@ fn new_host_waits_for_the_previous_host_to_finish() {
     rig.online("mbp");
     rig.mode("stubborn");
     rig.dispatch_running(1);
+    // 卡片被领取时 agent 可能还没起来（还在准备代码），起来了也可能还没执行到 `trap '' TERM`：这时关标准输入，
+    // agent 收到 SIGTERM 马上退出，旧 host 跟着很快退出，下面的断言就看运气。等它写下 agent.pid（在 trap 之后）再关（#771）
+    let agent = rig.pid("agent.pid");
+    assert!(running(agent));
     let pidfile = rig.s.home.join(".board").join("host").join("mbp.pid");
     let instance = |p: &Path| std::fs::read_to_string(p).ok().and_then(|s| s.split_whitespace().nth(2).map(str::to_string));
     let before = instance(&pidfile).expect("旧 host 的 pid 文件");
