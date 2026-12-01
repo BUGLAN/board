@@ -92,6 +92,11 @@ impl Backend {
         Self::open_with_timeout(HOST_TIMEOUT)
     }
 
+    /// 同一地址、令牌、请求超时的新连接，不和原来的共用连接池（见 [`Remote::fresh`]）
+    pub fn fresh(&self) -> Backend {
+        Backend(self.0.fresh())
+    }
+
     fn open_with_timeout(timeout: Duration) -> Result<Backend> {
         // 派发的配置文件里有 `[agent_env]` 时先补上 `BOARD_*`：agent 可能把环境变量过滤掉了（见 config::from_agent_env）
         let conn = Conn::resolve_for_agent()?;
@@ -356,6 +361,16 @@ pub fn is_http(url: &str) -> bool {
     url.starts_with("https://") || url.starts_with("http://")
 }
 
+/// 读写白板用的 HTTP 客户端（每个都有自己的连接池）；`timeout` 为空表示不限
+fn http_agent(timeout: Option<Duration>) -> ureq::Agent {
+    ureq::Agent::config_builder()
+        .timeout_global(timeout)
+        .http_status_as_error(false)
+        .user_agent(concat!("board-cli/", env!("CARGO_PKG_VERSION")))
+        .build()
+        .into()
+}
+
 impl Remote {
     pub fn new(url: &str, token: &str) -> Result<Remote> {
         Self::with_timeout(url, token, COMMAND_TIMEOUT)
@@ -369,13 +384,14 @@ impl Remote {
         let token = token.to_string();
         // 0 秒在 ureq 里是「不限」，不是「立刻超时」：调用方给了 0 就不设超时
         let timeout = Some(timeout).filter(|t| !t.is_zero());
-        let agent: ureq::Agent = ureq::Agent::config_builder()
-            .timeout_global(timeout)
-            .http_status_as_error(false)
-            .user_agent(concat!("board-cli/", env!("CARGO_PKG_VERSION")))
-            .build()
-            .into();
-        Ok(Remote { url, token, agent })
+        Ok(Remote { url, token, agent: http_agent(timeout) })
+    }
+
+    /// 同一地址、令牌、请求超时的新连接：新建 `ureq::Agent`，不和原来的（以及它的克隆）共用连接池。
+    /// board host 连续连不上服务端时用它换掉旧的（#765）：服务端切换、代理链路切换、长连接半失效之后，
+    /// 旧客户端可能一直超时，重新建池的马上恢复
+    pub fn fresh(&self) -> Remote {
+        Remote { url: self.url.clone(), token: self.token.clone(), agent: http_agent(self.agent.config().timeouts().global) }
     }
 
     pub fn delete<T: DeserializeOwned>(&self, path: &str) -> Result<T> {
@@ -540,5 +556,67 @@ mod tests {
     #[test]
     fn zero_timeout_means_no_limit() {
         assert_eq!(timeout_of(Remote::with_timeout, Duration::ZERO), None);
+    }
+
+    /// 本机的一个最小 HTTP 服务端：每个请求都答 `{}`、保持连接；返回地址和接受过的连接数
+    fn keepalive_server() -> (String, std::sync::Arc<std::sync::atomic::AtomicUsize>) {
+        use std::io::{BufRead, BufReader, Write};
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("http://{}", l.local_addr().unwrap());
+        let conns = std::sync::Arc::new(AtomicUsize::new(0));
+        let n = conns.clone();
+        std::thread::spawn(move || {
+            for s in l.incoming() {
+                let Ok(mut s) = s else { continue };
+                n.fetch_add(1, Ordering::SeqCst);
+                std::thread::spawn(move || {
+                    let mut r = BufReader::new(s.try_clone().unwrap());
+                    let mut line = String::new();
+                    loop {
+                        // 读完一个请求头（GET 没有请求体）再答，连接留着给下一个请求
+                        loop {
+                            line.clear();
+                            if r.read_line(&mut line).unwrap_or(0) == 0 {
+                                return;
+                            }
+                            if line == "\r\n" {
+                                break;
+                            }
+                        }
+                        let ok = "HTTP/1.1 200 OK\r\ncontent-type: application/json\r\ncontent-length: 2\r\n\r\n{}";
+                        if s.write_all(ok.as_bytes()).is_err() {
+                            return;
+                        }
+                    }
+                });
+            }
+        });
+        (url, conns)
+    }
+
+    /// 重建连接（#765）：地址、令牌、请求超时和原来的一样，但不用原来连接池里的连接——
+    /// 旧连接半失效时，新客户端重新连一次服务端
+    #[test]
+    fn fresh_keeps_url_token_timeout_but_not_the_pool() {
+        use std::sync::atomic::Ordering;
+        let (url, conns) = keepalive_server();
+        let old = Remote::with_timeout(&url, "tok", HOST_TIMEOUT).unwrap();
+        let _: Value = old.get("/a", &[]).unwrap();
+        let _: Value = old.get("/b", &[]).unwrap();
+        assert_eq!(conns.load(Ordering::SeqCst), 1, "同一个客户端复用连接池里的连接");
+        // 克隆共用连接池：board host 后台任务拿的是克隆，换掉的是 Host 自己那一个
+        let _: Value = old.clone().get("/c", &[]).unwrap();
+        assert_eq!(conns.load(Ordering::SeqCst), 1);
+
+        let new = Backend(old.clone()).fresh();
+        let new = new.remote();
+        assert_eq!((new.url(), new.token(), new.timeout()), (old.url(), old.token(), Some(HOST_TIMEOUT)));
+        let _: Value = new.get("/d", &[]).unwrap();
+        assert_eq!(conns.load(Ordering::SeqCst), 2, "新客户端不用旧连接池，重新连服务端");
+        let _: Value = new.get("/e", &[]).unwrap();
+        assert_eq!(conns.load(Ordering::SeqCst), 2, "之后复用自己的连接");
+        // 不限超时的连接重建后仍然不限
+        assert_eq!(Remote::with_timeout(&url, "tok", Duration::ZERO).unwrap().fresh().timeout(), None);
     }
 }

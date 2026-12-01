@@ -107,6 +107,32 @@ fn leftovers_find_unpushed_changes_in_skill_worktree() {
     assert!(unpushed(&root.join("nope")).is_none());
 }
 
+/// #765：上报、取任务连续 3 次连不上才重建连接，成功一次清零；一直连不上时每 3 次重建一次，
+/// 恢复时报告这次断开里重建过（打印「恢复连接」）
+#[test]
+fn unreachable_rebuilds_after_three_in_a_row_and_success_resets() {
+    let mut u = Unreachable::default();
+    // 偶尔一次超时：成功后清零，之后再失败两次也不重建
+    assert!(!u.fail());
+    assert!(!u.ok(), "没重建过");
+    assert!(!u.fail() && !u.fail());
+    assert_eq!(u.count, 2);
+    assert!(!u.ok());
+    assert_eq!(u.count, 0);
+    // 连续 3 次：第 3 次重建，计数从零再数
+    assert!(!u.fail() && !u.fail());
+    assert!(u.fail(), "连续第 3 次重建");
+    assert_eq!(u.count, 0);
+    u.rebuilt = true;
+    // 还是连不上：再 3 次再重建
+    assert!(!u.fail() && !u.fail());
+    assert!(u.fail());
+    // 通上了：说这次断开里重建过，清零；下一次断开重新算
+    assert!(u.ok());
+    assert!(!u.rebuilt && u.count == 0);
+    assert!(!u.ok());
+}
+
 #[test]
 fn offline_note_says_what_happens_to_running_agents() {
     assert_eq!(offline_note(Duration::from_secs(31), 0), "和服务端断开 31 秒了（继续重试）");

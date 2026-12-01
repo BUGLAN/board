@@ -21,6 +21,9 @@
 //! - 每 10 秒向服务端上报一次（机器心跳），同时替正在跑的派发的名字发 agent 级心跳；订阅实时推送，
 //!   机器和派发有变化（推送里的 `hosts` 变了）就马上重新取自己的任务。每块白板目录的 git 状态（origin、
 //!   当前分支）只每 5 分钟重新看一次，配置、目录、克隆完时马上重看：心跳不跑 git 子进程。
+//! - 上报、取任务连续 3 次连不上（`UNREACHABLE`）就丢掉 HTTP 客户端、用同一地址和令牌新建一个（#765）：服务端切换、
+//!   代理链路切换、长连接半失效后，旧客户端的连接池可能一直超时。只换通信客户端，不退出、不动正在跑的 agent 和派发；
+//!   任意一次上报或取任务成功都清零重数。
 //! - 有空位、没有暂停时，按创建先后开始排队中的派发：服务端生成名字 `<机器名>/<模型名>-<强度>`、check、领取，
 //!   host 在这块白板对应的目录里、在派发记录写的启动环境里启动 agent（`{prompt}` 换成 `/board-skills 开始执行 …`
 //!   那一行，`{patch}` 换成这次派发的 profile 补丁路径；都作为一个参数传入，不拼进 shell 命令文本），环境变量带上 `BOARD_URL`、`BOARD_TOKEN`、`BOARD_AS`、`BOARD_HOST`、`BOARD`，以及 `BOARD_CONFIG`：
@@ -121,6 +124,9 @@ const EVENTS_EVERY: Duration = Duration::from_secs(2);
 const KILL_AFTER: Duration = Duration::from_secs(10);
 /// 和服务端断开多久时在本机输出里提醒一次（服务端 50 秒没收到上报就判这台机器掉线）
 const OFFLINE_WARN: Duration = Duration::from_secs(30);
+/// 上报、取任务连续几次连不上服务端（UNREACHABLE）就重建 HTTP 客户端（#765）。每次最多等 10 秒（HOST_TIMEOUT），
+/// 3 次大约 30 秒：服务端 50 秒判掉线之前换上新客户端，偶尔一次超时不重建
+const REBUILD_AFTER: u32 = 3;
 /// 重启时结束上一次留下的 agent：SIGTERM 后等这么久，还在就 SIGKILL
 const ORPHAN_KILL_AFTER: Duration = Duration::from_secs(5);
 /// 重启后第一次上报撞上旧 board host 还在收尾：每 2 秒重试一次，默认最多等 60 秒
@@ -270,6 +276,33 @@ fn span_words(d: Duration) -> String {
 
 /* ------------------------------ host ------------------------------ */
 
+/// 主循环上（上报、取任务）连续连不上服务端的次数（#765）
+#[derive(Default)]
+struct Unreachable {
+    /// 连续几次了：成功一次清零，重建之后也从零再数（一直连不上时每 REBUILD_AFTER 次重建一次）
+    count: u32,
+    /// 这次断开里重建过连接：只打印第一次，恢复时说一声
+    rebuilt: bool,
+}
+
+impl Unreachable {
+    /// 又连不上一次。返回是不是该重建了（连续第 REBUILD_AFTER 次）
+    fn fail(&mut self) -> bool {
+        self.count += 1;
+        if self.count < REBUILD_AFTER {
+            return false;
+        }
+        self.count = 0;
+        true
+    }
+
+    /// 通上了：清零。返回这次断开里有没有重建过
+    fn ok(&mut self) -> bool {
+        self.count = 0;
+        std::mem::take(&mut self.rebuilt)
+    }
+}
+
 struct Host<'a> {
     p: &'a Paint,
     be: Backend,
@@ -323,6 +356,8 @@ struct Host<'a> {
     /// 最近一次和服务端通上的时间；断开超过 OFFLINE_WARN 时提醒一次（offline_warned），恢复时再说一声
     last_ok: Instant,
     offline_warned: bool,
+    /// 连续连不上服务端的次数，够了就重建 HTTP 客户端（#765）
+    unreachable: Unreachable,
     /// 机器名、工作空间跟着配置文件变（命令行没给 `--name` / `--workspace` / `--dir`）
     follow_name: bool,
     follow_dirs: bool,
@@ -497,6 +532,7 @@ pub fn run(opts: Opts, p: &Paint) -> Result<()> {
         last_err: String::new(),
         last_ok: Instant::now(),
         offline_warned: false,
+        unreachable: Unreachable::default(),
         follow_name,
         follow_dirs,
         conf_seen: (conf.name.clone(), conf.workspace.clone(), conf.log_days),
@@ -1040,16 +1076,27 @@ impl Host<'_> {
         Ok(())
     }
 
-    /// 和服务端通上了：断开时提醒过的，说一声恢复了
+    /// 和服务端通上了：连续失败清零；断开时提醒过、或者重建过连接的，说一声恢复了
     fn connected(&mut self) {
-        if self.offline_warned {
+        let rebuilt = self.unreachable.ok();
+        if self.offline_warned || rebuilt {
             self.say(format!("{} 和服务端恢复连接（断开了 {} 秒）", self.p.green("✓"), self.last_ok.elapsed().as_secs()));
             self.offline_warned = false;
         }
         self.last_ok = Instant::now();
     }
 
-    /// 请求失败：名字被别的 board host 占用时退出；机器被移除时马上重新上报（按新机器建立）；其他（连不上等）打印一次后继续重试
+    /// 连续连不上服务端：丢掉 HTTP 客户端，用同一地址、令牌、10 秒请求超时新建一个，下一次上报就用它（#765）。
+    /// 只换通信客户端：不退出、不重启，正在跑的 agent、持有的卡片和派发都不动。一次断开里只打印第一次
+    fn rebuild(&mut self) {
+        self.be = self.be.fresh();
+        if !std::mem::replace(&mut self.unreachable.rebuilt, true) {
+            self.say(format!("{} 连续 {REBUILD_AFTER} 次连不上服务端，重建和服务端的连接", self.p.yellow("!")));
+        }
+    }
+
+    /// 请求失败：名字被别的 board host 占用时退出；机器被移除时马上重新上报（按新机器建立）；其他（连不上等）打印一次后继续重试，
+    /// 连续 REBUILD_AFTER 次连不上时重建 HTTP 客户端（#765）
     fn trouble(&mut self, e: BoardError, next_beat: &mut Instant) -> Result<()> {
         match e.code {
             ErrorCode::HostNameTaken | ErrorCode::InvalidToken | ErrorCode::NotLoggedIn => Err(e),
@@ -1057,11 +1104,14 @@ impl Host<'_> {
                 *next_beat = Instant::now();
                 Ok(())
             }
-            _ => {
+            code => {
                 let msg = format!("{}  {}", e.code.as_str(), e.message);
                 if msg != self.last_err {
                     self.say(format!("{} {msg}（继续重试）", self.p.yellow("!")));
                     self.last_err = msg;
+                }
+                if code == ErrorCode::Unreachable && self.unreachable.fail() {
+                    self.rebuild();
                 }
                 Ok(())
             }

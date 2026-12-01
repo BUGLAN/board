@@ -1174,6 +1174,115 @@ fn new_host_waits_for_the_previous_host_to_finish() {
     assert_eq!(code, 0, "{out}");
 }
 
+/// board host 和服务端之间的 TCP 转发，可以随时「断网」（#765）：断开时切断已有的连接（连同连接池里的长连接），
+/// 新连接接受后马上关掉，board host 的请求都得到 UNREACHABLE；恢复后新连接照常转发
+struct Proxy {
+    url: String,
+    /// 断着；和它一起锁着的是转发中的连接（两头各一个）
+    state: std::sync::Arc<std::sync::Mutex<(bool, Vec<std::net::TcpStream>)>>,
+}
+
+impl Proxy {
+    fn start(to: &str) -> Proxy {
+        use std::net::{TcpListener, TcpStream};
+        let to = to.trim_start_matches("http://").to_string();
+        let l = TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("http://{}", l.local_addr().unwrap());
+        let state = std::sync::Arc::new(std::sync::Mutex::new((false, vec![])));
+        let st = state.clone();
+        std::thread::spawn(move || {
+            for c in l.incoming() {
+                let Ok(client) = c else { continue };
+                let mut st = st.lock().unwrap();
+                if st.0 {
+                    let _ = client.shutdown(std::net::Shutdown::Both);
+                    continue;
+                }
+                let Ok(server) = TcpStream::connect(&to) else { continue };
+                st.1.push(client.try_clone().unwrap());
+                st.1.push(server.try_clone().unwrap());
+                pipe(client.try_clone().unwrap(), server.try_clone().unwrap());
+                pipe(server, client);
+            }
+        });
+        Proxy { url, state }
+    }
+
+    fn down(&self) {
+        let mut st = self.state.lock().unwrap();
+        st.0 = true;
+        for s in st.1.drain(..) {
+            let _ = s.shutdown(std::net::Shutdown::Both);
+        }
+    }
+
+    fn up(&self) {
+        self.state.lock().unwrap().0 = false;
+    }
+}
+
+fn pipe(mut from: std::net::TcpStream, mut to: std::net::TcpStream) {
+    std::thread::spawn(move || {
+        let _ = std::io::copy(&mut from, &mut to);
+        let _ = to.shutdown(std::net::Shutdown::Both);
+    });
+}
+
+/// 在后台逐行读 board host 的标准输出：测试中途就看得到它打印了什么
+fn collect(out: std::process::ChildStdout) -> std::sync::Arc<std::sync::Mutex<String>> {
+    let buf = std::sync::Arc::new(std::sync::Mutex::new(String::new()));
+    let b = buf.clone();
+    std::thread::spawn(move || {
+        use std::io::BufRead;
+        for line in std::io::BufReader::new(out).lines().map_while(Result::ok) {
+            let mut b = b.lock().unwrap();
+            b.push_str(&line);
+            b.push('\n');
+        }
+    });
+    buf
+}
+
+/// #765：和服务端之间断网，上报、取任务连续 3 次 UNREACHABLE 就重建 HTTP 客户端（一直断着时接着重建，但只打印一次）；
+/// 恢复后不用重启 board host 就重新连上，正在跑的 agent、派发、持有的卡片都不动
+#[test]
+fn host_rebuilds_its_client_after_repeated_failures_and_comes_back() {
+    let rig = Rig::new();
+    assert_eq!(rig.board(&["new", "一"]).code, 0);
+    let proxy = Proxy::start(&rig.s.url);
+    rig.ws_ready();
+    let ws = format!("--workspace={}", rig.ws().display());
+    let mut host = rig.spawn_host_env(&["host", "--name", "mbp", &ws], false, &[("BOARD_URL", &proxy.url)]);
+    let out = collect(host.stdout.take().unwrap());
+    rig.online("mbp");
+    rig.mode("sleep");
+    rig.dispatch_running(1);
+    let agent = rig.pid("agent.pid");
+    let pid = host.id();
+
+    proxy.down();
+    wait_until("连续连不上后重建连接", Duration::from_secs(20), || out.lock().unwrap().contains("重建和服务端的连接"));
+    // 上报每 0.5 秒一次：再断 3 秒，期间又重建了几次，只打印第一次
+    std::thread::sleep(Duration::from_secs(3));
+    proxy.up();
+    wait_until("恢复连接", Duration::from_secs(20), || out.lock().unwrap().contains("和服务端恢复连接"));
+    let text = out.lock().unwrap().clone();
+    assert!(text.contains("UNREACHABLE"), "{text}");
+    assert!(text.contains("连续 3 次连不上服务端，重建和服务端的连接"), "{text}");
+    assert_eq!(text.matches("重建和服务端的连接").count(), 1, "{text}");
+    // 没有重启：还是同一个进程，agent 没被结束，卡片还由这次派发的名字持有，机器在线
+    assert!(matches!(host.try_wait(), Ok(None)) && host.id() == pid, "board host 不退出：{text}");
+    assert!(running(agent), "agent 不结束：{text}");
+    assert_eq!(rig.show(1)["holder"], "mbp/opus-5.5");
+    assert!(online(&rig, "mbp"));
+    // 恢复之后还能正常干活：停止派发经新的客户端收到、执行、上报
+    assert_eq!(rig.board(&["dispatch", "1", "--cancel"]).code, 0);
+    wait_until("#1 已停止", Duration::from_secs(15), || ended(&rig.show(1), "已停止"));
+    assert!(!running(agent));
+    let (code, rest) = stop(host);
+    assert_eq!(code, 0, "{rest}");
+}
+
 /// board host 被 kill -9 后，正在跑的 board acp 读到标准输入 EOF，几秒内取消并退出
 #[test]
 fn host_crash_cancels_a_running_dispatch() {
