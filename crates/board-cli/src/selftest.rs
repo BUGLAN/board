@@ -465,21 +465,33 @@ pub fn check_agent(job: AgentJob, pids: &Pids) -> SelfTestItem {
     item(judge_agent(&out, &lines, &said))
 }
 
-/// 全部检查：每个 agent、每个供应商、每块白板各一个线程，一起跑
+/// 全部检查：每个 agent、每个供应商、每个项目目录各一个线程，一起跑。
+/// 同一个项目的几块白板共用一个目录：只查一次，结果抄给其他白板。各查各的会在同一个仓库里同时拉取、检出，
+/// 撞上 git 的锁（Another git process seems to be running）
 pub fn run(agents: Vec<AgentJob>, providers: Vec<ProviderJob>, gits: Vec<GitJob>, logs: PathBuf, pids: Pids) -> Vec<SelfTestItem> {
     let mut handles = vec![];
     for job in providers {
-        handles.push(std::thread::spawn(move || check_provider(&job)));
+        handles.push(std::thread::spawn(move || vec![check_provider(&job)]));
     }
     for job in agents {
         let pids = pids.clone();
-        handles.push(std::thread::spawn(move || check_agent(job, &pids)));
+        handles.push(std::thread::spawn(move || vec![check_agent(job, &pids)]));
     }
+    let mut dirs: Vec<(PathBuf, Vec<String>)> = vec![];
     for job in gits {
-        let (pids, logs) = (pids.clone(), logs.clone());
-        handles.push(std::thread::spawn(move || check_git(&job, &logs, &pids)));
+        match dirs.iter_mut().find(|(d, _)| *d == job.dir) {
+            Some((_, boards)) => boards.push(job.board),
+            None => dirs.push((job.dir, vec![job.board])),
+        }
     }
-    handles.into_iter().filter_map(|h| h.join().ok()).collect()
+    for (dir, boards) in dirs {
+        let (pids, logs) = (pids.clone(), logs.clone());
+        handles.push(std::thread::spawn(move || {
+            let first = check_git(&GitJob { board: boards[0].clone(), dir }, &logs, &pids);
+            boards.into_iter().map(|key| SelfTestItem { key, ..first.clone() }).collect()
+        }));
+    }
+    handles.into_iter().filter_map(|h| h.join().ok()).flatten().collect()
 }
 
 #[cfg(test)]
@@ -711,9 +723,14 @@ mod tests {
         let empty = check();
         assert!(!empty.ok && empty.why.as_deref().unwrap().starts_with("远端仓库还是空的"), "{empty:?}");
         sh(root, "cd up && echo v1 > AGENTS.md && git add . && git -c user.email=t@t -c user.name=t commit -q -m v1 && git push -q origin HEAD:main");
-        let good = check();
-        assert!(good.ok, "{good:?}");
+        // 同一个项目的两块白板共用这个目录：只查一次（不在同一个仓库里同时检出、撞锁），两块都有结果
+        let jobs = vec![GitJob { board: "a/b".into(), dir: root.join("work") }, GitJob { board: "a/c".into(), dir: root.join("work") }];
+        let items = run(vec![], vec![], jobs, root.to_path_buf(), pids.clone());
+        let keys: Vec<&str> = items.iter().map(|i| i.key.as_str()).collect();
+        assert_eq!(keys, ["a/b", "a/c"]);
+        assert!(items.iter().all(|i| i.ok && i.kind == "git"), "{items:?}");
         assert!(root.join("work/AGENTS.md").exists(), "项目目录检出了远端分支");
+        assert!(check().ok);
     }
 
     /// 假的 agent 脚本（不执行真实的 agent 命令）：一个答出 board-skills，一个说没登录
