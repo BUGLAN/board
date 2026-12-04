@@ -121,7 +121,8 @@ impl R<'_> {
             let mut testing = None;
             let mut bad: Option<(String, String)> = None;
             for h in &fits {
-                if !h.selftest.asks.is_empty() && testing.is_none() {
+                // 重新拉取只查 git，不算 agent 在自检
+                if h.selftest.asks.iter().any(|a| !a.git) && testing.is_none() {
                     testing = Some(h.name.clone());
                 }
                 let all = h.resolved();
@@ -183,10 +184,16 @@ impl R<'_> {
             let mut bad = None;
             for h in &fits {
                 let tests: Vec<_> = h.selftest.items.iter().filter(|i| i.kind == "git" && of_project(&i.key)).collect();
+                let refetching = h.selftest.live(now).any(|a| a.git);
                 if tests.iter().any(|t| t.ok) {
                     good.get_or_insert_with(|| format!("{} 能推送", h.name));
+                } else if refetching {
+                    untested.get_or_insert_with(|| (format!("{} 正在重新拉取…", h.name), None));
                 } else if let Some(t) = tests.first() {
-                    bad.get_or_insert_with(|| format!("{} 推不了：{}", h.name, t.why.as_deref().unwrap_or("没通过")));
+                    // 没有推送权限去配 Git 凭据；别的原因（克隆时远端还是空的、网络不通、检出不了）处理好后让这台机器重新拉取一遍
+                    let why = t.why.as_deref().unwrap_or("没通过");
+                    let go = if why.contains("没有推送权限") { "git".to_string() } else { format!("refetch:{}", h.name) };
+                    bad.get_or_insert_with(|| (format!("{} 推不了：{why}", h.name), go));
                 } else if h.selftest.asks.iter().any(|a| a.agent.is_none()) {
                     untested.get_or_insert_with(|| (format!("{} 正在自检…", h.name), None));
                 } else {
@@ -196,7 +203,7 @@ impl R<'_> {
             match (good, untested, bad) {
                 (Some(w), ..) => item("push", "ok", w, None),
                 (None, Some((w, go)), _) => item("push", "unknown", w, go),
-                (None, None, Some(w)) => item("push", "fail", w, Some("git".into())),
+                (None, None, Some((w, go))) => item("push", "fail", w, Some(go)),
                 (None, None, None) => item("push", "unknown", "还没自检能不能推送", None),
             }
         });

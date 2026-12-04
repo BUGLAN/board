@@ -24,7 +24,7 @@ export const missing = (c: Checklist | null): CheckItem[] => (c && !c.done ? c.i
 export type Go =
   | { kind: 'add-host' | 'hosts' | 'project' | 'git' | 'rules' | 'accept' | 'board'; label: string }
   | { kind: 'host'; label: string; host: string; tab: 'settings' | 'agents' }
-  | { kind: 'selftest'; label: string; host: string };
+  | { kind: 'selftest'; label: string; host: string; git?: boolean };
 
 export function goOf(go: string | null | undefined): Go | null {
   if (!go) return null;
@@ -40,6 +40,8 @@ export function goOf(go: string | null | undefined): Go | null {
       return { kind: 'host', label: `${host} 的 agent`, host, tab: 'agents' };
     case 'selftest':
       return { kind: 'selftest', label: '自检', host };
+    case 'refetch':
+      return { kind: 'selftest', label: '重新拉取', host, git: true };
     case 'project-repo':
       return { kind: 'project', label: '项目设置' };
     case 'git':

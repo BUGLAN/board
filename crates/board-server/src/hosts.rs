@@ -20,7 +20,7 @@
 //! `POST /api/hosts/{名字}/ask {kind, now}`（远程管理：重新检查、重启、升级、排空、取消）、
 //! `POST /api/hosts/{名字}/sync`（同步配置写入失败后「重试」：重新下发同步请求）、
 //! `POST /api/hosts/{名字}/ls {path}`（列那台机器上一个文件夹的子文件夹：服务端把请求放进它的任务，等 board host 回传，最多 20 秒）、
-//! `POST /api/hosts/{名字}/selftest {agent?}`（自检）、`POST /api/hosts/{名字}/selftested {instance, id, items}`（board host 回报自检结果）、`GET /api/hosts/{名字}/recent`、
+//! `POST /api/hosts/{名字}/selftest {agent?, git?}`（自检；`git: true` 只重新拉取、查能不能推送）、`POST /api/hosts/{名字}/selftested {instance, id, items}`（board host 回报自检结果）、`GET /api/hosts/{名字}/recent`、
 //! `GET /api/dispatches?board=<白板>&card=<ID>`（一张卡的全部派发）、
 //! `GET /api/sessions/{派发 ID}[?since=<runs>]`（一个会话的全部派发、输出和事件；带 since 时事件只取之后新增、改过的）。这些用令牌调用时 NOT_LOGGED_IN。
 //! 登录或令牌：`POST /api/dispatches`（派发；不带 `host` 是任意机器）、`POST /api/dispatches/move`（改派排队中的派发）、
@@ -593,6 +593,9 @@ pub(crate) struct SelfTestBody {
     /// 只检查这个 agent；不给是整台机器
     #[serde(default)]
     agent: Option<String>,
+    /// 只重新拉取、检查每块白板的目录能不能推送（「跑第一张卡」清单的「重新拉取」）
+    #[serde(default)]
+    git: bool,
 }
 
 /// 自检一台机器（PRD §10.12「自检」）。只能在登录后的界面上做，访问令牌调用时 NOT_LOGGED_IN
@@ -606,7 +609,13 @@ pub(crate) async fn selftest(
     let b: SelfTestBody = parse(v)?;
     let client = client_of(&h);
     let by = human(&caller).map_err(ApiError)?;
-    let out = s.db(move |st| st.write(now_ms(), Origin::ui(client), |w| w.host_selftest(&name, b.agent.as_deref(), &by))).await?;
+    let out = s.db(move |st| st.write(now_ms(), Origin::ui(client), |w| {
+        if b.git {
+            w.host_selftest_git(&name, &by)
+        } else {
+            w.host_selftest(&name, b.agent.as_deref(), &by)
+        }
+    })).await?;
     s.poke();
     Ok(Json(out))
 }

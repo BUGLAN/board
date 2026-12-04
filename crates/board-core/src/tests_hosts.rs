@@ -6469,11 +6469,44 @@ fn checklist_repo_and_push_items() {
     let ask = selftest(&mut s, T0, None).unwrap().selftest.asks[0].clone();
     selftest_done(&mut s, T0, "i1", ask.id, vec![item("git", B, true, None)]);
     assert_eq!(state_of(&s, T0, "push"), ("ok".into(), None));
-    // 推不了：去 Git 凭据
+    // 没有推送权限：去 Git 凭据
     let ask = selftest(&mut s, T0, None).unwrap().selftest.asks[0].clone();
-    selftest_done(&mut s, T0, "i1", ask.id, vec![item("git", B, false, Some("Permission denied"))]);
+    selftest_done(&mut s, T0, "i1", ask.id, vec![item("git", B, false, Some("git push --dry-run 失败，没有推送权限：Permission denied"))]);
     assert_eq!(state_of(&s, T0, "push"), ("fail".into(), Some("git".into())));
-    assert_eq!(why_of(&s, T0, "push"), "mbp 推不了：Permission denied");
+    assert_eq!(why_of(&s, T0, "push"), "mbp 推不了：git push --dry-run 失败，没有推送权限：Permission denied");
+    // 别的原因（克隆时远端还是空的）：重新拉取；拉取中不再给按钮，拉完按结果更新
+    let id = selftest(&mut s, T0, None).unwrap().selftest.asks[0].id;
+    selftest_done(&mut s, T0, "i1", id, vec![item("git", B, false, Some("远端仓库还是空的：先往 x 推第一个提交"))]);
+    assert_eq!(state_of(&s, T0, "push"), ("fail".into(), Some("refetch:mbp".into())));
+    let ask = s.write(T0, Origin::ui(None), |w| w.host_selftest_git("mbp", "octocat")).unwrap().selftest.asks[0].clone();
+    assert!(ask.git && ask.agent.is_none());
+    assert_eq!(state_of(&s, T0, "push"), ("unknown".into(), None));
+    assert_eq!(why_of(&s, T0, "push"), "mbp 正在重新拉取…");
+    assert_eq!(state_of(&s, T0, "agent").0, "unknown", "重新拉取不算 agent 在自检：agent 一项照旧（这里还没自检过）");
+    assert_ne!(why_of(&s, T0, "agent"), "mbp 正在自检…");
+    selftest_done(&mut s, T0, "i1", ask.id, vec![item("git", B, true, None)]);
+    assert_eq!(state_of(&s, T0, "push"), ("ok".into(), None));
+}
+
+/// 重新拉取（只查 git）：和整台自检互斥；旧版 board host 当成整台做、报回 agent 的结果，服务端只换 git 那几项，别的结果不动
+#[test]
+fn selftest_git_only_replaces_git_items() {
+    let mut s = store();
+    let mut r = report("mbp", "i1", vec![]);
+    r.agents = vec![claude(true)];
+    beat(&mut s, T0, &r).unwrap();
+    let ask = selftest(&mut s, T0, None).unwrap().selftest.asks[0].clone();
+    selftest_done(&mut s, T0, "i1", ask.id, vec![item("agent", "claude", true, None), item("git", B, false, Some("远端仓库还是空的"))]);
+    let git = |s: &mut Store| s.write(T0 + S, Origin::ui(None), |w| w.host_selftest_git("mbp", "octocat"));
+    let ask = git(&mut s).unwrap().selftest.asks[0].clone();
+    assert_eq!(git(&mut s).unwrap_err().code, ErrorCode::Usage, "同时只做一次");
+    let e = selftest(&mut s, T0 + S, None).unwrap_err();
+    assert!(e.message.contains("正在重新拉取"), "{}", e.message);
+    let h = selftest_done(&mut s, T0 + 2 * S, "i1", ask.id, vec![item("agent", "claude", false, Some("没登录")), item("git", B, true, None)]);
+    let get = |k: &str| h.selftest.items.iter().find(|i| i.kind == k).cloned().unwrap();
+    assert!(get("agent").ok, "agent 的结果不动");
+    assert!(get("git").ok);
+    assert!(h.selftest.asks.is_empty());
 }
 
 #[test]

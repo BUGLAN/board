@@ -413,13 +413,15 @@ export function selftestState(h: HostInfo, now: number): { tone: 'busy' | 'warn'
   const live = selftestLive(h, now);
   if (live.length === 0) {
     const a = asks[asks.length - 1];
-    const what = a.agent ? `自检 ${name(a.agent)}` : '自检';
+    const what = a.agent ? `自检 ${name(a.agent)}` : a.git ? '重新拉取' : '自检';
     return { tone: 'warn', text: `${what}没做完（${since(a.at, now)}请求的）：可以重新自检`, agents: a.agent ? [a.agent] : [] };
   }
   const agents = live.flatMap(a => (a.agent ? [a.agent] : []));
   const whole = live.some(a => !a.agent);
-  const what = whole ? '自检' : `自检 ${agents.map(name).join('、')}`;
+  const git = live.some(a => a.git);
+  const what = git ? '重新拉取' : whole ? '自检' : `自检 ${agents.map(name).join('、')}`;
   if (!h.online) return { tone: 'warn', text: `等机器上线后${what}`, agents: whole ? [] : agents };
+  if (git) return { tone: 'busy', text: '正在重新拉取：检查每块白板能不能推送', agents: [] };
   const how = whole ? '问每个 agent 一句、检查每个供应商和每块白板' : agents.length > 1 ? '各问一句' : '问它一句';
   return { tone: 'busy', text: `正在${what}：${how}，最长 3 分钟`, agents: whole ? [] : agents };
 }

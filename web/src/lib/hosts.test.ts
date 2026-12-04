@@ -234,6 +234,7 @@ describe('自检', () => {
     expect(selftestBusy(h({ selftest: { asks: [ask], items: [] } }), now)).toBe(true);
     expect(selftestState(h({ selftest: { asks: [{ ...ask, agent: 'claude' }], items: [] } }), now)?.text).toContain('自检 claude');
     expect(selftestState(h({ online: false, selftest: { asks: [ask], items: [] } }), now)).toMatchObject({ tone: 'warn', text: '等机器上线后自检' });
+    expect(selftestState(h({ selftest: { asks: [{ ...ask, git: true }], items: [] } }), now)).toMatchObject({ tone: 'busy', text: '正在重新拉取：检查每块白板能不能推送' });
     const old = { ...ask, at: now - SELFTEST_STALE_MS };
     expect(selftestState(h({ selftest: { asks: [old], items: [] } }), now)?.text).toContain('没做完');
     expect(selftestBusy(h({ selftest: { asks: [old], items: [] } }), now)).toBe(false);

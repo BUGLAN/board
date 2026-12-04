@@ -1898,9 +1898,20 @@ fn selftest_checks_agent_git_and_version() {
     assert!(!String::from_utf8_lossy(&refs.stdout).contains("board-selftest"), "dry-run 不会推上去");
     let ops: Vec<String> = h["ops"].as_array().unwrap().iter().map(|o| o["text"].as_str().unwrap().to_string()).collect();
     assert!(ops.iter().any(|t| t.starts_with("自检通过")) && ops.iter().any(|t| t.contains("没通过")), "{ops:?}");
+
+    // 修好 origin 后重新拉取：只查 git，不问 agent（agent 那一项还是上一次的「没登录」）
+    sh(&format!("git -C '{}' remote set-url origin '{}'", rig.ws_ready().display(), root.join("origin.git").display()));
+    {
+        let mut store = board_core::Store::open(&rig.s.db).unwrap();
+        store.write(board_core::now_ms(), board_core::Origin::ui(None), |w| w.host_selftest_git("mbp", "octocat")).unwrap();
+    }
+    wait_until("重新拉取做完", Duration::from_secs(30), || done(&rig).is_some_and(|h| item(&h, "git")["ok"] == true));
+    let h = done(&rig).unwrap();
+    assert_eq!(item(&h, "agent")["ok"], false, "重新拉取不重跑 agent：{h}");
     let (code, out) = stop(host);
     assert_eq!(code, 0, "{out}");
     assert!(out.contains("请求自检") && out.contains("自检做完"), "{out}");
+    assert!(out.contains("请求重新拉取"), "{out}");
 }
 
 /* ------------------------------ 装成服务（#190）：守护进程 ------------------------------ */

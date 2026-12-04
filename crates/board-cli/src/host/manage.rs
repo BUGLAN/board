@@ -211,10 +211,14 @@ impl Host<'_> {
     }
 
     /// 在后台开始一次自检：agent 按派发同样的办法拼命令（启动环境、模型、思考强度），进一个临时目录问一句；
-    /// 整台机器时再检查每块白板的目录能不能推送
+    /// 整台机器、重新拉取（[`board_core::SelfTestAsk::git`]，只做这一步）时检查每块白板的目录能不能推送
     pub(super) fn start_selftest(&mut self, ask: &board_core::SelfTestAsk) {
-        let what = ask.agent.as_deref().map(|a| format!(" {a}")).unwrap_or_default();
-        self.say(format!("{} {} 请求自检{what}", self.p.cyan("◇"), ask.by));
+        let what = match (&ask.agent, ask.git) {
+            (Some(a), _) => format!("自检 {a}"),
+            (None, true) => "重新拉取".to_string(),
+            (None, false) => "自检".to_string(),
+        };
+        self.say(format!("{} {} 请求{what}", self.p.cyan("◇"), ask.by));
         // 整台机器共用一个目录，单查按 agent 分开：同时做的几个互不覆盖日志、提示词
         let tmp = match crate::securetmp::selftest_dir(ask.agent.as_deref()).and_then(|dir| {
             if let Err(e) = crate::securetmp::reset_private_dir(&dir) {
@@ -234,7 +238,8 @@ impl Host<'_> {
         let used: Vec<HostAgent> = self.work.as_ref().map(|w| w.host.agents.clone()).unwrap_or_default();
         let mut agents = vec![];
         for spec in &self.agents {
-            if ask.agent.as_deref().is_some_and(|a| a != spec.id) {
+            // 重新拉取只查 git
+            if ask.git || ask.agent.as_deref().is_some_and(|a| a != spec.id) {
                 continue;
             }
             let u = used.iter().find(|a| a.id == spec.id);
@@ -255,7 +260,7 @@ impl Host<'_> {
             ws_pairs(&self.ws, &self.boards, &self.os).into_iter().map(|(b, d)| selftest::GitJob { board: b, dir: d }).collect()
         };
         // 整台机器时再问共用配置里的每个供应商（带 key 的完整内容用这台机器的令牌取）；取不到时每个都写原因
-        let providers: Vec<selftest::ProviderJob> = if ask.agent.is_some() { vec![] } else { self.provider_jobs() };
+        let providers: Vec<selftest::ProviderJob> = if ask.agent.is_some() || ask.git { vec![] } else { self.provider_jobs() };
         let pids = self.selftest_pids.clone();
         let h = std::thread::spawn(move || selftest::run(agents, providers, gits, tmp, pids));
         self.selftest.insert(ask.id, h);

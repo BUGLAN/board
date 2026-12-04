@@ -59,6 +59,10 @@ pub struct SelfTestAsk {
     /// 只检查这个 agent（「本机 agent」那一行的按钮）；空是整台机器
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub agent: Option<String>,
+    /// 只重新拉取、检查每块白板的目录能不能推送（「跑第一张卡」清单里「机器能推送」的「重新拉取」），不问 agent、不查供应商。
+    /// 和整台机器的自检一样跟别的请求互斥。旧版 board host 不认，当成整台机器做，服务端只收 git 那几项
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub git: bool,
     pub by: String,
     pub at: i64,
 }
@@ -505,6 +509,15 @@ impl<'a> W<'a> {
     /// 有没做完的请求时不能整台自检，整台自检没做完时也不能单查。超过 [`SELFTEST_STALE_MS`] 还没做完的算作废。
     /// 不占会话位，不影响在跑的派发
     pub fn host_selftest(&mut self, name: &str, agent: Option<&str>, by: &str) -> Result<HostInfo> {
+        self.selftest_ask(name, agent, false, by)
+    }
+
+    /// 重新拉取（[`SelfTestAsk::git`]）：只让这台机器拉一遍每块白板的目录、检查能不能推送，其余同 [`Self::host_selftest`]
+    pub fn host_selftest_git(&mut self, name: &str, by: &str) -> Result<HostInfo> {
+        self.selftest_ask(name, None, true, by)
+    }
+
+    fn selftest_ask(&mut self, name: &str, agent: Option<&str>, git: bool, by: &str) -> Result<HostInfo> {
         let h = self.host_row(name)?.ok_or_else(|| no_such_host(name))?;
         if !h.online(self.now) {
             return Err(BoardError::usage(format!("机器「{name}」离线：等它上线再自检")));
@@ -516,16 +529,18 @@ impl<'a> W<'a> {
                 env!("CARGO_PKG_VERSION")
             )));
         }
-        let agent = agent.map(str::trim).filter(|a| !a.is_empty());
+        let agent = agent.map(str::trim).filter(|a| !a.is_empty()).filter(|_| !git);
         let agent_name = |id: &str| h.agents.iter().find(|a| a.id == id).map(|a| a.name.clone()).unwrap_or_else(|| id.to_string());
         let live: Vec<&SelfTestAsk> = h.selftest.live(self.now).collect();
         if let Some(a) = live.iter().find(|a| a.agent.is_none()) {
-            return Err(BoardError::usage(format!("机器「{name}」正在整台自检（{} 请求的）：等它做完再来", a.by)));
+            let what = if a.git { "重新拉取" } else { "整台自检" };
+            return Err(BoardError::usage(format!("机器「{name}」正在{what}（{} 请求的）：等它做完再来", a.by)));
         }
         match agent {
             None if !live.is_empty() => {
                 let who: Vec<String> = live.iter().filter_map(|a| a.agent.as_deref()).map(agent_name).collect();
-                return Err(BoardError::usage(format!("机器「{name}」正在自检 {}：等它们做完再整台自检", who.join("、"))));
+                let what = if git { "重新拉取" } else { "整台自检" };
+                return Err(BoardError::usage(format!("机器「{name}」正在自检 {}：等它们做完再{what}", who.join("、"))));
             }
             Some(id) => {
                 if let Some(a) = live.iter().find(|a| a.agent.as_deref() == Some(id)) {
@@ -542,13 +557,14 @@ impl<'a> W<'a> {
                 }
                 format!("请求自检 {}", a.name)
             }
+            None if git => "请求重新拉取".to_string(),
             None => "请求自检".to_string(),
         };
         let by = if by.trim().is_empty() { "人" } else { by.trim() };
         let mut st = h.selftest.clone();
         // 过期没做完的请求丢掉（board host 那边作废了），新请求接在后面
         st.asks.retain(|a| a.at + SELFTEST_STALE_MS > self.now);
-        st.asks.push(SelfTestAsk { id: h.ask_seq + 1, agent: agent.map(str::to_string), by: by.into(), at: self.now });
+        st.asks.push(SelfTestAsk { id: h.ask_seq + 1, agent: agent.map(str::to_string), git, by: by.into(), at: self.now });
         self.tx.execute(
             "UPDATE hosts SET selftest = ?2, ask_seq = ?3 WHERE id = ?1",
             params![h.id, serde_json::to_string(&st).unwrap_or_default(), h.ask_seq + 1],
@@ -569,7 +585,11 @@ impl<'a> W<'a> {
         let mut fresh: Vec<SelfTestItem> = items
             .into_iter()
             .filter(|i| matches!(i.kind.as_str(), "agent" | "git" | "provider"))
-            .filter(|i| ask.agent.is_none() || (i.kind == "agent" && Some(&i.key) == ask.agent.as_ref()))
+            .filter(|i| match (&ask.agent, ask.git) {
+                (Some(a), _) => i.kind == "agent" && &i.key == a,
+                (None, true) => i.kind == "git",
+                (None, false) => true,
+            })
             .map(|mut i| {
                 i.at = self.now;
                 i.why = i.why.map(|w| w.chars().take(500).collect());
@@ -588,7 +608,7 @@ impl<'a> W<'a> {
         });
         let mut st = h.selftest.clone();
         st.asks.retain(|a| a.id != id);
-        if ask.agent.is_none() {
+        if ask.agent.is_none() && !ask.git {
             st.items = fresh.clone();
         } else {
             for f in &fresh {
@@ -620,10 +640,11 @@ impl<'a> W<'a> {
                 _ => "board 版本".into(),
             })
             .collect();
+        let what = if ask.git { "重新拉取" } else { "自检" };
         let text = if bad.is_empty() {
-            format!("自检通过（{} 项）", fresh.len())
+            format!("{what}通过（{} 项）", fresh.len())
         } else {
-            format!("自检：{} 没通过（共 {} 项）", bad.join("、"), fresh.len())
+            format!("{what}：{} 没通过（共 {} 项）", bad.join("、"), fresh.len())
         };
         self.host_op(h.id, "board host", &text)?;
         self.touch_hosts();

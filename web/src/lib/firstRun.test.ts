@@ -26,6 +26,7 @@ describe('跑第一张卡清单', () => {
 
   it('去处：机器名里带冒号也拆得对；认不出的不给按钮', () => {
     expect(goOf('selftest:mbp')).toEqual({ kind: 'selftest', label: '自检', host: 'mbp' });
+    expect(goOf('refetch:mbp')).toEqual({ kind: 'selftest', label: '重新拉取', host: 'mbp', git: true });
     expect(goOf('host-agents:a:b')).toEqual({ kind: 'host', label: 'a:b 的 agent', host: 'a:b', tab: 'agents' });
     expect(goOf('host-settings:win')).toMatchObject({ kind: 'host', tab: 'settings', host: 'win' });
     expect(goOf('add-host')?.label).toBe('添加机器');

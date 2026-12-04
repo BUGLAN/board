@@ -4,7 +4,7 @@
      总览顶部都用它（当前白板的那一份）
    - FirstRunHint：白板页页头下面一条提示，这块白板还没有卡被机器交审过、清单里有没通过或还没确认的项时出现；
      默认收着只写一行（差几项、是哪几项），点开看整份清单，展开收起按白板记在本机
-   - 去处：添加机器、机器详情（设置 / agent）、自检（等服务端，按钮转圈）、项目设置、Agent tab 的 Git 凭据和领取规则、
+   - 去处：添加机器、机器详情（设置 / agent）、自检和重新拉取（等服务端，按钮转圈）、项目设置、Agent tab 的 Git 凭据和领取规则、
      机器 Tab 的接单、白板设置
    ========================================================================== */
 import { useState } from 'react';
@@ -51,8 +51,12 @@ function GoButton({ go, path }: { go: string | null | undefined; path: string })
     if (g.kind !== 'selftest') return run(g, path);
     setBusy(true);
     try {
-      await optimistic(null, () => api.selfTest(g.host));
-      toast({ type: 'success', title: `已通知 ${g.host} 自检`, text: '检查 agent 能不能回话、每个项目的目录能不能推送，做完清单跟着更新' });
+      await optimistic(null, () => api.selfTest(g.host, undefined, g.git));
+      toast(
+        g.git
+          ? { type: 'success', title: `已通知 ${g.host} 重新拉取`, text: '拉取每个项目的最新代码、检查能不能推送，做完清单跟着更新' }
+          : { type: 'success', title: `已通知 ${g.host} 自检`, text: '检查 agent 能不能回话、每个项目的目录能不能推送，做完清单跟着更新' },
+      );
     } catch (e) {
       toastError(e);
     } finally {

@@ -545,6 +545,8 @@ export interface SelfTestAsk {
   id: number;
   /** 只查这个 agent；空是整台机器 */
   agent?: string | null;
+  /** 只重新拉取、查每块白板能不能推送（清单里「机器能推送」的「重新拉取」） */
+  git?: boolean;
   by: string;
   at: number;
 }

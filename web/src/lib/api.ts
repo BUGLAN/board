@@ -310,7 +310,8 @@ export const api = {
   /** 列那台机器上一个文件夹的子文件夹（服务端转给它的 board host，最多等 20 秒）；空路径是最上面一层 */
   hostLs: (name: string, path: string) => req<DirList>('POST', `/api/hosts/${q(name)}/ls`, { path }, HOST_LS_TIMEOUT_MS),
   /** 自检：整台机器，或只查一个 agent（PRD §10.12「自检」） */
-  selfTest: (name: string, agent?: string) => req<HostInfo>('POST', `/api/hosts/${q(name)}/selftest`, agent ? { agent } : {}),
+  selfTest: (name: string, agent?: string, git?: boolean) =>
+    req<HostInfo>('POST', `/api/hosts/${q(name)}/selftest`, git ? { git: true } : agent ? { agent } : {}),
   /** 全部暂停 / 全部恢复：所有机器一起设成暂停接单（排队的派发照样排队） */
   pauseAllHosts: (paused: boolean) => req<HostInfo[]>('POST', '/api/hosts/pause-all', { paused }),
   /** 全部停止：停止所有正在跑的派发，同时全部暂停 */
