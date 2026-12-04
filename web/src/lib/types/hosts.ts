@@ -528,6 +528,27 @@ export interface SkillInfo {
   source: string;
   /** board-skills：随服务端版本，不能删、不能改 */
   builtin?: boolean;
+  /** SKILL.md 里声明要的环境变量（Hermes 的 required_environment_variables、OpenClaw 的 metadata.openclaw.requires.env）；旧服务端没有 */
+  env?: SkillEnv[];
+}
+
+/** skill 声明要的一个环境变量 */
+export interface SkillEnv {
+  name: string;
+  /** 像密钥：名字里有 KEY、TOKEN 这类，或者是 OpenClaw 的 primaryEnv */
+  secret?: boolean;
+  help?: string;
+}
+
+/** 共用环境变量的一项：名字 + 范围（project 空 = 全局）。列表里密钥的值为空，只给末尾 4 位 */
+export interface EnvVar {
+  key: string;
+  project: string;
+  value?: string | null;
+  secret?: boolean;
+  tail?: string | null;
+  updatedAt: number;
+  by: string;
 }
 
 /** 自检（PRD §10.12「自检」）：agent 能不能干活、每个项目的目录能不能推送、board 版本是否落后 */

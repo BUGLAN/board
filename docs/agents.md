@@ -50,6 +50,10 @@ board host 用 ACP（Agent Client Protocol）驱动所有 agent；当时为什�
    经过 shell 启动时，shell 的启动脚本里设了 `BOARD_URL`、`BOARD_TOKEN` 也不影响：包装脚本在 `exec` 之前用 `board host` 的值（`BOARD_HOST_URL`、`BOARD_HOST_TOKEN`）再设一遍。WSL 里的变量经 `WSLENV` 传进去：`BOARD_CONFIG` 换成 WSL 路径，不传 `BOARD_EXE`（Windows 的 `board.exe` 在 WSL 里用不了，用 skill 自带的 Linux 版 `board`）。
 
    为什么还要 `BOARD_CONFIG`：有的 agent 不把名字像密钥的环境变量传给它执行的命令。dsh 会去掉名字里带 `KEY`、`PASSWORD`、`SECRET`、`TOKEN` 的变量，`BOARD_TOKEN` 到不了 `board`，`board` 就会拿 `~/.board/config.toml` 里别的令牌去连，得到 `INVALID_TOKEN`。`board` 读 `BOARD_CONFIG` 指向的文件代替 `~/.board/config.toml`，这个变量名不像密钥，能传过去。
+
+   **共用环境变量**（Agent →「共用配置 → 环境变量」，`board_core::envvars`）：skill 的命令行要的地址、令牌在服务端配一份，范围是全局或某个项目，项目里的同名变量覆盖全局的。任务里带着索引（名字和项目，不带值）；这次派发的项目有要带的，`board host` 用这台机器的令牌现取（`GET /api/hosts/<机器名>/env?project=<项目>`），设在 `board acp` 进程上，agent 和它执行的命令都继承；不写进机器上的任何配置，密钥的值记进脱敏名单。和 Board 自己要带的同名（`CODEX_PATH`、`npm_config_*` 这类）时以 Board 的为准。经过 shell 启动时同样以服务端为准：`board host` 另外带上 `BOARD_ENVS`（名字列表）和每个值的一份 `BOARD_ENV_<名字>`，包装脚本在 `exec` 之前用这一份把启动脚本里设的同名变量盖回来，再去掉这一份；直接启动、cmd 不读启动脚本，直接去掉这一份。WSL 里经 `WSLENV` 一起传进去。dsh 会去掉名字像密钥的变量，它执行的命令拿不到这些。
+
+   skill 可以在 `SKILL.md` 开头声明要哪些变量，界面据此标出还没配的（只是提示，缺了派发照跑）。不自己定格式，照读两种现成写法：Hermes Agent 的 `required_environment_variables: [{name, prompt, help, required_for}]`，OpenClaw 的 `metadata.openclaw.requires.env` 和 `primaryEnv`（`metadata` 写成 YAML 映射或一行 JSON 都行）。
 3. `board acp` 的标准输出和标准错误写到 `~/.board/host/logs/<派发 ID>.log`：一行一帧 ACP 消息（JSON-RPC：它发出去的请求、agent 的回应和 `session/update` 通知；连续的消息片段合成一行，最多 2 秒落一次），加上 agent 和 `board acp` 写到标准错误的提示。`board host` 拿它做两件事：
 
    - **原始输出**：每 5 秒上传新增的行（最多最后 500 行），是 `board host` 转写后的一行一行（`crates/board-cli/src/logfmt.rs`）：agent 说的话、`▸ 工具 参数`、`↳ 结果第一行（共 N 行）`、出错的 `✗ …`、结束时的 `■ 结束`（不是正常结束时写原因）。不是 JSON 的行（标准错误里的提示）原样保留。界面「会话」切到「原始输出」看它。

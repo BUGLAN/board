@@ -370,6 +370,22 @@ pub(super) const CLAUDE_CUSTOM_MODEL_ENV: &str = "ANTHROPIC_CUSTOM_MODEL_OPTION"
 /// - Claude Code 用供应商、填了模型：[`CLAUDE_CUSTOM_MODEL_ENV`] = 角色的模型（#727）。claude-agent-acp 换了供应商后，
 ///   模型下拉只留 SDK 自带模型里网关也列了的（`narrowToGatewayModels`）：网关只列 `group/4.1f` 这类自定义模型时一个不剩，
 ///   设不上模型；自定义模型选项进了 SDK 的模型表，网关列了它就留下。本机配置、官方订阅不换供应商，不带
+/// 加上共用环境变量（envvars）：放在 Board 自己要带的前面，同名的（`CODEX_PATH`、`npm_config_*` 这类）以 Board 的为准、
+/// 不带共用的那个；再带上名字列表和每个值的那一份（[`envs::ENVS`]、[`envs::ENV_COPY`]），经过 shell 启动时包装脚本用它们
+/// 把启动脚本里设的同名变量盖回来。都放进 vars：WSL 里经 WSLENV 一起传进去
+pub(super) fn with_shared(vars: Vec<(String, String)>, shared: &[(String, String)]) -> Vec<(String, String)> {
+    let taken = |k: &str| vars.iter().map(|(x, _)| x.as_str()).chain(NPX_QUIET.iter().map(|(x, _)| *x)).any(|x| x.eq_ignore_ascii_case(k));
+    let shared: Vec<&(String, String)> = shared.iter().filter(|(k, _)| !taken(k)).collect();
+    if shared.is_empty() {
+        return vars;
+    }
+    let mut out: Vec<(String, String)> = shared.iter().map(|(k, v)| (k.clone(), v.clone())).collect();
+    out.extend(shared.iter().map(|(k, v)| (format!("{}{k}", envs::ENV_COPY), v.clone())));
+    out.push((envs::ENVS.to_string(), shared.iter().map(|(k, _)| k.as_str()).collect::<Vec<_>>().join(" ")));
+    out.extend(vars);
+    out
+}
+
 pub(super) fn role_vars(agent: &str, role: Option<&RoleRun>) -> Vec<(String, String)> {
     let Some(r) = role.filter(|r| r.provider_file.is_some() && !r.model.is_empty()) else { return vec![] };
     match agent {
@@ -532,7 +548,9 @@ impl Host<'_> {
     /// 启动 `board acp` 的命令（acp.rs）：在 check 的启动环境里、dir 目录里跑这个 agent 的 ACP 入口，提示词在 prompt_file。
     /// 派发和自检都用它；标准输出、错误和 BOARD_* 环境变量由调用方接上。extra_turns：这一轮结束时名字还持有卡片，
     /// 最多再续几轮（0 = 不续）
-    pub(super) fn acp_command(&self, spec: &Spec, check: &Check, env: &Env, dir: &Path, prompt_file: &Path, extra_turns: u32, role: Option<&RoleRun>, more: &[String]) -> std::result::Result<Command, String> {
+    /// `shared`：这次派发带上的共用环境变量（[`Self::shared_env`]）；自检、查额度这些不是派发的传空
+    #[allow(clippy::too_many_arguments)]
+    pub(super) fn acp_command(&self, spec: &Spec, check: &Check, env: &Env, dir: &Path, prompt_file: &Path, extra_turns: u32, role: Option<&RoleRun>, more: &[String], shared: &[(String, String)]) -> std::result::Result<Command, String> {
         if let Some(since) = spec.builtin.map(|b| b.acp_since).filter(|s| !s.is_empty()) {
             if older_than(&check.version, since) {
                 return Err(format!("{} 的版本太旧（{}）：它的 ACP 从 {since} 起才有，先升级", spec.name, check.version.trim()));
@@ -595,6 +613,7 @@ impl Host<'_> {
             Some((r, cx)) => codex_catalog(env, cx, &r.model, &r.effort, &mut vars)?,
             None => vec![],
         };
+        let vars = with_shared(vars, shared);
         for (k, v) in launch_env(vars, &prog, env.wsl().is_some(), &paths, &self.host_dir().join("npm-cache")) {
             c.env(k, v);
         }
@@ -605,6 +624,22 @@ impl Host<'_> {
         // 在 Claude Code 的会话里运行 board host 时，别让 agent 以为自己是嵌套会话
         c.env_remove("CLAUDECODE");
         Ok(c)
+    }
+
+    /// 这个项目派发时带上的共用环境变量（envvars）：任务里的索引说这个项目有要带的（全局的，或这个项目自己的）才用令牌接口现取，
+    /// 不存到本机；密钥记进脱敏名单。旧版服务端的任务里没有索引：不带
+    pub(super) fn shared_env(&self, project: &str) -> std::result::Result<Vec<(String, String)>, String> {
+        let wanted = self.work.as_ref().and_then(|w| w.env.as_ref()).is_some_and(|l| l.iter().any(|e| e.project.is_empty() || e.project == project));
+        if !wanted {
+            return Ok(vec![]);
+        }
+        let list: Vec<board_core::envvars::EnvValue> =
+            self.rm().get(&format!("/api/hosts/{}/env", self.name), &[("project", project)]).map_err(|e| format!("取不到共用环境变量：{}", e.message))?;
+        self.remember_secrets(list.iter().filter(|v| v.secret).map(|v| v.value.clone()));
+        if !list.is_empty() {
+            self.say(format!("  带上共用环境变量：{}", list.iter().map(|v| v.key.as_str()).collect::<Vec<_>>().join("、")));
+        }
+        Ok(list.into_iter().map(|v| (v.key, v.value)).collect())
     }
 
     /// 按角色派发（`d.profile` 不为空）：这一个进程用的模型、强度、供应商。角色用供应商时现取一次供应商的完整内容
@@ -1243,6 +1278,7 @@ impl Host<'_> {
             prompt += &format!("\n\n角色「{}」的附加说明：{}", d.profile_name, d.note.trim());
         }
         let role = self.role_run(d)?;
+        let shared = self.shared_env(project)?;
         let secret_files = SecretFiles::for_role(&self.run, d.id, role.as_ref());
         // 提示词放进文件交给 board acp（作为 session/prompt 发出去），不放进命令行
         let prompt_file = self.run.join(format!("{}.prompt", d.id));
@@ -1254,7 +1290,7 @@ impl Host<'_> {
         let quota_file = quota_file_of(&self.run, d.id);
         let _ = std::fs::remove_file(&quota_file);
         let more = ["--quota-file".to_string(), quota_file.display().to_string()];
-        let mut c = self.acp_command(spec, check, &env, &run_dir, &prompt_file, turns, role.as_ref(), &more).inspect_err(|_| {
+        let mut c = self.acp_command(spec, check, &env, &run_dir, &prompt_file, turns, role.as_ref(), &more, &shared).inspect_err(|_| {
             let _ = std::fs::remove_file(&prompt_file);
             if let Some(f) = role.as_ref().and_then(|r| r.provider_file.as_ref()) {
                 let _ = std::fs::remove_file(f);

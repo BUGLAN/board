@@ -9,6 +9,7 @@ pub mod card_crons;
 pub mod config;
 pub mod cron;
 pub mod engine;
+pub mod envvars;
 pub mod error;
 pub mod files;
 pub mod firstrun;

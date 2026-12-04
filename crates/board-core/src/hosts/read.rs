@@ -864,6 +864,7 @@ impl<'a> R<'a> {
             mcp: Some(self.mcp_index()?),
             providers: Some(self.provider_work()?),
             git: Some(self.git_version()?),
+            env: Some(self.env_index()?),
             config_key: self.config_key(&h)?,
             ls: vec![],
             chats: self.chat_tasks(h.id)?,

@@ -412,6 +412,7 @@ fn tokens_are_for_cli_only() {
         ("GET", "/api/mcp", None),
         ("GET", "/api/providers", None),
         ("GET", "/api/git", None),
+        ("GET", "/api/env", None),
         // 只靠守卫白名单挡令牌的写接口
         ("PATCH", "/api/sched", Some(json!({ "rules": [] }))),
         ("POST", "/api/hosts/pause-all", Some(json!({ "paused": true }))),
@@ -419,6 +420,8 @@ fn tokens_are_for_cli_only() {
         ("POST", "/api/profiles", Some(json!({ "name": "x" }))),
         ("POST", "/api/mcp", Some(json!({ "name": "x", "kind": "stdio", "command": "x" }))),
         ("DELETE", "/api/mcp/x", None),
+        ("POST", "/api/env", Some(json!({ "key": "X", "value": "1" }))),
+        ("DELETE", "/api/env/X", None),
         ("POST", "/api/providers", Some(json!({ "name": "x" }))),
         ("DELETE", "/api/providers/x", None),
         ("POST", "/api/providers/models", Some(json!({ "endpoints": [] }))),
@@ -535,6 +538,25 @@ fn host_and_dispatch_routes_only_take_that_hosts_token() {
     assert!(r.text.contains("不改"), "{}", r.text);
     assert_eq!(send("PATCH", &url("/hosts/host-a"), &[UI], Some(json!({ "syncMcp": true }))).status, 200);
     assert_eq!(send("GET", &url("/hosts/host-a/mcp"), &a, None).status, 200);
+    // 共用环境变量：界面加一个全局的密钥、一个全局的和它在项目里的覆盖；A 的令牌按项目取到原文（项目的覆盖全局的），
+    // B 的令牌、界面都拿不到原文，界面上的列表打码
+    assert_eq!(send("POST", &url("/env"), &[UI], Some(json!({ "key": "API_TOKEN", "value": "sk-env-123456", "secret": true }))).status, 200);
+    assert_eq!(send("POST", &url("/env"), &[UI], Some(json!({ "key": "ORG", "value": "acme" }))).status, 200);
+    let r = send("POST", &url("/env"), &[UI], Some(json!({ "key": "ORG", "project": "default", "value": "acme-default" })));
+    assert_eq!(r.status, 200, "{}", r.text);
+    let list = send("GET", &url("/env"), &[UI], None);
+    assert!(!list.text.contains("sk-env-123456") && list.text.contains("3456"), "{}", list.text);
+    let r = send("GET", &url("/hosts/host-a/env?project=default"), &a, None);
+    assert_eq!(r.status, 200, "{}", r.text);
+    assert_eq!(r.body, json!([{ "key": "API_TOKEN", "value": "sk-env-123456", "secret": true }, { "key": "ORG", "value": "acme-default", "secret": false }]));
+    assert_eq!(send("GET", &url("/hosts/host-a/env"), &a, None).body[1]["value"], "acme", "不带项目只有全局的");
+    for who in [&b[..], &[UI][..]] {
+        let r = send("GET", &url("/hosts/host-a/env?project=default"), who, None);
+        assert_eq!((r.status, r.code().as_str()), (401, "NOT_LOGGED_IN"), "{}", r.text);
+    }
+    let r = send("DELETE", &url("/env/ORG?project=default"), &[UI], None);
+    assert_eq!(r.status, 200, "{}", r.text);
+    assert_eq!(send("GET", &url("/hosts/host-a/env?project=default"), &a, None).body[1]["value"], "acme", "删掉覆盖后用回全局的");
     assert_eq!(send("POST", &url(&format!("/dispatches/{d}/log")), &a, Some(json!({ "lines": ["真的日志"] }))).status, 200);
     let session = send("GET", &url(&format!("/sessions/{d}")), &[UI], None);
     assert!(session.text.contains("真的日志"), "{}", session.text);

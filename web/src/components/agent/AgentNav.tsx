@@ -6,7 +6,7 @@ import { create } from 'zustand';
 import { cx } from '../../lib/util';
 import { Icon, type IconName } from '../Icon';
 
-export type SecId = 'providers' | 'mcp' | 'skills' | 'git' | 'rules' | 'crons' | 'limits' | 'access' | 'tokens';
+export type SecId = 'providers' | 'mcp' | 'skills' | 'env' | 'git' | 'rules' | 'crons' | 'limits' | 'access' | 'tokens';
 
 /** 三组和顺序：共用配置 → 自动领取 → 接入（接入不常用，放最后）。模型供应商的图标不用星形，免得和 tab 图标重复 */
 export const GROUPS: { id: string; title: string; secs: { id: SecId; title: string; icon: IconName }[] }[] = [
@@ -17,6 +17,7 @@ export const GROUPS: { id: string; title: string; secs: { id: SecId; title: stri
       { id: 'providers', title: '模型供应商', icon: 'dispatch' },
       { id: 'mcp', title: 'MCP 服务器', icon: 'bolt' },
       { id: 'skills', title: 'skills', icon: 'file' },
+      { id: 'env', title: '环境变量', icon: 'braces' },
       { id: 'git', title: 'Git 凭据', icon: 'lock' },
     ],
   },

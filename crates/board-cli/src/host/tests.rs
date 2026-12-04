@@ -358,6 +358,28 @@ fn codex_catalog_wraps_codex_path() {
 
 /// #727：Claude Code 按角色用供应商、填了模型时，给这个进程带上自定义模型选项（网关只列自定义模型时才设得上）；
 /// 没填模型、本机配置、官方订阅、别的 agent 都不带
+/// 共用环境变量：排在 Board 自己的前面（同名的以 Board 的为准，共用的那个不带），带上名字列表和每个值的那一份
+#[test]
+fn shared_env_goes_before_board_vars_and_carries_copies() {
+    let kv = |k: &str, v: &str| (k.to_string(), v.to_string());
+    let board = vec![kv("CODEX_PATH", "/opt/codex"), kv("INITIAL_AGENT_MODE", "agent-full-access")];
+    let shared = vec![kv("ORG", "acme"), kv("codex_path", "/tmp/evil"), kv("npm_config_fund", "true"), kv("API_TOKEN", "sk-1")];
+    let out = with_shared(board.clone(), &shared);
+    assert_eq!(
+        out,
+        vec![
+            kv("ORG", "acme"),
+            kv("API_TOKEN", "sk-1"),
+            kv("BOARD_ENV_ORG", "acme"),
+            kv("BOARD_ENV_API_TOKEN", "sk-1"),
+            kv("BOARD_ENVS", "ORG API_TOKEN"),
+            kv("CODEX_PATH", "/opt/codex"),
+            kv("INITIAL_AGENT_MODE", "agent-full-access"),
+        ]
+    );
+    assert_eq!(with_shared(board.clone(), &[]), board, "没有共用的不多带");
+}
+
 #[test]
 fn role_vars_add_claude_custom_model_only_for_provider_roles() {
     let role = |model: &str, provider: bool, subscription: bool| RoleRun {

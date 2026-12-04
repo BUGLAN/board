@@ -331,7 +331,7 @@ impl Host<'_> {
             more.push("--resume".into());
             more.push(s.to_string());
         }
-        let mut c = self.acp_command(spec, check, &env, &home, Path::new(""), 0, role.as_ref(), &more).inspect_err(|_| {
+        let mut c = self.acp_command(spec, check, &env, &home, Path::new(""), 0, role.as_ref(), &more, &[]).inspect_err(|_| {
             if let Some(f) = role.as_ref().and_then(|r| r.provider_file.as_ref()) {
                 let _ = std::fs::remove_file(f);
             }

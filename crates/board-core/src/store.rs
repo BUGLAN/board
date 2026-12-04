@@ -371,6 +371,7 @@ impl Store {
         conn.execute_batch(crate::moves::SCHEMA)?;
         conn.execute_batch(crate::skills::SCHEMA)?;
         conn.execute_batch(crate::mcp::SCHEMA)?;
+        conn.execute_batch(crate::envvars::SCHEMA)?;
         conn.execute_batch(crate::providers::SCHEMA)?;
         conn.execute_batch(crate::gitcred::SCHEMA)?;
         conn.execute_batch(crate::prompts::SCHEMA)?;
@@ -1613,6 +1614,8 @@ impl<'a> W<'a> {
             return Err(BoardError::usage("整个工作区至少要保留一块白板"));
         }
         self.tx.execute("DELETE FROM projects WHERE key = ?1", [key])?;
+        // 这个项目单独配的环境变量（envvars.rs）：不是外键，跟着删
+        self.tx.execute("DELETE FROM env_vars WHERE project = ?1", [key])?;
         self.changed = true;
         self.boards_gone = true;
         Ok(())

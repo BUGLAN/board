@@ -83,6 +83,9 @@ pub struct HostWork {
     /// Git 凭据的版本号（变了 board host 用令牌接口取完整内容）；服务端没设时是空的。旧版服务端没有这一项
     #[serde(default)]
     pub git: Option<String>,
+    /// 共用环境变量的索引（名字、项目，不带值）：派发的项目有要带的，board host 用令牌接口现取。旧版服务端没有这一项
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub env: Option<Vec<crate::envvars::EnvIndex>>,
     /// 这台机器要写成的样子（[`R::config_key`]）：board host 同步完带着它回报，服务端据此知道写好的是哪一版
     #[serde(default)]
     pub config_key: String,

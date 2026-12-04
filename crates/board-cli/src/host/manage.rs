@@ -381,7 +381,7 @@ impl Host<'_> {
         }
         let env = self.envs.iter().find(|e| e.id == check.env).cloned().ok_or_else(|| format!("本机没有启动环境「{}」", check.env))?;
         let tmp = crate::securetmp::usage_dir(id).map_err(|e| e.message)?;
-        let c = self.acp_command(spec, check, &env, &tmp, Path::new(""), 0, None, &["--usage".to_string(), cmd.to_string()])?;
+        let c = self.acp_command(spec, check, &env, &tmp, Path::new(""), 0, None, &["--usage".to_string(), cmd.to_string()], &[])?;
         Ok((c, tmp.join(format!("{id}.log"))))
     }
 
@@ -429,7 +429,7 @@ impl Host<'_> {
                     continue;
                 }
             };
-            match self.acp_command(spec, check, &env, &tmp, Path::new(""), 0, None, &["--auth".to_string(), "probe".to_string()]) {
+            match self.acp_command(spec, check, &env, &tmp, Path::new(""), 0, None, &["--auth".to_string(), "probe".to_string()], &[]) {
                 Ok(c) => start.push((spec.id.clone(), check.version.clone(), c, tmp.join(format!("{}.log", spec.id)))),
                 Err(_) => {
                     self.auth_ver.insert(spec.id.clone(), check.version.clone());
@@ -461,7 +461,7 @@ impl Host<'_> {
         let prompt_file = tmp.join(format!("prompt-{}.txt", spec.id));
         std::fs::write(&prompt_file, selftest::PROMPT).map_err(|e| format!("无法写 {}：{e}", prompt_file.display()))?;
         // 自检不领卡：不续轮
-        let c = self.acp_command(spec, check, &env, tmp, &prompt_file, 0, None, &[])?;
+        let c = self.acp_command(spec, check, &env, tmp, &prompt_file, 0, None, &[], &[])?;
         Ok((c, Some(Stream::Acp)))
     }
 }

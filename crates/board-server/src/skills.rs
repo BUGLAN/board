@@ -37,6 +37,7 @@ pub fn builtin() -> &'static SkillPack {
                 by: "服务端".into(),
                 source: format!("随服务端 {}", crate::VERSION),
                 builtin: true,
+                env: vec![],
             },
             files: files.iter().map(|(p, x, d)| SkillFile { path: p.clone(), exec: *x, data: skills::b64(d) }).collect(),
         }

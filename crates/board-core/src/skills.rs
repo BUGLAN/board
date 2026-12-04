@@ -60,6 +60,109 @@ pub struct SkillInfo {
     /// board-skills：随服务端版本，不能删、不能改
     #[serde(default)]
     pub builtin: bool,
+    /// SKILL.md 里声明要的环境变量（[`declared_env`]）：界面据此标出还没配的
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub env: Vec<SkillEnv>,
+}
+
+/// skill 在 SKILL.md 开头声明要的一个环境变量
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SkillEnv {
+    pub name: String,
+    /// 像密钥：名字里有 KEY、TOKEN、SECRET、PASSWORD 这类，或者是 OpenClaw 的 primaryEnv
+    #[serde(default)]
+    pub secret: bool,
+    /// 说明（Hermes 的 help、prompt、required_for）
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub help: String,
+}
+
+/// 名字像密钥（和界面「名字像密钥的默认标成密钥」同一条规则）
+pub fn looks_secret(name: &str) -> bool {
+    let up = name.to_ascii_uppercase();
+    ["KEY", "TOKEN", "SECRET", "PASSWORD", "PASSWD", "CREDENTIAL"].iter().any(|w| up.contains(w))
+}
+
+/// SKILL.md 开头 `---` 之间的那段 YAML
+fn frontmatter(md: &str) -> Option<&str> {
+    let s = md.strip_prefix('\u{feff}').unwrap_or(md);
+    let rest = s.strip_prefix("---\n").or_else(|| s.strip_prefix("---\r\n"))?;
+    let mut off = 0;
+    for line in rest.split_inclusive('\n') {
+        if line.trim_end_matches(['\r', '\n']) == "---" {
+            return Some(&rest[..off]);
+        }
+        off += line.len();
+    }
+    None
+}
+
+/// SKILL.md 里声明要的环境变量。Agent Skills 规范没有这个字段，不自己定格式，照读两种现成的写法：
+/// - Hermes Agent：顶层 `required_environment_variables: [{name, prompt, help, required_for}]`（旧写法 `prerequisites.env_vars`）
+/// - OpenClaw：`metadata.openclaw.requires.env: [名字…]` 和 `metadata.openclaw.primaryEnv`（主要的那个 API key）；
+///   `metadata` 可以是 YAML 映射，也可以是一行 JSON
+///
+/// 解析不了、没有声明时为空；名字不是 shell 变量名的跳过；同名的只留第一个
+pub fn declared_env(md: &str) -> Vec<SkillEnv> {
+    use yaml_rust2::{Yaml, YamlLoader};
+    let Some(fm) = frontmatter(md) else { return vec![] };
+    let Ok(docs) = YamlLoader::load_from_str(fm) else { return vec![] };
+    let Some(doc) = docs.first() else { return vec![] };
+    let mut out: Vec<SkillEnv> = vec![];
+    let mut add = |name: &str, secret: bool, help: &str| {
+        let name = name.trim();
+        // 不是 shell 变量名、或者是 BOARD_*、PATH 这类不能在共用配置里设的：跳过
+        if crate::envvars::check_key(name).is_err() {
+            return;
+        }
+        if out.iter().any(|e| e.name == name) {
+            return;
+        }
+        out.push(SkillEnv { name: name.into(), secret: secret || looks_secret(name), help: help.trim().into() });
+    };
+    // Hermes
+    let hermes = match &doc["required_environment_variables"] {
+        Yaml::Array(a) => Some(a),
+        _ => doc["prerequisites"]["env_vars"].as_vec(),
+    };
+    for item in hermes.into_iter().flatten() {
+        match item {
+            Yaml::String(n) => add(n, false, ""),
+            Yaml::Hash(_) => {
+                if let Some(n) = item["name"].as_str() {
+                    let help = ["help", "prompt", "required_for"].iter().find_map(|k| item[*k].as_str()).unwrap_or("");
+                    add(n, false, help);
+                }
+            }
+            _ => {}
+        }
+    }
+    // OpenClaw：metadata 是 YAML 映射，或者一段 JSON 字符串
+    let json = match &doc["metadata"] {
+        Yaml::String(t) => serde_json::from_str::<serde_json::Value>(t).ok(),
+        _ => None,
+    };
+    let oc_yaml = &doc["metadata"]["openclaw"];
+    let primary = oc_yaml["primaryEnv"].as_str().map(str::to_string).or_else(|| json.as_ref().and_then(|j| j["openclaw"]["primaryEnv"].as_str().map(str::to_string)));
+    let mut names: Vec<String> = oc_yaml["requires"]["env"].as_vec().map(|a| a.iter().filter_map(|y| y.as_str().map(str::to_string)).collect()).unwrap_or_default();
+    if let Some(j) = &json {
+        names.extend(j["openclaw"]["requires"]["env"].as_array().into_iter().flatten().filter_map(|v| v.as_str().map(str::to_string)));
+    }
+    // primaryEnv（主要的 API key）排第一
+    if let Some(p) = &primary {
+        names.retain(|n| n != p);
+        names.insert(0, p.clone());
+    }
+    for n in names {
+        let is_primary = primary.as_deref() == Some(n.as_str());
+        add(&n, is_primary, if is_primary { "primaryEnv" } else { "" });
+    }
+    out
+}
+
+/// 一组文件里 SKILL.md 声明的环境变量
+pub fn env_of(files: &[SkillFile]) -> Vec<SkillEnv> {
+    files.iter().find(|f| f.path == "SKILL.md").and_then(|f| unb64(&f.data).ok()).map(|d| declared_env(&String::from_utf8_lossy(&d))).unwrap_or_default()
 }
 
 /// 一个 skill 连同内容（`GET /api/skills/{名称}`）
@@ -190,6 +293,9 @@ pub fn decode(name: &str, files: &[SkillFile]) -> Result<(Vec<(String, bool, Vec
 }
 
 fn info_row(r: &rusqlite::Row<'_>) -> rusqlite::Result<SkillInfo> {
+    // 第 8 列是 SKILL.md 的 base64（只取这一个文件，不把整个 skill 读出来）
+    let md: Option<String> = r.get(7)?;
+    let env = md.and_then(|d| unb64(&d).ok()).map(|d| declared_env(&String::from_utf8_lossy(&d))).unwrap_or_default();
     Ok(SkillInfo {
         name: r.get(0)?,
         version: r.get(1)?,
@@ -199,6 +305,7 @@ fn info_row(r: &rusqlite::Row<'_>) -> rusqlite::Result<SkillInfo> {
         by: r.get(5)?,
         source: r.get(6)?,
         builtin: false,
+        env,
     })
 }
 
@@ -215,12 +322,14 @@ fn pack_row(r: &rusqlite::Row<'_>) -> rusqlite::Result<SkillPack> {
             by: r.get(5)?,
             source: r.get(6)?,
             builtin: false,
+            env: env_of(&parsed),
         },
         files: parsed,
     })
 }
 
-const INFO_COLS: &str = "name, version, size, json_array_length(files), updated_at, by_name, source";
+const INFO_COLS: &str = "name, version, size, json_array_length(files), updated_at, by_name, source, \
+    (SELECT json_extract(value, '$.data') FROM json_each(files) WHERE json_extract(value, '$.path') = 'SKILL.md')";
 const PACK_COLS: &str = "name, version, size, files, updated_at, by_name, source";
 
 impl R<'_> {
@@ -260,7 +369,7 @@ impl W<'_> {
         self.config_changed = true;
         self.config_by = by.to_string();
         self.changed = true;
-        Ok(SkillInfo { name: name.into(), version, size: size as i64, files: stored.len() as i64, updated_at: self.now, by: by.into(), source: source.into(), builtin: false })
+        Ok(SkillInfo { name: name.into(), version, size: size as i64, files: stored.len() as i64, updated_at: self.now, by: by.into(), source: source.into(), builtin: false, env: env_of(&stored) })
     }
 
     /// 从库里删掉；各台机器上同步装的那份随后被删掉
@@ -344,5 +453,47 @@ mod tests {
         let pack = s.read(|r| r.skill("big")).unwrap().unwrap();
         assert_eq!(pack.files.len(), 2);
         assert_eq!(unb64(&pack.files.iter().find(|f| f.path == "blob").unwrap().data).unwrap().len(), big.len());
+    }
+
+    #[test]
+    fn declared_env_reads_hermes_and_openclaw() {
+        let hermes = "---\nname: gif\ndescription: x\nrequired_environment_variables:\n  - name: TENOR_API_KEY\n    prompt: Tenor API key\n    help: Get a key from https://example.com\n  - name: GIF_LIMIT\n    required_for: paging\n---\n# body\n";
+        assert_eq!(
+            declared_env(hermes),
+            vec![
+                SkillEnv { name: "TENOR_API_KEY".into(), secret: true, help: "Get a key from https://example.com".into() },
+                SkillEnv { name: "GIF_LIMIT".into(), secret: false, help: "paging".into() },
+            ]
+        );
+        // OpenClaw：一行 JSON；primaryEnv 排第一、算密钥
+        let oc = "---\nname: sentry\ndescription: x\nmetadata: {\"openclaw\": {\"requires\": {\"bins\": [\"uv\"], \"env\": [\"SENTRY_ORG\", \"SENTRY_AUTH\"]}, \"primaryEnv\": \"SENTRY_AUTH\"}}\n---\n";
+        let got = declared_env(oc);
+        assert_eq!(got.iter().map(|e| (e.name.as_str(), e.secret)).collect::<Vec<_>>(), vec![("SENTRY_AUTH", true), ("SENTRY_ORG", false)]);
+        // OpenClaw：多行 YAML 映射，CRLF
+        let block = "---\r\nname: img\r\ndescription: x\r\nmetadata:\r\n  openclaw:\r\n    requires:\r\n      env:\r\n        - IMG_URL\r\n    primaryEnv: IMG_KEY\r\n---\r\n";
+        assert_eq!(declared_env(block).iter().map(|e| e.name.as_str()).collect::<Vec<_>>(), vec!["IMG_KEY", "IMG_URL"]);
+        // Hermes 旧写法
+        let old = "---\nname: a\nprerequisites:\n  env_vars: [OLD_TOKEN]\n---\n";
+        assert_eq!(declared_env(old)[0].name, "OLD_TOKEN");
+    }
+
+    #[test]
+    fn declared_env_ignores_bad_input() {
+        assert!(declared_env("# 没有开头的 YAML\n").is_empty());
+        assert!(declared_env("---\nname: [坏的\n---\n").is_empty(), "YAML 解析不了时为空");
+        assert!(declared_env("---\nname: a\ndescription: b\n---\n").is_empty());
+        // 名字不对、Board 自己的、系统变量、重复的都跳过
+        let md = "---\nrequired_environment_variables: [\"1BAD\", BOARD_URL, PATH, FOO, FOO]\n---\n";
+        assert_eq!(declared_env(md).iter().map(|e| e.name.as_str()).collect::<Vec<_>>(), vec!["FOO"]);
+    }
+
+    #[test]
+    fn listing_carries_declared_env() {
+        let mut s = Store::open_in_memory().unwrap();
+        let md = b"---\nname: mem\ndescription: x\nrequired_environment_variables:\n  - name: MEM_TOKEN\n---\n";
+        s.write(1, Origin::ui(None), |w| w.skill_put("mem", &[f("SKILL.md", md), f("big.bin", &[0u8; 64])], "buglan", "mbp")).unwrap();
+        let list = s.read(|r| r.skills()).unwrap();
+        assert_eq!(list[0].env, vec![SkillEnv { name: "MEM_TOKEN".into(), secret: true, help: String::new() }]);
+        assert_eq!(s.read(|r| r.skill("mem")).unwrap().unwrap().info.env, list[0].env);
     }
 }

@@ -15,7 +15,8 @@
 //! - 提示词作为独立参数传入，不拼进 shell 命令文本（cmd 除外：加双引号拼进命令行，提示词里没有需要转义的字符）。
 //! - 退出码就是 agent 的退出码：sh 类用 `exec`，PowerShell 用 `exit $LASTEXITCODE`。
 //! - shell 会先读用户的启动脚本：脚本里设了 `BOARD_URL`、`BOARD_TOKEN` 也不影响，启动 agent 前用 board host 的值
-//!   （`BOARD_HOST_URL`、`BOARD_HOST_TOKEN`）再设一遍。
+//!   （`BOARD_HOST_URL`、`BOARD_HOST_TOKEN`）再设一遍。共用环境变量（[`ENVS`]）同样以服务端为准：用 `BOARD_ENV_<名字>`
+//!   那一份再设一遍，再去掉那一份。
 //! - WSL：环境变量经 `WSLENV` 传入，`BOARD_CONFIG` 换成 WSL 路径，不传 `BOARD_EXE`（WSL 里用 skill 自带的 Linux 版
 //!   `board`）；agent 的进程号写进 `BOARD_PIDFILE`，停止时在 WSL 里结束它的整个进程组（[`wsl_kill`]）。
 //! - 找命令（[`probe`]）：sh 类 `command -v`（WSL 里不算 `/mnt/` 下的 Windows 程序），cmd、PowerShell 用 `where.exe`；
@@ -115,6 +116,13 @@ impl Env {
     /// 在这个环境里执行 `prog args`。run 为真时是派发：启动前再设一遍连接（WSL 还记下进程号、脱离成自己的进程组），
     /// dir 是工作目录（WSL 用 `--cd` 传 Windows 目录，由 wsl.exe 换成 `/mnt/…`）
     pub fn command(&self, prog: &str, args: &[String], dir: Option<&Path>, run: bool) -> Command {
+        let keys = if run { passed_keys() } else { vec![] };
+        self.command_with(prog, args, dir, run, &keys)
+    }
+
+    /// [`Self::command`]，`keys` 是派发带上的共用环境变量的名字（[`ENVS`]）：经过会读启动脚本的 shell 时，
+    /// 包装脚本在 exec 之前用 `BOARD_ENV_<名字>` 那一份再设一遍；不经过 shell 时直接去掉那一份
+    fn command_with(&self, prog: &str, args: &[String], dir: Option<&Path>, run: bool, keys: &[String]) -> Command {
         let mut c = match &self.kind {
             Kind::Direct => {
                 let mut c = Command::new(prog);
@@ -128,9 +136,9 @@ impl Env {
                     c.arg("-i");
                 }
                 if self.fish() {
-                    c.arg("-c").arg(fish_script(run)).arg(prog).args(args);
+                    c.arg("-c").arg(fish_script(run, keys)).arg(prog).args(args);
                 } else {
-                    c.arg("-c").arg(sh_script(run, false)).arg(prog).args(args);
+                    c.arg("-c").arg(sh_script(run, false, keys)).arg(prog).args(args);
                 }
                 c
             }
@@ -144,7 +152,7 @@ impl Env {
                 if run {
                     c.args(["setsid", "-w"]);
                 }
-                c.args(["bash", "-l", "-i", "-c"]).arg(sh_script(run, true)).arg(prog).args(args);
+                c.args(["bash", "-l", "-i", "-c"]).arg(sh_script(run, true, keys)).arg(prog).args(args);
                 c
             }
             Kind::Cmd => {
@@ -154,10 +162,17 @@ impl Env {
             }
             Kind::PowerShell | Kind::Pwsh => {
                 let mut c = Command::new(&self.prog);
-                c.args(["-NoLogo", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command"]).arg(ps_script(prog, args, run));
+                c.args(["-NoLogo", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command"]).arg(ps_script(prog, args, run, keys));
                 c
             }
         };
+        // 直接启动、cmd（/d 不跑 AutoRun）不读启动脚本：值已经在环境里，那一份去掉，agent 的环境里不多出来
+        if matches!(self.kind, Kind::Direct | Kind::Cmd) && !keys.is_empty() {
+            for k in keys {
+                c.env_remove(format!("{ENV_COPY}{k}"));
+            }
+            c.env_remove(ENVS);
+        }
         if let Some(dir) = dir {
             c.current_dir(dir);
         }
@@ -208,22 +223,58 @@ impl Env {
 
 /* ------------------------------ 脚本 ------------------------------ */
 
-/// sh 类的包装脚本：`exec "$0" "$@"`；派发时先用 board host 的连接覆盖启动脚本里可能设的，WSL 还要写进程号
-pub fn sh_script(run: bool, wsl: bool) -> String {
+/// 派发带上的共用环境变量（board host 设在 board acp 进程上，见 host/runs.rs 的 `acp_command`）：名字列表，空格分开
+pub const ENVS: &str = "BOARD_ENVS";
+/// 每个共用环境变量的值另存一份在 `BOARD_ENV_<名字>`：经过 shell 启动时 shell 先读用户的启动脚本，里面设了同名的会盖掉，
+/// 包装脚本在 exec 之前用这一份再设一遍（以服务端为准），再去掉这一份。名字不会是 `BOARD_*`（envvars 不让用），不会和它撞
+pub const ENV_COPY: &str = "BOARD_ENV_";
+
+/// 本进程收到的共用环境变量的名字（board acp 启动 agent 时用）
+pub fn passed_keys() -> Vec<String> {
+    keys_of(&std::env::var(ENVS).unwrap_or_default())
+}
+
+/// 只留 shell 变量名：要原样拼进包装脚本
+fn keys_of(s: &str) -> Vec<String> {
+    s.split_whitespace()
+        .filter(|k| k.chars().next().is_some_and(|c| c.is_ascii_alphabetic() || c == '_') && k.chars().all(|c| c.is_ascii_alphanumeric() || c == '_'))
+        .map(String::from)
+        .collect()
+}
+
+/// sh 类的包装脚本：`exec "$0" "$@"`；派发时先用 board host 的连接覆盖启动脚本里可能设的，再用 `BOARD_ENV_<名字>`
+/// 把共用环境变量设回服务端的值（名字直接写进脚本，不靠按空格拆变量：zsh 不拆），WSL 还要写进程号
+pub fn sh_script(run: bool, wsl: bool, keys: &[String]) -> String {
     let mut s = String::new();
     if run && wsl {
         s += r#"[ -n "$BOARD_PIDFILE" ] && echo $$ > "$BOARD_PIDFILE"; "#;
     }
     if run {
         s += r#"if [ -n "$BOARD_HOST_URL" ]; then export BOARD_URL="$BOARD_HOST_URL" BOARD_TOKEN="$BOARD_HOST_TOKEN"; fi; "#;
+        if !keys.is_empty() {
+            for k in keys {
+                s += &format!(r#"export {k}="${ENV_COPY}{k}"; "#);
+            }
+            s += &format!("unset {ENVS}");
+            for k in keys {
+                s += &format!(" {ENV_COPY}{k}");
+            }
+            s += "; ";
+        }
     }
     s + r#"exec "$0" "$@""#
 }
 
-fn fish_script(run: bool) -> String {
+fn fish_script(run: bool, keys: &[String]) -> String {
     let mut s = String::new();
     if run {
         s += "if set -q BOARD_HOST_URL; set -gx BOARD_URL $BOARD_HOST_URL; set -gx BOARD_TOKEN $BOARD_HOST_TOKEN; end; ";
+        for k in keys {
+            s += &format!("set -gx {k} ${ENV_COPY}{k}; set -e {ENV_COPY}{k}; ");
+        }
+        if !keys.is_empty() {
+            s += &format!("set -e {ENVS}; ");
+        }
     }
     s + "exec $argv"
 }
@@ -249,11 +300,18 @@ pub fn ps_prog(prog: &str) -> String {
 
 /// PowerShell 的包装脚本：`& '<命令>' '<参数>' …; exit $LASTEXITCODE`。输出按 UTF-8，派发时先覆盖连接；
 /// 命令名经 [`ps_prog`]（`npx`、`npm` 用 `.cmd`）
-pub fn ps_script(prog: &str, args: &[String], run: bool) -> String {
+pub fn ps_script(prog: &str, args: &[String], run: bool, keys: &[String]) -> String {
     let mut s = String::new();
     if run {
         s += "try { [Console]::OutputEncoding = [System.Text.Encoding]::UTF8 } catch {}; $OutputEncoding = [System.Text.Encoding]::UTF8; ";
         s += "if ($env:BOARD_HOST_URL) { $env:BOARD_URL = $env:BOARD_HOST_URL; $env:BOARD_TOKEN = $env:BOARD_HOST_TOKEN }; ";
+        // 共用环境变量：profile 里设了同名的也用服务端的值，再去掉那一份
+        for k in keys {
+            s += &format!("$env:{k} = $env:{ENV_COPY}{k}; Remove-Item Env:{ENV_COPY}{k} -ErrorAction SilentlyContinue; ");
+        }
+        if !keys.is_empty() {
+            s += &format!("Remove-Item Env:{ENVS} -ErrorAction SilentlyContinue; ");
+        }
     }
     s += "$LASTEXITCODE = $null; & ";
     s += &ps_quote(&ps_prog(prog));
@@ -853,10 +911,10 @@ mod tests {
 
     #[test]
     fn powershell_and_cmd_quoting() {
-        let script = ps_script("claude", &s(&["-p", "it's"]), false);
+        let script = ps_script("claude", &s(&["-p", "it's"]), false, &[]);
         assert!(script.contains("& 'claude' '-p' 'it''s'; "), "{script}");
         assert!(script.ends_with("exit $LASTEXITCODE"), "退出码就是 agent 的");
-        assert!(ps_script("claude", &[], true).contains("$env:BOARD_URL = $env:BOARD_HOST_URL"));
+        assert!(ps_script("claude", &[], true, &[]).contains("$env:BOARD_URL = $env:BOARD_HOST_URL"));
         assert_eq!(cmd_line("dsh", &s(&["--profile", "headless", PROMPT])), format!("/d /s /c \"dsh \"--profile\" \"headless\" \"{PROMPT}\"\""));
         // 命令名是普通名字时不加引号：加了引号的 .cmd 拿到的 %~dp0 是当前目录，脚本里拼的相对路径会找错
         assert_eq!(cmd_line(r"C:\Program Files\dsh.cmd", &s(&["--version"])), r#"/d /s /c ""C:\Program Files\dsh.cmd" "--version"""#);
@@ -865,12 +923,43 @@ mod tests {
         assert_eq!(cmd_line(r"\tools\a&b.cmd", &[]), r#"/d /s /c ""\tools\a&b.cmd"""#);
     }
 
+    /// 共用环境变量：包装脚本把名字直接写进去（zsh 不按空格拆变量），用那一份设回服务端的值，再去掉那一份
+    #[test]
+    fn shared_env_is_reapplied_after_the_profile() {
+        let keys = s(&["FOO_TOKEN", "ORG"]);
+        let sh = sh_script(true, false, &keys);
+        assert!(sh.ends_with(r#"export FOO_TOKEN="$BOARD_ENV_FOO_TOKEN"; export ORG="$BOARD_ENV_ORG"; unset BOARD_ENVS BOARD_ENV_FOO_TOKEN BOARD_ENV_ORG; exec "$0" "$@""#), "{sh}");
+        assert!(!sh_script(false, false, &keys).contains("BOARD_ENV"), "不是派发不管");
+        assert!(fish_script(true, &keys).ends_with("set -gx ORG $BOARD_ENV_ORG; set -e BOARD_ENV_ORG; set -e BOARD_ENVS; exec $argv"));
+        assert!(ps_script("claude", &[], true, &keys).contains("$env:ORG = $env:BOARD_ENV_ORG; Remove-Item Env:BOARD_ENV_ORG -ErrorAction SilentlyContinue; "));
+        assert_eq!(keys_of("FOO  1BAD a-b _ok\tBAR $(x)"), s(&["FOO", "_ok", "BAR"]), "只留 shell 变量名");
+        // 直接启动：值已经在环境里，那一份去掉
+        let c = Env::direct().command_with("printenv", &[], None, true, &keys);
+        let removed: Vec<String> = c.get_envs().filter(|(_, v)| v.is_none()).map(|(k, _)| k.to_string_lossy().to_string()).collect();
+        assert!(removed.contains(&"BOARD_ENV_ORG".to_string()) && removed.contains(&"BOARD_ENVS".to_string()), "{removed:?}");
+    }
+
+    /// 真的登录 shell：启动脚本里设了同名的，agent 拿到的还是服务端的值，那一份不留在环境里
+    #[cfg(unix)]
+    #[test]
+    fn login_shell_profile_does_not_override_shared_env() {
+        let Some(bash) = ["/bin/bash", "/usr/bin/bash"].iter().map(PathBuf::from).find(|p| p.exists()) else { return };
+        let home = tempfile::tempdir().unwrap();
+        std::fs::write(home.path().join(".bash_profile"), "export ORG=from-profile\n").unwrap();
+        let env = Env::new(Kind::Login, bash);
+        let script = r#"echo "$ORG|${BOARD_ENV_ORG:-gone}|${BOARD_ENVS:-gone}""#;
+        let mut c = env.command_with("/bin/sh", &s(&["-c", script]), None, true, &s(&["ORG"]));
+        c.env("HOME", home.path()).env("ORG", "from-board").env("BOARD_ENV_ORG", "from-board").env("BOARD_ENVS", "ORG").env_remove("BOARD_HOST_URL").stdin(Stdio::null());
+        let out = c.output().unwrap();
+        assert_eq!(String::from_utf8_lossy(&out.stdout).trim(), "from-board|gone|gone", "{}", String::from_utf8_lossy(&out.stderr));
+    }
+
     /// PowerShell 里 npx、npm 写成 `.cmd`：Node.js 自带的 `.ps1` 从整行包装脚本里截参数，截错了直接报错（#455）
     #[test]
     fn powershell_runs_npx_and_npm_as_cmd() {
-        let script = ps_script("npx", &s(&["-y", "@agentclientprotocol/codex-acp@2.7.0"]), true);
+        let script = ps_script("npx", &s(&["-y", "@agentclientprotocol/codex-acp@2.7.0"]), true, &[]);
         assert!(script.contains("& 'npx.cmd' '-y' '@agentclientprotocol/codex-acp@2.7.0'; "), "{script}");
-        assert!(ps_script("npm", &s(&["install", "-g", "@openai/codex@latest"]), false).contains("& 'npm.cmd' 'install' "));
+        assert!(ps_script("npm", &s(&["install", "-g", "@openai/codex@latest"]), false, &[]).contains("& 'npm.cmd' 'install' "));
         assert_eq!((ps_prog("NPX").as_str(), ps_prog("claude").as_str(), ps_prog("npx.cmd").as_str()), ("NPX.cmd", "claude", "npx.cmd"));
         // 写了路径的不动：那是人自己指定的
         assert_eq!(ps_prog(r"C:\tools\npx"), r"C:\tools\npx");

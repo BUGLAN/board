@@ -83,6 +83,8 @@ if [ "$(cat "$FAKE_DIR/mode")" = "quiet" ]; then
 fi
 echo "prompt: $1"
 echo "as: $BOARD_AS host: $BOARD_HOST board: $BOARD"
+# 共用环境变量：这个项目生效的值，值的那一份（BOARD_ENV_*）不该留在 agent 的环境里
+echo "shared: ${SHARED_ORG:-none} ${SHARED_TOKEN:-none} ${BOARD_ENV_SHARED_ORG:-gone} ${BOARD_ENVS:-gone}"
 # 在当前目录（board host 备好的 worktree）里留一个没提交的文件：测半成品交接
 [ -f "$FAKE_DIR/leave" ] && cp "$FAKE_DIR/leave" ./half.txt
 [ -f "$BOARD_CONFIG" ] && echo "config: ok"
@@ -600,6 +602,10 @@ fn host_runs_dispatches_end_to_end() {
     // 交审：持有者是 mbp/opus-5.5（<机器名>/<模型名>，模型名是 Claude Code 配置文件里现在的），
     // 日志写到 ~/.board/host/logs/，上传到服务端
     rig.mode("review");
+    // 共用环境变量：全局的、这个项目覆盖的、一个密钥（派发时 board host 按项目现取）
+    rig.ui_post("/api/env", serde_json::json!({ "key": "SHARED_ORG", "value": "acme" }));
+    rig.ui_post("/api/env", serde_json::json!({ "key": "SHARED_ORG", "project": "default", "value": "acme-default" }));
+    rig.ui_post("/api/env", serde_json::json!({ "key": "SHARED_TOKEN", "value": "sk-shared-123456", "secret": true }));
     let r = rig.board(&["dispatch", "1", "--host", "mbp", "--json"]);
     assert_eq!(r.code, 0, "{}{}", r.out, r.err);
     let d1 = r.json()["id"].as_i64().unwrap();
@@ -611,7 +617,10 @@ fn host_runs_dispatches_end_to_end() {
     assert!(local.contains("prompt: /board-skills 开始执行 default项目之中的main白板中的#1任务"), "{local}");
     assert!(local.contains("BOARD_AS=mbp/opus-5.5，BOARD_HOST=mbp"), "派发提示词里带上 board host 身份：{local}");
     assert!(local.contains("as: mbp/opus-5.5 host: mbp board: default/main"), "{local}");
+    assert!(local.contains("shared: acme-default sk-shared-123456 gone gone"), "agent 拿到这个项目生效的共用环境变量：{local}");
     assert!(rig.dispatch_log(d1).iter().any(|l| l == "交审了"));
+    let up = rig.dispatch_log(d1);
+    assert!(up.iter().any(|l| l == "shared: acme-default <已隐藏> gone gone"), "上传前遮掉共用环境变量里的密钥：{up:?}");
     assert!(local.contains("config: ok"), "BOARD_CONFIG 指向这次派发的配置文件：{local}");
     assert!(local.contains("exe: ok"), "BOARD_EXE 是 board 自己的路径：{local}");
     assert!(!local.contains("续轮"), "交审之后才结束这一轮：不续（#454）：{local}");

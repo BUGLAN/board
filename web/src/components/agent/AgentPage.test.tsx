@@ -89,7 +89,7 @@ const click = (el: Element | null | undefined) => act(() => (el as HTMLElement).
 const button = (text: string) => [...host.querySelectorAll('button')].find(b => b.textContent?.includes(text));
 
 describe('Agent tab 的侧栏目录', () => {
-  it('三组九节：共用配置 → 自动领取 → 接入，进 tab 落在模型供应商', async () => {
+  it('三组十节：共用配置 → 自动领取 → 接入，进 tab 落在模型供应商', async () => {
     const { fetch } = localServer();
     vi.stubGlobal('fetch', fetch);
     act(() => useUI.setState({ tab: 'agent' }));
@@ -97,8 +97,8 @@ describe('Agent tab 的侧栏目录', () => {
     act(() => useData.setState({ ws }));
     await show();
     expect([...host.querySelectorAll('.ag-nav-h')].map(h => h.textContent)).toEqual(['共用配置', '自动领取', '接入']);
-    expect(navItems()).toEqual(['模型供应商', 'MCP 服务器', 'skills', 'Git 凭据', '分工', '定时建卡', '跑多久停', '接入 agent', '访问令牌']);
-    expect(GROUPS.flatMap(g => g.secs).length).toBe(9);
+    expect(navItems()).toEqual(['模型供应商', 'MCP 服务器', 'skills', '环境变量', 'Git 凭据', '分工', '定时建卡', '跑多久停', '接入 agent', '访问令牌']);
+    expect(GROUPS.flatMap(g => g.secs).length).toBe(10);
     expect(host.querySelector('.ag-nav .sn-item.on')?.textContent).toBe('模型供应商');
     // 页头只有一行「Agent」，当前一节由左侧导航标出（default/main#751）
     expect(host.querySelector('.hp-b-head .crumbs')?.textContent).toBe('Agent');

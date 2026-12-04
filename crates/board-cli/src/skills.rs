@@ -627,7 +627,7 @@ mod tests {
         let list: Vec<(String, bool, Vec<u8>)> = files.iter().map(|(p, d)| (p.to_string(), false, d.to_vec())).collect();
         let version = skills::pack_version(&list);
         SkillPack {
-            info: SkillInfo { name: name.into(), version, size: 0, files: list.len() as i64, updated_at: 1, by: "t".into(), source: "a".into(), builtin: name == BUILTIN },
+            info: SkillInfo { name: name.into(), version, size: 0, files: list.len() as i64, updated_at: 1, by: "t".into(), source: "a".into(), builtin: name == BUILTIN, env: vec![] },
             files: list.iter().map(|(p, x, d)| SkillFile { path: p.clone(), exec: *x, data: skills::b64(d) }).collect(),
         }
     }

@@ -8,7 +8,7 @@ import { setAgentMeta } from './agentMeta';
 import type { Milestones } from './milestones';
 import { readPrompts, type Prompt } from './prompts';
 import { normChatView, normDispatches, normHost, normHosts, normMcp, normProviders, normSession, normSkills, normWorkspace } from './normalize';
-import type { Attachment, DirList, BoardEvent, BoardSnapshot, CardCron, CardCronInput, CardDetail, ClaimRule, Cmd, Dispatch, ErrorCode, GitCred, HostInfo, HostWorkspace, Label, McpServer, Me, Provider, ProviderView, SearchHit, ServerInfo, SessionView, SkillInfo, Stats, StatsScope, Status, Tile, TokenInfo, TrashCard, Workspace, ProviderEndpoint, SkillImportPick, Sched, HostCopy, Profile, Chat, ChatView } from './types';
+import type { Attachment, DirList, BoardEvent, BoardSnapshot, CardCron, CardCronInput, CardDetail, ClaimRule, Cmd, Dispatch, EnvVar, ErrorCode, GitCred, HostInfo, HostWorkspace, Label, McpServer, Me, Provider, ProviderView, SearchHit, ServerInfo, SessionView, SkillInfo, Stats, StatsScope, Status, Tile, TokenInfo, TrashCard, Workspace, ProviderEndpoint, SkillImportPick, Sched, HostCopy, Profile, Chat, ChatView } from './types';
 
 export type CardBatchOp =
   | { op: 'move'; column: string }
@@ -277,6 +277,10 @@ export const api = {
   rescanHostSkills: (host: string) => req<HostInfo>('POST', `/api/hosts/${q(host)}/ask`, { kind: 'rescan-skills' }).then(normHost),
   /** MCP 服务器共用配置：列表（密钥只给末尾 4 位）、新增或修改（密钥留空保留原值）、删除 */
   mcp: () => req<McpServer[]>('GET', '/api/mcp').then(normMcp),
+  /** 共用环境变量：打码的列表、新增或修改一项（密钥 value 为空 = 保留原值）、删掉一项（project 空 = 全局那项） */
+  envVars: () => req<EnvVar[]>('GET', '/api/env').then(v => v ?? []),
+  putEnvVar: (v: { key: string; project: string; value: string | null; secret: boolean }) => req<EnvVar>('POST', '/api/env', v),
+  removeEnvVar: (key: string, project: string) => req('DELETE', `/api/env/${q(key)}${project ? `?project=${q(project)}` : ''}`),
   putMcp: (s: McpServer) => req<McpServer>('POST', '/api/mcp', s),
   removeMcp: (name: string) => req('DELETE', `/api/mcp/${q(name)}`),
   /** 模型供应商共用配置：列表（API key 只给末尾 4 位）、新增或修改（留空保留原值）、删除、每个 agent 用哪个 */

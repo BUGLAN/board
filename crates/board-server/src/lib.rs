@@ -14,6 +14,7 @@
 //! - `GET /install.sh`、`/install.ps1`：命令行版 board 的安装脚本，不需要登录（`install`）
 //! - `/api/skills`：skills 共用库（列出、取内容、上传、删除；`skills`）
 //! - `/api/mcp`：MCP 服务器共用配置（打码列表和增删改只给界面；`/api/hosts/{名字}/mcp` 给 board host 原文，只给这台机器上报时用的令牌；`mcp`）
+//! - `/api/env`：共用环境变量（打码列表和增删改只给界面；`/api/hosts/{名字}/env?project=<项目>` 给 board host 这个项目派发时带上的原文，只给这台机器上报时用的令牌；`envvars`）
 //! - `/api/providers`：模型供应商共用配置（打码列表和增删改只给界面；`/api/hosts/{名字}/providers` 给 board host 原文，只给这台机器上报时用的令牌；`providers`）
 //! - `/api/prompts`：新建卡片的快捷提示词，整个服务器一份（读整列、整列保存，只给界面；`prompts`）
 //! - `/api/git`：Git 凭据共用配置（同上：令牌打码的列表和修改只给界面；`/api/hosts/{名字}/git` 给 board host 原文；`gitcred`）
@@ -29,6 +30,7 @@
 pub mod agents;
 pub mod auth;
 pub mod chats;
+pub mod envvars;
 pub mod gitcred;
 pub mod healthcheck;
 pub mod hosts;
@@ -416,10 +418,13 @@ pub fn router(state: AppState, cfg: &Config) -> Router {
         .route("/skills/{name}", get(skills::get).delete(skills::remove))
         .route("/mcp", get(mcp::list).post(mcp::put))
         .route("/mcp/{name}", delete(mcp::remove))
+        .route("/env", get(envvars::list).post(envvars::put))
+        .route("/env/{key}", delete(envvars::remove))
         .route("/providers", get(providers::list).post(providers::put))
         .route("/providers/models", post(providers::models))
         .route("/providers/{name}", delete(providers::remove))
         .route("/hosts/{name}/mcp", get(mcp::for_host))
+        .route("/hosts/{name}/env", get(envvars::for_host))
         .route("/hosts/{name}/providers", get(providers::for_host))
         .route("/prompts", get(prompts::get).put(prompts::put))
         .route("/git", get(gitcred::get).post(gitcred::put).delete(gitcred::remove))
