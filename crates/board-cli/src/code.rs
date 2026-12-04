@@ -156,9 +156,39 @@ pub fn in_progress(dir: &Path) -> Result<Option<InProgress>, String> {
     Ok(None)
 }
 
-/// 把远端的最新提交拉下来（不动工作区）
+/// 把远端的最新提交拉下来（不动工作区；项目目录还是空仓库、远端已经有提交时检出，见 [`checkout_unborn`]）
 pub fn fetch(repo: &Path) -> Result<(), String> {
-    git(repo, &["fetch", "--quiet", "--prune", "origin"], FETCH_LIMIT).map(|_| ())
+    git(repo, &["fetch", "--quiet", "--prune", "origin"], FETCH_LIMIT)?;
+    // 检出不了不算拉取失败：派发的 worktree 从远端分支建，不靠项目目录的检出；原因由自检报出来
+    let _ = checkout_unborn(repo);
+    Ok(())
+}
+
+/// 项目目录克隆时远端还是空仓库：克隆照样成功，HEAD 停在一个还没有提交的分支上，之后只 fetch
+/// 不会把它建出来，目录里一直只有 `.git`。远端有了提交以后在这里检出，和往没有提交的分支里 `git pull` 一样：
+/// 当前分支名在远端有就检出它，没有就检出远端的默认分支（`origin/HEAD`），再没有、远端只有一个分支时检出那一个
+/// （老版本 git 克隆空仓库时本地分支名按 `init.defaultBranch` 起，可能和远端不一样）。
+/// git 不会覆盖目录里没跟踪的文件，挡住时报错、什么都不改。返回有没有检出；HEAD 已经有提交、远端还是空的时什么都不做
+pub fn checkout_unborn(repo: &Path) -> Result<bool, String> {
+    if git(repo, &["rev-parse", "--verify", "--quiet", "HEAD"], QUICK).is_ok() {
+        return Ok(false);
+    }
+    let remote: Vec<String> = git(repo, &["for-each-ref", "--format=%(refname)", "refs/remotes/origin/"], QUICK)
+        .unwrap_or_default()
+        .lines()
+        .filter_map(|r| r.strip_prefix("refs/remotes/origin/"))
+        .filter(|b| *b != "HEAD")
+        .map(str::to_string)
+        .collect();
+    let current = git(repo, &["symbolic-ref", "--short", "-q", "HEAD"], QUICK).ok().filter(|b| !b.is_empty());
+    let default = git(repo, &["symbolic-ref", "-q", "refs/remotes/origin/HEAD"], QUICK).ok().and_then(|h| h.strip_prefix("refs/remotes/origin/").map(str::to_string));
+    let only = (remote.len() == 1).then(|| remote[0].clone());
+    let Some(branch) = current.into_iter().chain(default).chain(only).find(|b| remote.contains(b)) else { return Ok(false) };
+    let local = git(repo, &["rev-parse", "--verify", "--quiet", &format!("refs/heads/{branch}")], QUICK).is_ok();
+    let start = format!("refs/remotes/origin/{branch}");
+    let args: Vec<&str> = if local { vec!["checkout", "--quiet", &branch] } else { vec!["checkout", "--quiet", "--track", "-b", &branch, &start] };
+    git(repo, &args, WT_LIMIT).map_err(|e| format!("检出 origin/{branch} 失败：{e}"))?;
+    Ok(true)
 }
 
 /// 集成分支：项目设置里写了就是它；没写用远端的默认分支（`origin/HEAD`），再没有用项目目录现在所在的分支。
@@ -897,6 +927,41 @@ mod tests {
         // 锁着，原因是名字（和 board-skills 的约定一样）
         let list = git(&r.repo, &["worktree", "list", "--porcelain"], QUICK).unwrap();
         assert!(list.contains("locked claude-mbp/opus-5.5"), "{list}");
+    }
+
+    /// 克隆时远端还是空仓库：远端还空时拉取什么都不做；有了提交以后，拉取（派发前那次也是）把项目目录检出到远端分支。
+    /// 目录里没跟踪的文件挡住检出时报错、不动它们
+    #[test]
+    fn fetch_checks_out_a_repo_cloned_while_the_remote_was_empty() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = plain(&tmp.path().canonicalize().unwrap());
+        let origin = root.join("origin.git");
+        std::fs::create_dir(&origin).unwrap();
+        run(&origin, &["init", "-q", "--bare", "-b", "main"]);
+        for d in ["proj", "blocked", "renamed", "up"] {
+            run(&root, &["clone", "-q", origin.to_str().unwrap(), d]);
+        }
+        let (repo, blocked, renamed, up) = (root.join("proj"), root.join("blocked"), root.join("renamed"), root.join("up"));
+        // 老版本 git 按 init.defaultBranch 起的本地分支名，和远端的不一样
+        run(&renamed, &["symbolic-ref", "HEAD", "refs/heads/trunk"]);
+        fetch(&repo).unwrap();
+        assert_eq!(checkout_unborn(&repo), Ok(false), "远端还空：什么都不做");
+        std::fs::write(up.join("AGENTS.md"), "v1\n").unwrap();
+        run(&up, &["add", "."]);
+        run(&up, &["commit", "-q", "-m", "v1"]);
+        run(&up, &["push", "-q", "origin", "HEAD:main"]);
+        let a = prep(&repo, "claude-mbp/opus-5.5", 1, "").unwrap();
+        assert_eq!(text(&a.cwd.join("AGENTS.md")), "v1\n");
+        assert_eq!(text(&repo.join("AGENTS.md")), "v1\n", "项目目录检出了远端分支");
+        assert_eq!(git(&repo, &["rev-parse", "--abbrev-ref", "main@{upstream}"], QUICK).unwrap(), "origin/main", "跟踪远端分支");
+        assert_eq!(checkout_unborn(&repo), Ok(false), "已经有提交：不再动");
+        fetch(&renamed).unwrap();
+        assert_eq!(git(&renamed, &["branch", "--show-current"], QUICK).unwrap(), "main", "本地分支名远端没有：检出远端唯一的分支");
+        // 同名的没跟踪文件挡着：报错，文件原样留着，拉取本身照样算成功
+        std::fs::write(blocked.join("AGENTS.md"), "mine\n").unwrap();
+        fetch(&blocked).unwrap();
+        assert!(checkout_unborn(&blocked).unwrap_err().contains("检出 origin/main 失败"));
+        assert_eq!(text(&blocked.join("AGENTS.md")), "mine\n");
     }
 
     /// worktree 里有没推的改动：不动它，这次另开一个，并说明原来那个留着什么

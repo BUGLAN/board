@@ -3,7 +3,7 @@
 //! - agent：在它设置的启动环境里、进一个临时目录，带上设置好的模型和思考强度，用 docs/agents.md 第 2 步那句
 //!   不改任何文件的提示词跑一次（最长 3 分钟）。agent 说的话（ACP 的消息片段接起来）里答出了 SKILL.md 第一个二级标题，
 //!   或者答出了 `board-skills`（不看大小写、连字符这些写法）又没在说找不到它，算通过；没登录、超时、不认识 skill 分别写明。
-//! - git：每块白板的目录 `git fetch origin`，再 `git push --dry-run --no-verify origin HEAD:refs/heads/board-selftest`
+//! - git：每块白板的目录 `git fetch origin`（克隆时远端还是空仓库、现在有了提交的，先检出），再 `git push --dry-run --no-verify origin HEAD:refs/heads/board-selftest`
 //!   （只检查权限，不会真的推上去，也不跑仓库的 pre-push 钩子）；失败时分清没有权限、没有 origin、网络不通。
 //! - 供应商（整台机器时）：共用配置里的每个供应商，每种接口发一次列模型的请求（`<地址>/models`，Anthropic 是
 //!   `<地址>/v1/models`），带上 key。连不上（解析不了、拒绝连接、超时）、key 被拒（401、403）算没通过；别的回应
@@ -431,6 +431,19 @@ pub fn check_git(job: &GitJob, logs: &Path, pids: &Pids) -> SelfTestItem {
     if let Some(bad) = step(o, text, "git fetch origin ") {
         return bad;
     }
+    // 克隆时远端还是空仓库、之后才有提交：先检出，不然下面拿 HEAD 试推一定失败（src refspec HEAD does not match any）
+    if let Err(e) = crate::code::checkout_unborn(&job.dir) {
+        return item(false, Some(format!("项目目录还是克隆时的空仓库，{e}")), None);
+    }
+    if crate::code::git(&job.dir, &["rev-parse", "--verify", "--quiet", "HEAD"], GIT_LIMIT).is_err() {
+        let branches = crate::code::git(&job.dir, &["for-each-ref", "--format=%(refname)", "refs/remotes/origin/"], GIT_LIMIT).unwrap_or_default();
+        let why = if branches.lines().all(|r| r.ends_with("/HEAD")) {
+            format!("远端仓库还是空的：先往 {url} 推第一个提交")
+        } else {
+            "项目目录还没有提交，当前分支在远端也没有：在这个目录里检出要用的分支".to_string()
+        };
+        return item(false, Some(why), None);
+    }
     let (o, text) = git(&job.dir, &["push", "--dry-run", "--no-verify", "origin", PROBE_REF], &log, GIT_LIMIT, pids);
     if let Some(bad) = step(o, text, "git push --dry-run ") {
         return bad;
@@ -682,6 +695,25 @@ mod tests {
         assert!(check_git(&GitJob { board: "a/b".into(), dir: root.join("work") }, root, &pids).why.unwrap().contains("没有 origin"));
         assert!(check_git(&GitJob { board: "a/b".into(), dir: root.join("plain") }, root, &pids).why.unwrap().contains("不是 git 仓库"));
         assert!(check_git(&GitJob { board: "a/b".into(), dir: root.join("gone") }, root, &pids).why.unwrap().contains("目录不存在"));
+    }
+
+    /// 克隆时远端还是空仓库：远端还空时写明先推第一个提交；远端有了提交，自检先检出项目目录再试推，能通过
+    #[test]
+    fn git_check_with_a_repo_cloned_while_the_remote_was_empty() {
+        if crate::gitcmd::command().arg("--version").output().is_err() || cfg!(windows) {
+            return;
+        }
+        let d = tempfile::tempdir().unwrap();
+        let root = d.path();
+        sh(root, "git init -q --bare -b main origin.git && git clone -q origin.git work 2>/dev/null && git clone -q origin.git up 2>/dev/null");
+        let pids: Pids = Arc::default();
+        let check = || check_git(&GitJob { board: "a/b".into(), dir: root.join("work") }, root, &pids);
+        let empty = check();
+        assert!(!empty.ok && empty.why.as_deref().unwrap().starts_with("远端仓库还是空的"), "{empty:?}");
+        sh(root, "cd up && echo v1 > AGENTS.md && git add . && git -c user.email=t@t -c user.name=t commit -q -m v1 && git push -q origin HEAD:main");
+        let good = check();
+        assert!(good.ok, "{good:?}");
+        assert!(root.join("work/AGENTS.md").exists(), "项目目录检出了远端分支");
     }
 
     /// 假的 agent 脚本（不执行真实的 agent 命令）：一个答出 board-skills，一个说没登录
