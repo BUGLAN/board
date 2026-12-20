@@ -2,6 +2,26 @@
 
 版本号规则见 [AGENTS.md](AGENTS.md)「发版」。每一版由 `npm run release` 从上一版之后的提交生成。
 
+## v0.1.68 · 2026-12-20
+
+### 新功能
+
+- **team**：支持跨机器的 ACP 团队协作和主控会话通知（1a2f69f）
+- 共用环境变量：Agent 页配全局和按项目覆盖的变量，派发时带给 agent（5830a01）
+- 「机器能推送」没通过时可以让机器重新拉取，只查 git、不问 agent（8f2d905）
+
+### 修复
+
+- **cli**：board ls 的未整理和界面、board boards 同一口径（f5ea6f2）
+- **cli**：自检时同一个项目目录只查一次 git，几块白板不再同时在一个仓库里拉取、检出撞锁（f6eef2e）
+- **cli**：克隆时远端还是空仓库的项目目录，拉取后检出远端分支，自检不再误报推不了（7fa5873）
+
+### 其他
+
+- fix confict（17c6371）
+- **cli**：new_host_waits_for_the_previous_host_to_finish 等假 agent 忽略 SIGTERM 后再关旧 host 的标准输入（98fc650）
+- **cli**：board-cli 集成测试里直接跑的 git 不读本机 Git 配置（980fa92）
+
 ## v0.1.67 · 2026-12-01
 
 ### 修复
