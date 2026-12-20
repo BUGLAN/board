@@ -8,9 +8,9 @@ pub(crate) const VALUE_FLAGS: [&str; 31] = [
     "--host", "--agent", "--profile", "--body-file", "--comment-file", "--image", "--file", "--limit", "--wait", "--from", "--project", "--workspace",
     "--base", "--upstream", "--card", "--message-file", "--checked", "--branch",
 ];
-pub(crate) const BOOL_FLAGS: [&str; 20] = [
+pub(crate) const BOOL_FLAGS: [&str; 21] = [
     "--json", "--top", "--inbox", "--no-code", "--help", "-h", "--final", "--cancel", "--any", "--move", "--version", "-V", "--force", "--latest", "--install", "--uninstall", "--service",
-    "--dry-run", "--touched-ok", "--wip",
+    "--dry-run", "--touched-ok", "--wip", "--all",
 ];
 
 /* ------------------------------ 参数 ------------------------------ */

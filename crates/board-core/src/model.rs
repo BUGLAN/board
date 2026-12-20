@@ -717,6 +717,27 @@ pub struct Card {
     pub split_at: Option<i64>,
 }
 
+impl Card {
+    /// 「未整理」里收进分组、不在界面的未整理列表里直接显示的条目（default/main#773）：收到「稍后再做」的是 [`LATER`]，
+    /// 拆解过的原条目是 [`SPLIT`]；两者都有时算 [`LATER`]，和 `counts` 的口径一致。不在「未整理」、或直接显示的为 None
+    pub fn inbox_group(&self) -> Option<&'static str> {
+        if self.column != INBOX {
+            None
+        } else if self.later_at.is_some() {
+            Some(LATER)
+        } else if self.split_at.is_some() {
+            Some(SPLIT)
+        } else {
+            None
+        }
+    }
+}
+
+/// 「未整理」里分组的名称：[`LATER`]「稍后再做」、[`SPLIT`]「已拆分」
+pub fn inbox_group_name(key: &str) -> &'static str {
+    if key == LATER { "稍后再做" } else { "已拆分" }
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Activity {
     pub id: i64,
