@@ -58,7 +58,7 @@ impl Host<'_> {
                 (true, false)
             }
             "restart" | "upgrade" => {
-                if !self.runs.is_empty() || !self.ended.is_empty() {
+                if !self.runs.is_empty() || !self.ended.is_empty() || self.teams.live() > 0 {
                     return (false, false);
                 }
                 // 先让服务端知道已经开始处理（清掉请求），免得重启后的新进程又处理一遍

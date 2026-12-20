@@ -115,7 +115,7 @@ pub(super) fn round_done(st: &crate::acp::ChatState, took: i64, idle_sent: i64) 
 }
 
 /// 对话里的 agent 不用 board：派发时注入的这些变量都不给它（board host 自己的环境里可能有）
-const CHAT_DROP_ENV: [&str; 9] = ["BOARD_AS", "BOARD_HOST", "BOARD", "BOARD_CONFIG", "BOARD_URL", "BOARD_TOKEN", "BOARD_HOST_URL", "BOARD_HOST_TOKEN", "BOARD_AGENT_ENV"];
+pub(super) const CHAT_DROP_ENV: [&str; 9] = ["BOARD_AS", "BOARD_HOST", "BOARD", "BOARD_CONFIG", "BOARD_URL", "BOARD_TOKEN", "BOARD_HOST_URL", "BOARD_HOST_TOKEN", "BOARD_AGENT_ENV"];
 
 impl Host<'_> {
     /// 本机有进程的对话（上报里带上，服务端据此知道哪一轮没人在跑了）
@@ -425,7 +425,7 @@ fn chat_dir(t: &ChatTask, env: &Env) -> std::result::Result<PathBuf, String> {
 }
 
 /// 用户主目录：这个启动环境里的（WSL 是 WSL 里的，换成 Windows 上能访问的路径）
-fn chat_home(env: &Env) -> Option<PathBuf> {
+pub(super) fn chat_home(env: &Env) -> Option<PathBuf> {
     if env.wsl().is_some() {
         return envs::wsl_unc(env, "~");
     }
@@ -434,7 +434,7 @@ fn chat_home(env: &Env) -> Option<PathBuf> {
 }
 
 /// 打开（没有就建）对话的本机日志：接着写，权限 0600
-fn append_log(path: &Path) -> std::io::Result<(std::fs::File, std::fs::File)> {
+pub(super) fn append_log(path: &Path) -> std::io::Result<(std::fs::File, std::fs::File)> {
     if let Some(d) = path.parent() {
         std::fs::create_dir_all(d)?;
     }
@@ -445,7 +445,7 @@ fn append_log(path: &Path) -> std::io::Result<(std::fs::File, std::fs::File)> {
 }
 
 /// `role_run` 用的派发：只有角色的几项（模型、强度、供应商），id 用负数（文件名不和派发撞）
-fn chat_dispatch(t: &ChatTask) -> Dispatch {
+pub(super) fn chat_dispatch(t: &ChatTask) -> Dispatch {
     Dispatch {
         id: -t.id,
         board: String::new(),

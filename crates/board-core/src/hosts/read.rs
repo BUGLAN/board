@@ -59,6 +59,7 @@ pub(crate) struct HostRow {
     pub(crate) sync_git: bool,
     pub(crate) config_sync: ConfigSync,
     pub(crate) skill_import: SkillImport,
+    pub(super) teams: bool,
     pub(crate) res: Option<crate::hostres::HostRes>,
     pub(crate) agents_raw: String,
     pub(crate) envs_raw: String,
@@ -67,7 +68,7 @@ pub(crate) struct HostRow {
 }
 
 pub(super) const HOST_COLS: &str =
-    "id, name, instance, os, version, agents, workspace, max, paused, agent, round_at, rr, first_at, beat_at, off_at, online_at, envs, run, per_session, COALESCE((SELECT rules FROM sched WHERE id = 1), '[]') AS rules, dirs_rev, dirs_at, dirs_by, ask, ask_seq, drain_at, up_pause, rechecked_at, token, COALESCE((SELECT max_run FROM sched WHERE id = 1), 180) AS max_run, COALESCE((SELECT idle_run FROM sched WHERE id = 1), 20) AS idle_run, selftest, sync_skills, sync_mcp, config_sync, skill_import, dirs, auto, windows, up_tried, up_tries, up_retry, res, sync_git, agent_auto, COALESCE((SELECT json_group_array(json_object('id', id, 'name', name, 'agent', agent, 'provider', provider, 'model', model, 'effort', effort, 'note', note, 'only', json(only), 'sort', sort, 'createdAt', created_at)) FROM profiles), '[]') AS profiles_json, COALESCE((SELECT json_group_object(key, dir) FROM projects WHERE dir != ''), '{}') AS proj_dirs";
+    "id, name, instance, os, version, agents, workspace, max, paused, agent, round_at, rr, first_at, beat_at, off_at, online_at, envs, run, per_session, COALESCE((SELECT rules FROM sched WHERE id = 1), '[]') AS rules, dirs_rev, dirs_at, dirs_by, ask, ask_seq, drain_at, up_pause, rechecked_at, token, COALESCE((SELECT max_run FROM sched WHERE id = 1), 180) AS max_run, COALESCE((SELECT idle_run FROM sched WHERE id = 1), 20) AS idle_run, selftest, sync_skills, sync_mcp, config_sync, skill_import, dirs, auto, windows, up_tried, up_tries, up_retry, res, sync_git, agent_auto, teams, COALESCE((SELECT json_group_array(json_object('id', id, 'name', name, 'agent', agent, 'provider', provider, 'model', model, 'effort', effort, 'note', note, 'only', json(only), 'sort', sort, 'createdAt', created_at)) FROM profiles), '[]') AS profiles_json, COALESCE((SELECT json_group_object(key, dir) FROM projects WHERE dir != ''), '{}') AS proj_dirs";
 
 /// 库里存着的目录：origin 去掉 http(s) 地址里的用户信息（#686）。上报时已经去掉了，这里管升级前存下的、
 /// 和离线机器（不再上报、不会被新的检查结果覆盖）的
@@ -138,6 +139,7 @@ fn host_row(r: &rusqlite::Row<'_>) -> rusqlite::Result<HostRow> {
         sync_git: r.get::<_, i64>("sync_git")? != 0,
         config_sync: r.get::<_, Option<String>>("config_sync")?.and_then(|j| serde_json::from_str(&j).ok()).unwrap_or_default(),
         skill_import: r.get::<_, Option<String>>("skill_import")?.and_then(|j| serde_json::from_str(&j).ok()).unwrap_or_default(),
+        teams: r.get("teams")?,
         agents_raw,
         envs_raw,
     })
@@ -868,6 +870,7 @@ impl<'a> R<'a> {
             config_key: self.config_key(&h)?,
             ls: vec![],
             chats: self.chat_tasks(h.id)?,
+            teams: self.team_jobs(&h, now)?,
         })
     }
 
@@ -940,8 +943,9 @@ impl<'a> W<'a> {
     /// 单张手动派发的一张卡各自是一个会话（`session` 为空或等于自己）
     pub(super) fn sessions_on(&self, h: &HostRow) -> Result<i64> {
         Ok(self.tx.query_row(
-            "SELECT COUNT(DISTINCT COALESCE(session, id)) FROM dispatches WHERE host = ?1 AND state = 'running'",
-            [&h.name],
+            "SELECT (SELECT COUNT(DISTINCT COALESCE(session, id)) FROM dispatches WHERE host = ?1 AND state = 'running') +
+                    (SELECT COUNT(*) FROM team_rounds r JOIN team_members m ON m.id = r.member WHERE m.host_id = ?2 AND r.state = 'running')",
+            params![h.name, h.id],
             |r| r.get(0),
         )?)
     }

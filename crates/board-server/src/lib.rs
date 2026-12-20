@@ -30,6 +30,7 @@
 pub mod agents;
 pub mod auth;
 pub mod chats;
+mod team;
 pub mod envvars;
 pub mod gitcred;
 pub mod healthcheck;
@@ -399,6 +400,10 @@ pub fn router(state: AppState, cfg: &Config) -> Router {
         .route("/hosts/{name}/recent", get(hosts::recent))
         .route("/hosts/{name}/chats", post(chats::start))
         .route("/hosts/{name}/chats/{id}", post(chats::report).layer(axum::middleware::map_response(quiet)))
+        .route("/team", post(team::command))
+        .route("/team/member", post(team::member))
+        .route("/hosts/{name}/team/{id}/begin", post(team::begin))
+        .route("/hosts/{name}/team/{id}/report", post(team::report))
         .route("/chats/{id}", get(chats::view))
         .route("/chats/{id}/prompt", post(chats::prompt))
         .route("/chats/{id}/cancel", post(chats::cancel))

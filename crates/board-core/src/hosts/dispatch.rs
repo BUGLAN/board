@@ -857,7 +857,10 @@ impl<'a> W<'a> {
     /// 和最近一次给它派发的时间
     pub(crate) fn candidate(&self, h: &HostRow) -> Result<crate::fit::Candidate> {
         let queued: i64 = self.tx.query_row(
-            "SELECT COUNT(*) FROM dispatches WHERE host_id = ?1 AND state = 'queued' AND (session IS NULL OR session = id)",
+            "SELECT (SELECT COUNT(*) FROM dispatches WHERE host_id = ?1 AND state = 'queued' AND (session IS NULL OR session = id)) +
+                    (SELECT COUNT(*) FROM team_members m WHERE m.host_id = ?1 AND m.removed_at IS NULL
+                       AND EXISTS (SELECT 1 FROM team_rounds WHERE member = m.id AND state = 'queued')
+                       AND NOT EXISTS (SELECT 1 FROM team_rounds WHERE member = m.id AND state = 'running'))",
             [h.id],
             |r| r.get(0),
         )?;

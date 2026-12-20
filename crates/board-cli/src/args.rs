@@ -3,14 +3,15 @@
 use board_core::*;
 use std::collections::{HashMap, HashSet};
 
-pub(crate) const VALUE_FLAGS: [&str; 31] = [
+pub(crate) const VALUE_FLAGS: [&str; 40] = [
     "--as", "--board", "--column", "--search", "--label", "--body", "--title", "--comment", "--out", "--url", "--token", "--name", "--dir",
     "--host", "--agent", "--profile", "--body-file", "--comment-file", "--image", "--file", "--limit", "--wait", "--from", "--project", "--workspace",
     "--base", "--upstream", "--card", "--message-file", "--checked", "--branch",
+    "--team", "--member", "--harness", "--session", "--task", "--text", "--text-file", "--id", "--prompt",
 ];
-pub(crate) const BOOL_FLAGS: [&str; 21] = [
+pub(crate) const BOOL_FLAGS: [&str; 23] = [
     "--json", "--top", "--inbox", "--no-code", "--help", "-h", "--final", "--cancel", "--any", "--move", "--version", "-V", "--force", "--latest", "--install", "--uninstall", "--service",
-    "--dry-run", "--touched-ok", "--wip", "--all",
+    "--dry-run", "--touched-ok", "--wip", "--all", "--code", "--resume",
 ];
 
 /* ------------------------------ 参数 ------------------------------ */

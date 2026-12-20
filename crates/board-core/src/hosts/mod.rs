@@ -60,6 +60,7 @@ mod report;
 mod run;
 mod settings;
 mod sync;
+mod team;
 
 pub use chat::*;
 pub use dispatch::*;
@@ -71,6 +72,7 @@ pub use report::*;
 use run::*;
 pub use settings::*;
 pub use sync::*;
+pub use team::{TeamJob, TeamReport};
 
 pub(crate) const SCHEMA: &str = r#"
 -- 机器（board host）。设置（max … cron）在界面上修改；被移除时整行删除，再连上来按新机器建立
@@ -121,6 +123,7 @@ CREATE TABLE IF NOT EXISTS hosts (
   sync_mcp INTEGER NOT NULL DEFAULT 0,-- MCP 用服务器的（1）还是不改（0）
   sync_git INTEGER NOT NULL DEFAULT 0,-- Git 凭据用服务器的（1）还是不改（0，新机器默认）
   config_sync TEXT,                   -- 同步配置（JSON，见 ConfigSync）：等 board host 做的请求、最近一次的结果
+  teams    INTEGER NOT NULL DEFAULT 0,-- board host 支持团队任务
   res      TEXT                       -- 资源（JSON，见 HostRes）：最近一次采样和最近几次的使用率；旧版 board host 不报，为空
 );
 
@@ -356,6 +359,10 @@ pub(crate) fn migrate(conn: &rusqlite::Connection) -> rusqlite::Result<()> {
     }
     // 机器对话（chat.rs）
     conn.execute_batch(chat::SCHEMA)?;
+    if !has("hosts", "teams")? {
+        conn.execute_batch("ALTER TABLE hosts ADD COLUMN teams INTEGER NOT NULL DEFAULT 0")?;
+    }
+    conn.execute_batch(team::SCHEMA)?;
     // 对话的运行目录（#624）：旧对话两列为空 = 主目录
     for (col, def) in [("project", "TEXT NOT NULL DEFAULT ''"), ("cwd", "TEXT")] {
         if !has("chats", col)? {

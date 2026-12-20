@@ -351,7 +351,7 @@ fn session_cookie(raw: &str, secure: bool) -> HeaderValue {
     set_cookie(SESSION_COOKIE, raw, SESSION_MS / 1000, "/", secure)
 }
 
-fn bearer(headers: &HeaderMap) -> Option<&str> {
+pub(crate) fn bearer(headers: &HeaderMap) -> Option<&str> {
     let v = headers.get(header::AUTHORIZATION)?.to_str().ok()?;
     let t = v.strip_prefix("Bearer ").or_else(|| v.strip_prefix("bearer "))?.trim();
     (!t.is_empty()).then_some(t)
@@ -380,6 +380,11 @@ pub(crate) async fn guard(State(s): State<AppState>, mut req: Request, next: Nex
     let auth = s.auth().clone();
     if matches!(auth, Auth::Local) && !local_host(req.headers()) {
         return ApiError(BoardError::usage("本机模式只接受 127.0.0.1 或 localhost 访问")).into_response();
+    }
+    // 此端点只接受一轮有效的独立凭据，由 team::member 和本轮数据库记录核验。
+    // 不生成 Caller，成员密钥不能拿来访问其他 CLI 接口。
+    if path == "/team/member" && req.method() == Method::POST {
+        return next.run(req).await;
     }
     let now = board_core::now_ms();
     let mut renew: Option<(String, bool)> = None;
@@ -433,6 +438,8 @@ pub(crate) async fn guard(State(s): State<AppState>, mut req: Request, next: Nex
                         || host_path(&path, &["beat", "begin", "pull", "round", "rename", "selftested", "synced"])
                         || host_path3(&path, "skills", |t| t == "imported")
                         || host_path3(&path, "ls", |t| t.parse::<i64>().is_ok())
+                        || path == "/team"
+                        || ["/begin", "/report"].iter().any(|tail| path.strip_suffix(tail).is_some_and(|p| host_path3(p, "team", |id| id.parse::<i64>().is_ok())))
                         || host_path3(&path, "chats", |t| t.parse::<i64>().is_ok())
                         || dispatch_path(&path, "end")
                         || dispatch_path(&path, "wip")

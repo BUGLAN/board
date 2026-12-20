@@ -378,7 +378,7 @@ impl W<'_> {
     /// 对话在项目 `p` 的目录里跑：这台机器上这个项目的目录（board host 上报过的，没报过时按工作空间派生），`~` 不展开。
     /// 项目不存在 `BOARD_NOT_FOUND`；机器没配工作空间、也没单独指定这个项目的目录 `USAGE`；board host 报过目录不存在 `USAGE`。
     /// 不是 git 仓库的照样能用（对话常用来做不碰仓库的事）
-    fn chat_dir(&mut self, h: &HostRow, p: &str) -> Result<String> {
+    pub(super) fn chat_dir(&self, h: &HostRow, p: &str) -> Result<String> {
         self.project_exists(p)?;
         let info = h.info(self.now);
         let mine = |d: &HostDir| d.board.split_once('/').map(|x| x.0) == Some(p);

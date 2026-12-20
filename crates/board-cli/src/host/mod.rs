@@ -98,6 +98,7 @@ mod logs;
 mod manage;
 mod runs;
 mod sync;
+mod teams;
 
 use agents::*;
 use chats::*;
@@ -106,6 +107,7 @@ use logs::*;
 use manage::*;
 use runs::*;
 use sync::*;
+use teams::*;
 
 /// dsh 派发时写给它的 profile 补丁（`--profile acp --patch`）：acp profile 也挂着 goal 工具和
 /// goal-round-driver，这一轮做完后会自动续轮，prompt 迟迟不结束。派发是一次性任务，关掉 goal 工具和续轮。
@@ -343,6 +345,7 @@ struct Host<'a> {
     runs: Vec<Run>,
     /// 机器对话的 agent 进程（chats.rs）：不占会话位
     chats: Vec<ChatRun>,
+    teams: TeamWorker,
     ended: Vec<Ended>,
     work: Option<HostWork>,
     /// 这次从服务端取到的供应商 key、MCP 密钥和 Git 令牌：本机日志保留原文，上传前按这些原文脱敏
@@ -524,6 +527,7 @@ pub fn run(opts: Opts, p: &Paint) -> Result<()> {
         log_days,
         runs: vec![],
         chats: vec![],
+        teams: TeamWorker::default(),
         ended: vec![],
         work: None,
         extra_secrets: RefCell::new(vec![]),
@@ -582,6 +586,7 @@ pub fn run(opts: Opts, p: &Paint) -> Result<()> {
     }
     // 上一次（被 kill -9、崩溃）留下的 agent 和派发配置文件
     h.kill_orphans();
+    h.team_restore_reports();
     let _ = std::fs::remove_dir_all(&h.run);
     let me = Procs::new().and_then(|mut ps| ps.get(std::process::id())).map(|x| x.start).unwrap_or(0);
     let _ = std::fs::write(&h.pidfile, format!("{} {me} {}\n", std::process::id(), h.instance));
@@ -691,6 +696,7 @@ impl Host<'_> {
                 .chain(self.ended.iter().map(|e| e.id))
                 .collect(),
             chats: Some(self.chat_ids()),
+            teams: true,
             done,
             asked: self.asked,
             ask_error: self.ask_error.clone(),
@@ -950,6 +956,9 @@ impl Host<'_> {
             self.enforce();
             // 机器对话：发消息、停止这一轮、看状态（不占会话位，不受暂停接单、接单时段限制）
             self.chat_tick();
+            if self.team_tick() {
+                fetch = true;
+            }
             if self.fill()? {
                 fetch = true;
             }
@@ -1067,7 +1076,7 @@ impl Host<'_> {
             }
         }
         self.pidfile = pidfile;
-        if self.runs.is_empty() {
+        if self.runs.is_empty() && self.teams.live() == 0 {
             let _ = std::fs::remove_dir_all(&self.run);
             self.run = self.run.with_file_name(to);
         }
@@ -1132,6 +1141,7 @@ impl Host<'_> {
         for pid in self.selftest_pids.lock().map(|p| p.clone()).unwrap_or_default() {
             kill_tree(pid, true);
         }
+        self.team_shutdown();
         self.chat_shutdown();
         if !self.runs.is_empty() {
             self.say(format!("{} 正在退出：结束 {} 个 agent", self.p.yellow("◼"), self.runs.len()));

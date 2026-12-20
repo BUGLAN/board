@@ -38,6 +38,8 @@ mod securetmp;
 mod service;
 mod session;
 mod skills;
+mod team;
+mod team_listener;
 mod text;
 mod touched;
 mod update;
@@ -55,7 +57,7 @@ use text::{pad, truncate, width};
 
 /// 全部命令：（命令、参数、说明）。认不认识一个命令、board help 的内容都只看这张表；
 /// 新加命令时在这里加一行，再在 run() 里处理（测试 every_command_is_dispatched 会检查）
-const COMMANDS: [(&str, &str, &str); 34] = [
+const COMMANDS: [(&str, &str, &str); 35] = [
         ("login", "[--url <地址>] [--token <令牌>]", "校验令牌后把服务端地址和令牌写进 ~/.board/config.toml；不带 --token 时从标准输入读一行"),
         ("logout", "", "从 ~/.board/config.toml 删掉令牌，保留服务端地址"),
         ("update", "[--latest]", "把单独安装的 board 原地升级到服务端的版本（--latest：最新发版）：下载发版附件、校验 SHA-256 后替换；桌面端自带的 board 跟着桌面端升级，不能用它"),
@@ -117,6 +119,7 @@ const COMMANDS: [(&str, &str, &str); 34] = [
             "推送前检查（只用 git，不用 --as、--board，不连服务端）：要推的提交（默认 HEAD）删掉了别的卡最近加的行、或加回了别的卡最近删的行时，按卡列出提交、文件和例子，退出码 1。「最近」= 开工时的基点（--base；不写时从本 worktree 的 reflog 认开工时所在的提交，认不出就往前 20 个提交）之后集成分支（--upstream，默认 origin/HEAD）上的提交；这次的卡（--card，不写时取提交说明里的「卡片：」）自己的提交不算。最后一行「碰到的别的卡：…」写进交审评论",
         ),
         ("dispatch", "<ID> --host <机器名> | --any [--profile <角色>] [--move] | <ID> --cancel", "按角色把卡片派给一台机器（--profile 写角色的名字；不带时用按规则会交给的角色，规则都没命中时要带上 --profile；--agent <标识> 是旧写法：用机器上这个 agent 自己的配置）；--any 不指定机器，由服务端在能接的机器里挑空位最多的；卡片在「未整理」时是派给 agent 拆解：不领取、不移动它，拆出的卡记回「未整理」；--move 把还在排队的派发改派到 --host 的机器或 --any；--cancel 取消排队或停止正在跑的派发"),
+        ("team", "<子命令> [参数]", "团队主控：列机器和角色、建立团队、添加成员、派工、读收件箱、验收；运行 board team help 查看用法"),
         ("help", "", "显示这段说明"),
 ];
 
@@ -132,6 +135,15 @@ fn main() {
         gitcmd::cleanup();
         std::process::exit(code);
     }
+    if args.first().map(String::as_str) == Some("team")
+        && matches!(args.get(1).map(String::as_str), Some("mcp" | "member-mcp"))
+    {
+        if let Err(e) = team::mcp_command(&args[1..]) {
+            eprintln!("{}  {}", e.code, e.message);
+            std::process::exit(1);
+        }
+        return;
+    }
     // 在 board host 启动的会话里（BOARD_AGENT_ENV，skill 的包装脚本设的）：有的 agent 不把它该有的 BOARD_* 传给命令，
     // 从这次派发的配置文件 [agent_env] 补上，名字、白板、连接都用得到（见 config::from_agent_env）
     if env("BOARD_AGENT_ENV").is_some() {
@@ -142,7 +154,8 @@ fn main() {
     match run(&args, &p) {
         Ok(mut out) => {
             // 用的名字是本机另一个 agent 进程 check 的：照常执行，但提醒一句（--json 里加 warning 字段）
-            if let Some(w) = borrowed(&args) {
+            let warning = if args.first().map(String::as_str) == Some("team") { None } else { borrowed(&args) };
+            if let Some(w) = warning {
                 match &mut out {
                     Output::Json(Value::Object(m)) => {
                         m.insert("warning".into(), json!(w));
@@ -249,6 +262,13 @@ fn hold_check(id: i64, status: &str, locked: bool, holder: Option<&str>, name: &
 /* ------------------------------ 执行 ------------------------------ */
 
 fn run(tokens: &[String], p: &Paint) -> Result<Output> {
+    if tokens.first().map(String::as_str) == Some("team")
+        && matches!(tokens.get(1).map(String::as_str), Some("listen" | "dsh"))
+    {
+        team::ensure_controller()?;
+        team_listener::run(&tokens[1..])?;
+        return Ok(Output::Text(String::new()));
+    }
     let a = Args::parse(tokens)?;
     let json = a.flag("--json");
     // 版本号（发版附件里的安装包、skill 自带的 board 都能这样核对）
@@ -259,6 +279,7 @@ fn run(tokens: &[String], p: &Paint) -> Result<Output> {
     let sub = a.pos.first().map(|s| s.as_str());
     let sub = match sub {
         None => return Ok(Output::Text(help(p))),
+        Some("team") => return team::run(&a, json),
         Some(_) if a.flag("--help") || a.flag("-h") => return Ok(Output::Text(help(p))),
         Some("help") => return Ok(Output::Text(help(p))),
         Some(s) if !COMMANDS.iter().any(|c| c.0 == s) => {
@@ -1089,13 +1110,14 @@ mod tests {
 
     use crate::args::{BOOL_FLAGS, VALUE_FLAGS};
 
-    const SKILL: [(&str, &str); 6] = [
+    const SKILL: [(&str, &str); 7] = [
         ("SKILL.md", include_str!("../../../.agents/skills/board-skills/SKILL.md")),
         ("work.md", include_str!("../../../.agents/skills/board-skills/work.md")),
         ("plan.md", include_str!("../../../.agents/skills/board-skills/plan.md")),
         ("host.md", include_str!("../../../.agents/skills/board-skills/host.md")),
         ("reference.md", include_str!("../../../.agents/skills/board-skills/reference.md")),
         ("release.md", include_str!("../../../.agents/skills/board-skills/release.md")),
+        ("team.md", include_str!("../../../.agents/skills/board-skills/team.md")),
     ];
 
     /// 文字里写到的 board 命令：（行号，命令）。行内代码和代码块里以 `board ` 开头的（前面可以有 `BOARD=… ` 这类环境变量），

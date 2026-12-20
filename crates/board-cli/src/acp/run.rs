@@ -9,7 +9,8 @@ use crate::proctree::Job;
 use board_core::hosts::{AgentAuth, LocalModels, Quota, AUTH_UNKNOWN};
 use serde_json::{json, Value};
 use std::io::{BufRead, BufReader, Read, Write};
-use std::process::{Child, ChildStdin, Stdio};
+use std::path::Path;
+use std::process::{Child, ChildStdin, Command, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc;
 use std::time::{Duration, Instant};
@@ -111,6 +112,11 @@ fn without_account(v: &Value) -> std::borrow::Cow<'_, Value> {
 /// 发一帧给 agent，也写进日志
 /// 写进日志的样子：`providers/set` 的请求头（里面是 API key）换成 `***`，别的原样
 pub(super) fn loggable(f: &Value) -> String {
+    if f["params"]["mcpServers"].as_array().is_some_and(|servers| !servers.is_empty()) {
+        let mut c = f.clone();
+        c["params"]["mcpServers"] = json!([]);
+        return c.to_string();
+    }
     if f["method"].as_str() != Some("providers/set") {
         return f.to_string();
     }
@@ -155,12 +161,51 @@ fn parse_frame(line: &str) -> Option<Value> {
 
 
 fn read_provider(o: &Opts) -> Result<Option<Value>, String> {
-    let Some(f) = &o.provider_file else { return Ok(None) };
-    let got = std::fs::read_to_string(f).map_err(|e| e.to_string()).and_then(|t| serde_json::from_str::<Value>(&t).map_err(|e| e.to_string()));
+    o.provider_file.as_deref().map(read_secret).transpose()
+}
+
+
+fn read_mcp(o: &Opts) -> Result<Vec<Value>, String> {
+    let Some(f) = &o.mcp_file else { return Ok(vec![]) };
+    let v = read_secret(f)?;
+    match v {
+        Value::Array(servers) if servers.iter().all(Value::is_object) => Ok(servers),
+        _ => Err(format!("{}：MCP 配置必须是数组", f.display())),
+    }
+}
+
+
+/// 读完删除。解析错误可能带着输入片段，只保留位置和错误类别。
+fn read_secret(f: &std::path::Path) -> Result<Value, String> {
+    let got = std::fs::read_to_string(f).map_err(|e| e.to_string()).and_then(|t| serde_json::from_str::<Value>(&t).map_err(|e| format!("JSON 无效（第 {} 行、第 {} 列）", e.line(), e.column())));
     if let Err(e) = std::fs::remove_file(f).or_else(|e| if e.kind() == std::io::ErrorKind::NotFound { Ok(()) } else { Err(e) }) {
         return Err(format!("{} 删不掉：{e}", f.display()));
     }
-    got.map(Some).map_err(|e| format!("{}：{e}", f.display()))
+    got.map_err(|e| format!("{}：{e}", f.display()))
+}
+
+
+/// 将主机路径换成 WSL 中的绝对路径，ACP 的 cwd 和 MCP 的 command 由 WSL agent 直接使用。
+pub(crate) fn wsl_path(env: &Env, path: &Path) -> Result<String, String> {
+    let distro = env.wsl().ok_or("需要 WSL 启动环境")?;
+    let mut cmd = Command::new(&env.prog);
+    cmd.args(["-d", distro, "--exec", "wslpath", "-a", "-u"]).arg(path);
+    let out = crate::envs::run_out(cmd, Duration::from_secs(20)).filter(|o| o.ok);
+    let path = out.as_ref().map(|o| o.stdout.trim()).filter(|p| p.starts_with('/')).ok_or("无法换成 WSL 绝对路径")?;
+    Ok(path.to_string())
+}
+
+
+fn session_cwd(o: &Opts) -> Result<String, i32> {
+    let env = Env::from_parts(&o.env, &o.env_prog);
+    if o.mcp_file.is_some() && env.wsl().is_some() {
+        wsl_path(&env, &o.cwd).map_err(|e| {
+            eprintln!("✗ {}：{e}", o.cwd.display());
+            EXIT_PROTOCOL
+        })
+    } else {
+        Ok(o.cwd.display().to_string())
+    }
 }
 
 
@@ -358,6 +403,17 @@ fn run(o: &Opts) -> i32 {
             return EXIT_PROTOCOL;
         }
     };
+    let mcp = match read_mcp(o) {
+        Ok(mcp) => mcp,
+        Err(e) => {
+            eprintln!("✗ board acp：读不了会话 MCP 设置 {e}");
+            return EXIT_PROTOCOL;
+        }
+    };
+    let cwd = match session_cwd(o) {
+        Ok(cwd) => cwd,
+        Err(code) => return code,
+    };
     watch_parent();
     let prompt = match std::fs::read_to_string(&o.prompt_file) {
         Ok(p) => p,
@@ -370,8 +426,11 @@ fn run(o: &Opts) -> i32 {
         Ok(x) => x,
         Err(code) => return code,
     };
-    let cwd = o.cwd.display().to_string();
-    let mut client = Client::new(&cwd, &prompt, o.mode.as_deref()).with_sets(o.sets.clone()).with_provider(provider).with_auth(o.auth);
+    let mut client = Client::new(&cwd, &prompt, o.mode.as_deref()).with_sets(o.sets.clone()).with_provider(provider).with_auth(o.auth).with_mcp(mcp);
+    let mut team = o.team_result.as_ref().map(|_| TeamTurn::default());
+    if o.mcp_file.is_some() {
+        client = client.with_resume(o.resume.clone(), true);
+    }
     let mut merger = Merger::default();
     // 等 agent 推身份从什么时候开始（`--auth subscription`）
     let mut auth_from: Option<Instant> = None;
@@ -423,28 +482,24 @@ fn run(o: &Opts) -> i32 {
         match rx.recv_timeout(TICK) {
             Ok(Some(line)) => {
                 last_frame = Instant::now();
-                let t = line.trim();
-                match parse_frame(&line) {
-                    Some(v) => {
-                        for l in merger.push(&without_account(&v)) {
-                            log(&l);
-                        }
-                        let reply = client.on_frame(&v);
-                        send(&mut stdin, reply);
-                        // 额度变了马上写进额度文件：board host 跑卡期间读它、随上报带上（差不多实时）
-                        if client.quota != written {
-                            written = client.quota.clone();
-                            write_quota(o, written.as_ref());
+                if let Some(v) = turn_frame(&line, &client, &mut merger, team.as_mut()) {
+                    let reply = client.on_frame(&v);
+                    if let Some((turn, path)) = team.as_mut().zip(o.team_result.as_ref()) {
+                        let session = client.session().map(str::to_string);
+                        if session != turn.session {
+                            turn.session = session;
+                            if let Err(e) = turn.save(path) {
+                                client.outcome = Some(Outcome::Failed(format!("无法保存成员 ACP 会话：{e}")));
+                                break;
+                            }
                         }
                     }
-                    // 不是协议帧（agent 不该往标准输出写别的）：原样记下
-                    None if !t.is_empty() => {
-                        for l in merger.flush() {
-                            log(&l);
-                        }
-                        log(&line);
+                    send(&mut stdin, reply);
+                    // 额度变了马上写进额度文件：board host 跑卡期间读它、随上报带上（差不多实时）
+                    if client.quota != written {
+                        written = client.quota.clone();
+                        write_quota(o, written.as_ref());
                     }
-                    None => {}
                 }
             }
             Ok(None) | Err(mpsc::RecvTimeoutError::Disconnected) => break,
@@ -456,6 +511,9 @@ fn run(o: &Opts) -> i32 {
                 break;
             }
             continue;
+        }
+        if let Some((turn, Outcome::Stopped(reason))) = team.as_mut().zip(client.outcome.as_ref()) {
+            turn.stop.get_or_insert_with(|| reason.clone());
         }
         match next_step(o, &mut client, &mut phase, &mut turns, last_frame, stdin.is_some()) {
             Step::Stay => {}
@@ -471,6 +529,34 @@ fn run(o: &Opts) -> i32 {
     send(&mut stdin, client.close());
     drop(stdin);
     let status = wait(&mut child, &job, GRACE);
+    if let Some((turn, path)) = team.as_mut().zip(o.team_result.as_ref()) {
+        // 响应可能在最后一段通知之前抵达。关掉标准输入、等 agent 退出后，
+        // 再收完读取线程里的输出；遗留子进程占着管道时最多再等一秒。
+        let deadline = Instant::now() + Duration::from_secs(1);
+        while let Ok(Some(line)) = rx.recv_timeout(deadline.saturating_duration_since(Instant::now())) {
+            turn_frame(&line, &client, &mut merger, Some(turn));
+            if Instant::now() >= deadline {
+                break;
+            }
+        }
+        for l in merger.flush() {
+            log(&l);
+        }
+        if TERM.load(Ordering::SeqCst) {
+            turn.stop = Some("cancelled".into());
+        } else {
+            match &client.outcome {
+                Some(Outcome::Stopped(reason)) => turn.stop = Some(reason.clone()),
+                Some(Outcome::Failed(why) | Outcome::Quota(why)) => turn.error = Some(why.clone()),
+                None if turn.stop.is_none() => turn.error = Some("agent 在这一轮结束之前就退出了".into()),
+                None => {}
+            }
+        }
+        if let Err(e) = turn.save(path) {
+            eprintln!("✗ 无法保存成员执行结果：{e}");
+            return EXIT_PROTOCOL;
+        }
+    }
     // 结束时再写一次（额度用完时记上了用完和重置时间）
     if client.quota != written {
         write_quota(o, client.quota.as_ref());
@@ -495,6 +581,75 @@ fn run(o: &Opts) -> i32 {
         }
     }
 }
+
+/// 收一帧，同时为团队成员收集本轮文字。恢复时回放的历史既不记日志也不算本轮输出。
+fn turn_frame(line: &str, client: &Client, merger: &mut Merger, team: Option<&mut TeamTurn>) -> Option<Value> {
+    if let Some(v) = parse_frame(line) {
+        if !(client.replaying && v["method"].as_str() == Some("session/update")) {
+            if let Some((turn, text)) = team.zip(client.turn_text(&v)) {
+                turn.append(text);
+            }
+            for l in merger.push(&without_account(&v)) {
+                log(&l);
+            }
+        }
+        Some(v)
+    } else {
+        if !line.trim().is_empty() {
+            for l in merger.flush() {
+                log(&l);
+            }
+            log(line);
+        }
+        None
+    }
+}
+
+
+/// 团队成员进程的单轮结果。会话标识先落盘，收到结束和迟到输出之后才写 stop 和 output。
+#[derive(Default, Debug, serde::Serialize, serde::Deserialize)]
+pub(crate) struct TeamTurn {
+    pub session: Option<String>,
+    pub stop: Option<String>,
+    pub error: Option<String>,
+    pub output: String,
+}
+
+impl TeamTurn {
+    fn append(&mut self, text: &str) {
+        const MAX: usize = 256 * 1024;
+        // 超长时保留答复末尾（最后的结论通常在这里），按 UTF-8 字符边界裁剪。
+        if text.len() >= MAX {
+            self.output.clear();
+            self.output.push_str(&text[text.ceil_char_boundary(text.len() - MAX)..]);
+            return;
+        }
+        let drop = (self.output.len() + text.len()).saturating_sub(MAX);
+        self.output.drain(..self.output.ceil_char_boundary(drop));
+        self.output.push_str(text);
+    }
+
+    fn save(&self, path: &std::path::Path) -> std::io::Result<()> {
+        let tmp = path.with_extension("turn-tmp");
+        let _ = std::fs::remove_file(&tmp);
+        let mut opts = std::fs::OpenOptions::new();
+        opts.write(true).create_new(true);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::OpenOptionsExt;
+            opts.mode(0o600);
+        }
+        let mut file = opts.open(&tmp)?;
+        serde_json::to_writer(&mut file, self)?;
+        drop(file);
+        std::fs::rename(&tmp, path)
+    }
+
+    pub(crate) fn load(path: &std::path::Path) -> Option<Self> {
+        std::fs::read(path).ok().and_then(|data| serde_json::from_slice(&data).ok())
+    }
+}
+
 
 /* ------------------------------ 机器对话（--chat） ------------------------------ */
 
@@ -559,6 +714,17 @@ fn run_chat(o: &Opts, state_file: &std::path::Path) -> i32 {
             return EXIT_PROTOCOL;
         }
     };
+    let mcp = match read_mcp(o) {
+        Ok(mcp) => mcp,
+        Err(e) => {
+            eprintln!("✗ board acp：读不了会话 MCP 设置 {e}");
+            return EXIT_PROTOCOL;
+        }
+    };
+    let cwd = match session_cwd(o) {
+        Ok(cwd) => cwd,
+        Err(code) => return code,
+    };
     let (mut child, job, mut stdin, rx) = match spawn_agent(o) {
         Ok(x) => x,
         Err(code) => return code,
@@ -577,8 +743,9 @@ fn run_chat(o: &Opts, state_file: &std::path::Path) -> i32 {
         }
         let _ = ctx.send(None);
     });
-    let cwd = o.cwd.display().to_string();
-    let mut client = Client::new(&cwd, "", o.mode.as_deref()).with_sets(o.sets.clone()).with_provider(provider).with_auth(o.auth).for_chat(o.resume.clone());
+    let mut client = Client::new(&cwd, "", o.mode.as_deref())
+        .with_sets(o.sets.clone()).with_provider(provider).with_auth(o.auth).with_mcp(mcp)
+        .for_chat(o.resume.clone()).with_resume(o.resume.clone(), o.mcp_file.is_some());
     let mut merger = Merger::default();
     let mut st = ChatState::default();
     st.save(state_file);
@@ -763,6 +930,10 @@ fn next_step(o: &Opts, client: &mut Client, phase: &mut Phase, turns: &mut u32, 
         Phase::Working => {
             let Some(out) = &client.outcome else { return Step::Stay };
             // 出错、被取消、到了上限，或者不续轮的派发（拆解、自检）：收尾
+            if o.team_result.is_some() && matches!(out, Outcome::Stopped(_)) {
+                *phase = Phase::Settling(Instant::now());
+                return Step::Stay;
+            }
             if *out != Outcome::Stopped("end_turn".into()) || o.extra_turns == 0 {
                 return Step::Finish;
             }
@@ -771,12 +942,15 @@ fn next_step(o: &Opts, client: &mut Client, phase: &mut Phase, turns: &mut u32, 
         }
         Phase::Settling(since) => {
             // v2：agent 又报了 `running`，自己接着做了
-            if client.outcome.is_none() {
+            if o.team_result.is_none() && client.outcome.is_none() {
                 *phase = Phase::Working;
                 return Step::Stay;
             }
             if last_frame.elapsed() < SETTLE_QUIET && since.elapsed() < SETTLE_MAX {
                 return Step::Stay;
+            }
+            if o.team_result.is_some() {
+                return Step::Finish;
             }
             decide(o, client, phase, turns, alive, false)
         }
@@ -989,6 +1163,47 @@ mod tests {
         // 别的帧（agent 改的文件里也可能有 email 字段）：原样
         let other = json!({ "jsonrpc": "2.0", "method": "session/update", "params": { "update": { "sessionUpdate": "tool_call", "rawInput": { "email": "b@example.com" } } } });
         assert!(matches!(without_account(&other), std::borrow::Cow::Borrowed(_)));
+    }
+
+    #[test]
+    fn member_turn_keeps_late_output_and_ignores_loaded_history() {
+        let mut c = Client::new("/wt", "question", None).with_resume(Some("s1".into()), true);
+        c.start();
+        c.on_frame(&reply(0, json!({ "protocolVersion": 1, "agentCapabilities": { "loadSession": true } })));
+        let chunk = |session, text| json!({ "method": "session/update", "params": { "sessionId": session, "update": {
+            "sessionUpdate": "agent_message_chunk", "content": { "type": "text", "text": text }
+        } }}).to_string();
+        let mut merger = Merger::default();
+        let mut result = TeamTurn::default();
+        turn_frame(&chunk("s1", "上一轮"), &c, &mut merger, Some(&mut result));
+        c.on_frame(&reply(1, json!({})));
+        turn_frame(&chunk("other", "子会话"), &c, &mut merger, Some(&mut result));
+        turn_frame(&chunk("s1", "本轮"), &c, &mut merger, Some(&mut result));
+        c.on_frame(&reply(2, json!({ "stopReason": "end_turn" })));
+        turn_frame(&chunk("s1", "最后一段"), &c, &mut merger, Some(&mut result));
+        assert_eq!(result.output, "本轮最后一段");
+
+        let mut o = opts(0);
+        o.team_result = Some(PathBuf::from("/result"));
+        let mut phase = Phase::Working;
+        let mut turns = 0;
+        assert_eq!(next_step(&o, &mut c, &mut phase, &mut turns, Instant::now(), true), Step::Stay);
+        assert_eq!(next_step(&o, &mut c, &mut phase, &mut turns, Instant::now(), true), Step::Stay);
+        assert_eq!(next_step(&o, &mut c, &mut phase, &mut turns, Instant::now() - SETTLE_QUIET, true), Step::Finish);
+    }
+
+    #[test]
+    fn session_mcp_file_is_consumed_and_credentials_are_never_logged() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("mcp.json");
+        let data = json!([{ "name": "board-team", "command": "board", "env": [{ "name": "BOARD_TEAM_KEY", "value": "restricted-key" }] }]);
+        std::fs::write(&path, data.to_string()).unwrap();
+        let mut o = opts(0);
+        o.mcp_file = Some(path.clone());
+        assert_eq!(json!(read_mcp(&o).unwrap()), data);
+        assert!(!path.exists());
+        let frame = json!({ "method": "session/resume", "params": { "cwd": "/wt", "sessionId": "s", "mcpServers": data } });
+        assert!(!loggable(&frame).contains("restricted-key"));
     }
 
     #[test]

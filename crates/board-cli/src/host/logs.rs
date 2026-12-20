@@ -219,7 +219,8 @@ impl Host<'_> {
     /// 清理本机派发日志：结束超过 `log_days` 天的删掉，正在跑的留着；留下来的单个超过 50 MB 的只保留开头和结尾
     /// （只动已经结束的：agent 可能还拿着文件句柄，换掉内容会在它下次写入时留一段空洞）
     pub(super) fn clean_logs(&mut self) {
-        let keep = live_logs(&self.runs, &self.chats);
+        let mut keep = live_logs(&self.runs, &self.chats);
+        keep.extend(self.teams.logs());
         let days = self.log_days;
         let removed = clean_logs(&self.logs, days, &keep, std::time::SystemTime::now());
         if removed > 0 {

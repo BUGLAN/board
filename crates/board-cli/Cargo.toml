@@ -30,7 +30,7 @@ libc = "0.2"
 
 [target.'cfg(windows)'.dependencies]
 # board host、board acp 用 Job Object 保证停止或崩溃时结束整棵进程树
-windows-sys = { version = "0.61", default-features = false, features = ["Win32_Foundation", "Win32_Security", "Win32_System_JobObjects", "Win32_System_Threading"] }
+windows-sys = { version = "0.61", default-features = false, features = ["Win32_Foundation", "Win32_Security", "Win32_Security_Cryptography", "Win32_System_JobObjects", "Win32_System_Threading"] }
 
 [dev-dependencies]
 serde_json.workspace = true

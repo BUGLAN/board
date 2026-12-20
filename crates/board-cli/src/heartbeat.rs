@@ -531,13 +531,13 @@ pub fn start(name: &str, force: bool) -> Result<Started> {
 
 /// 后台循环脱离当前终端和进程组：调用它的 shell 结束、agent 的工具调用超时被结束，都不会带走它
 #[cfg(unix)]
-fn spawn_detached(cmd: &mut Command) -> std::io::Result<std::process::Child> {
+pub(crate) fn spawn_detached(cmd: &mut Command) -> std::io::Result<std::process::Child> {
     use std::os::unix::process::CommandExt;
     cmd.process_group(0).spawn()
 }
 
 #[cfg(windows)]
-fn spawn_detached(cmd: &mut Command) -> std::io::Result<std::process::Child> {
+pub(crate) fn spawn_detached(cmd: &mut Command) -> std::io::Result<std::process::Child> {
     use std::os::windows::io::AsRawHandle;
     use std::os::windows::process::CommandExt;
     const DETACHED_PROCESS: u32 = 0x0000_0008;

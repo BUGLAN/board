@@ -11,7 +11,7 @@
 //! 2. 带了 `--provider-file <文件>`（按角色派发、角色用供应商时，board host 写的，读完就删）：`providers/set`，
 //!    给这一个 agent 进程换上角色的供应商（ACP providers RFD；Claude Code 的 `main`、Codex 的 `openai`，地址和 key 的请求头），
 //!    只对这个进程生效，不改 agent 的全局配置文件。失败时不往下走（用错的供应商干活不如不干）。
-//! 3. `session/new`：工作目录是派发的目录，`mcpServers` 为空（MCP 由 Board 写进各 agent 自己的配置文件）。
+//! 3. `session/new`：工作目录是派发的目录，`mcpServers` 默认是空数组（常用 MCP 由 Board 写进各 agent 自己的配置文件），也可传会话级配置。
 //! 4. 带了 `--set <选项>=<值>` 并且 agent 的会话配置里有这一项、这个值时切过去（dsh 的 `reasoning_effort`）；`<选项>` 写成
 //!    `@<类别>` 时按 ACP 配置项的类别找（`@model` 模型、`@thought_level` 思考强度：角色的模型、强度这样切）；
 //!    带了 `--mode` 并且 agent 公布了这个模式时切过去（Claude Code 的 `bypassPermissions`、Codex 的 `agent-full-access`）。
@@ -68,7 +68,7 @@ mod quota;
 mod run;
 
 pub use run::main;
-pub(crate) use run::ChatState;
+pub(crate) use run::{wsl_path, ChatState, TeamTurn};
 #[cfg(test)]
 pub(crate) use run::{chat_cmd, ChatCmd};
 
@@ -126,7 +126,7 @@ pub const EXIT_CANCELLED: i32 = 130;
 /// 做卡的派发最多续几轮（board host 传 `--extra-turns`）
 pub const EXTRA_TURNS: u32 = 3;
 
-const USAGE: &str = "用法：board acp --env <启动环境> [--env-prog <程序>] --cwd <目录> (--prompt-file <文件> | --chat <状态文件> [--resume <会话>] [--idle-exit <秒>] | --auth only | --usage <本地命令>) [--auth subscription] [--provider-file <文件>] [--mode <模式>] [--set <选项>=<值>]… [--extra-turns <次数>] [--quota-file <文件>] -- <ACP 入口命令> [参数…]";
+const USAGE: &str = "用法：board acp --env <启动环境> [--env-prog <程序>] --cwd <目录> (--prompt-file <文件> | --chat <状态文件> [--resume <会话>] [--idle-exit <秒>] | --auth only | --usage <本地命令>) [--auth subscription] [--provider-file <文件>] [--mcp-file <文件>] [--mode <模式>] [--set <选项>=<值>]… [--extra-turns <次数>] [--quota-file <文件>] -- <ACP 入口命令> [参数…]";
 
 /// 开会话前要不要问身份（`--auth`，#667）
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -157,6 +157,10 @@ pub(crate) struct Opts {
     pub sets: Vec<(String, String)>,
     /// `providers/set` 的参数（JSON，含 key）所在的文件：读完就删
     pub provider_file: Option<PathBuf>,
+    /// 会话级 MCP（ACP mcpServers 数组，可能含密钥）：读完就删
+    pub mcp_file: Option<PathBuf>,
+    /// 团队成员单轮结果文件（会话标识、结束原因和完整答复）
+    pub team_result: Option<PathBuf>,
     /// 这一轮结束时名字还持有卡片，最多再续几轮（`--extra-turns`，0 = 不续）
     pub extra_turns: u32,
     /// 结束时把看到的额度写进这个文件（`--quota-file`，board host 读了随派发结束上报）
@@ -184,7 +188,7 @@ pub(crate) fn parse(args: &[String]) -> Result<Opts, String> {
     let mut i = 0;
     while i < head.len() {
         let k = head[i].as_str();
-        if !matches!(k, "--env" | "--env-prog" | "--cwd" | "--prompt-file" | "--provider-file" | "--mode" | "--set" | "--extra-turns" | "--chat" | "--resume" | "--idle-exit" | "--quota-file" | "--auth" | "--usage") {
+        if !matches!(k, "--env" | "--env-prog" | "--cwd" | "--prompt-file" | "--provider-file" | "--mcp-file" | "--team-result" | "--mode" | "--set" | "--extra-turns" | "--chat" | "--resume" | "--idle-exit" | "--quota-file" | "--auth" | "--usage") {
             return Err(format!("不认识的参数 {k}。{USAGE}"));
         }
         let v = head.get(i + 1).ok_or_else(|| format!("{k} 后面要有值。{USAGE}"))?;
@@ -203,6 +207,7 @@ pub(crate) fn parse(args: &[String]) -> Result<Opts, String> {
         None => 0,
     };
     let chat = m.get("--chat").filter(|x| !x.trim().is_empty()).map(PathBuf::from);
+    let team_result = m.get("--team-result").filter(|x| !x.trim().is_empty()).map(PathBuf::from);
     let usage = match m.get("--usage").map(|x| x.trim()) {
         None => None,
         Some(x) if x.starts_with('/') && x.len() > 1 && !x.contains(char::is_whitespace) => Some(x.to_string()),
@@ -219,6 +224,9 @@ pub(crate) fn parse(args: &[String]) -> Result<Opts, String> {
         Some(v) => v.trim().parse::<u64>().map_err(|_| format!("--idle-exit 要写秒数：{v}"))?,
         None => CHAT_IDLE_EXIT,
     };
+    if team_result.is_some() && (chat.is_some() || usage.is_some() || extra_turns > 0 || matches!(auth, AuthMode::Only | AuthMode::Probe) || !m.contains_key("--mcp-file")) {
+        return Err("--team-result 只用于挂载会话 MCP 的单轮执行".into());
+    }
     Ok(Opts {
         env: need("--env")?,
         env_prog: m.get("--env-prog").cloned().unwrap_or_default(),
@@ -227,6 +235,8 @@ pub(crate) fn parse(args: &[String]) -> Result<Opts, String> {
         mode: m.get("--mode").cloned().filter(|x| !x.trim().is_empty()),
         sets,
         provider_file: m.get("--provider-file").filter(|x| !x.trim().is_empty()).map(PathBuf::from),
+        mcp_file: m.get("--mcp-file").filter(|x| !x.trim().is_empty()).map(PathBuf::from),
+        team_result,
         extra_turns,
         quota_file: m.get("--quota-file").filter(|x| !x.trim().is_empty()).map(PathBuf::from),
         auth,

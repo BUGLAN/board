@@ -417,6 +417,7 @@ impl<'a> W<'a> {
         for id in running {
             self.request_stop(id, by, who)?;
         }
+        self.team_host_lost(h.id, true, "机器被移除")?;
         self.tx.execute("DELETE FROM hosts WHERE id = ?1", [h.id])?;
         self.chats_drop(h.id)?;
         self.tx.execute("DELETE FROM host_ops WHERE host_id = ?1", [h.id])?;

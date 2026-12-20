@@ -46,7 +46,7 @@ pub use hostres::HostRes;
 pub use hosts::{
     AgentManage, AgentRun, ClaimRule, Dispatch, EnvCheck, EnvPatch, HostAgent, HostClone, HostDir, HostDirOverride, HostEnv, HostInfo, HostPatch, HostReport,
     HostWork, HostWorkspace, ConfigSync, SyncAsk, SyncResult, SyncPart, SkillsSync, SkillsDetail, McpSync, McpDetail, GitSync, GitDetail, LsAsk, DirEntry, DirList,
-    RunPatch, SelfTest, SelfTestAsk, SelfTestItem, SessionPart, SessionView, SkillImport, SkillImportAsk, SkillImportFail, SkillImportPick, SkillImportResult, SKILL_IMPORT_STALE_MS,
+    TeamJob, TeamReport, RunPatch, SelfTest, SelfTestAsk, SelfTestItem, SessionPart, SessionView, SkillImport, SkillImportAsk, SkillImportFail, SkillImportPick, SkillImportResult, SKILL_IMPORT_STALE_MS,
 };
 pub use model::*;
 pub use runlog::RunEvent;

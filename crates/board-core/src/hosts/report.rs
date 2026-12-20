@@ -35,6 +35,9 @@ pub struct HostReport {
     /// 本机有 agent 进程的机器对话（chat.rs）；旧版 board host 不带
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub chats: Option<Vec<i64>>,
+    /// 会运行团队轮次；旧版 board host 不带。
+    #[serde(default)]
+    pub teams: bool,
     /// board host 退出：机器马上离线
     #[serde(default, rename = "final")]
     pub done: bool,
@@ -95,6 +98,9 @@ pub struct HostWork {
     /// 机器对话（chat.rs）：有还没交给它的消息、停止请求、这一轮在跑的。旧版服务端没有
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub chats: Vec<ChatTask>,
+    /// 这台机器待执行、正在执行或被要求停止的团队轮次。
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub teams: Vec<TeamJob>,
 }
 
 /// 一个「列目录」请求：空路径是最上面一层（Windows 列盘符，macOS / Linux 是用户目录）
@@ -278,9 +284,9 @@ impl<'a> W<'a> {
                 self.tx.execute(
                     // sync_git 显式写 0：新机器默认不改。老库的这一列是 #386 迁移时 ALTER 加的，表上的默认值还是 1，
                     // 改 CREATE TABLE 不会改已经存在的表，所以不能靠列默认值
-                    "INSERT INTO hosts (name, token, instance, os, version, agents, workspace, dirs, dirs_rev, dirs_at, dirs_by, envs, first_at, beat_at, sync_git, online_at)
-                     VALUES (?1, ?2, ?3, ?4, ?5, ?6, NULLIF(?7, ''), ?8, 1, ?9, '本机', ?10, ?9, ?9, 0, ?11)",
-                    params![rep.name, token, rep.instance, rep.os, rep.version, agents, workspace, dirs, now, envs, online_since(now, &rep.dirs)],
+                    "INSERT INTO hosts (name, token, instance, os, version, agents, workspace, dirs, dirs_rev, dirs_at, dirs_by, envs, first_at, beat_at, sync_git, online_at, teams)
+                     VALUES (?1, ?2, ?3, ?4, ?5, ?6, NULLIF(?7, ''), ?8, 1, ?9, '本机', ?10, ?9, ?9, 0, ?11, ?12)",
+                    params![rep.name, token, rep.instance, rep.os, rep.version, agents, workspace, dirs, now, envs, online_since(now, &rep.dirs), rep.teams],
                 )?;
                 if rep.selftest {
                     let st = SelfTest { able: true, ..Default::default() };
@@ -314,6 +320,7 @@ impl<'a> W<'a> {
                     if h.instance == rep.instance && h.off_at.is_none() {
                         self.tx.execute("UPDATE hosts SET off_at = ?2, round_at = NULL WHERE id = ?1", params![h.id, now])?;
                         self.chats_lost(h.id, None, "board host 退出了")?;
+                        self.team_host_lost(h.id, false, "board host 退出了")?;
                         self.touch_hosts();
                         // 分给它、还没开始的「任意机器」派发收回，换别的机器
                         self.assign_any()?;
@@ -404,6 +411,7 @@ impl<'a> W<'a> {
                     || h.online_at != online_at
                     || h.os != rep.os
                     || h.version != rep.version
+                    || h.teams != rep.teams
                     || h.agents_raw != agents
                     || h.envs_raw != envs
                     || dir_results(&h.dirs, online_at) != dir_results(&dirs, online_at)
@@ -411,8 +419,8 @@ impl<'a> W<'a> {
                 let dirs = serde_json::to_string(&dirs).unwrap_or_else(|_| "[]".into());
                 self.tx.execute(
                     "UPDATE hosts SET token = ?2, instance = ?3, os = ?4, version = ?5, agents = ?6, dirs = ?7, beat_at = ?8, off_at = NULL, envs = ?9,
-                                      dirs_rev = ?10, dirs_at = ?11, dirs_by = ?12, workspace = NULLIF(?13, ''), online_at = ?14 WHERE id = ?1",
-                    params![h.id, token, rep.instance, rep.os, rep.version, agents, dirs, now, envs, dirs_rev, dirs_at, dirs_by, workspace, online_at],
+                                      dirs_rev = ?10, dirs_at = ?11, dirs_by = ?12, workspace = NULLIF(?13, ''), online_at = ?14, teams = ?15 WHERE id = ?1",
+                    params![h.id, token, rep.instance, rep.os, rep.version, agents, dirs, now, envs, dirs_rev, dirs_at, dirs_by, workspace, online_at, rep.teams],
                 )?;
                 // 资源：每次都在变，只写库、不算机器有变化（不推送）；界面开着机器详情时每 10 秒取一次机器列表。
                 // 这次没带（旧版 board host、后台采样卡住太久）：清掉，界面写「不上报」，不留着越来越旧的数据
@@ -421,6 +429,10 @@ impl<'a> W<'a> {
                 // 换了一个 board host 进程（重启接回）：上一个进程的那一轮领取不再继续
                 if h.instance != rep.instance && h.round_at.is_some() {
                     self.tx.execute("UPDATE hosts SET round_at = NULL WHERE id = ?1", [h.id])?;
+                }
+                if h.teams && (!online || h.instance != rep.instance || !rep.teams) {
+                    let reason = if online { "board host 已更换或不支持团队任务" } else { "机器掉线" };
+                    self.team_host_lost(h.id, false, reason)?;
                 }
                 self.host_acks(&h, rep)?;
                 self.auto_upgrade_host(&name)?;
@@ -595,6 +607,7 @@ impl<'a> W<'a> {
             let off: Vec<i64> = self.collect("SELECT id FROM hosts WHERE off_at = beat_at + ?1", [HOST_GAP_MS], |r| r.get(0))?;
             for id in off {
                 self.chats_lost(id, None, &format!("机器掉线（超过 {} 秒没有上报）", HOST_GAP_MS / 1000))?;
+                self.team_host_lost(id, false, "机器掉线")?;
             }
         }
         let lost: Vec<i64> = self.collect(

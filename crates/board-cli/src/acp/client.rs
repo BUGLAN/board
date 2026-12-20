@@ -61,6 +61,8 @@ pub(crate) struct Client {
     sets: Vec<(String, String)>,
     /// initialize 之后、session/new 之前要发的 `providers/set` 参数
     provider: Option<Value>,
+    /// 会话级 MCP，只随开会话和接回请求下发
+    mcp_servers: Vec<Value>,
     /// session/new 之后、prompt 之前要发的配置请求（一个一个发）
     queue: Vec<(&'static str, Value)>,
     /// 这一轮怎么结束的；还在干活（v2 报了 `running`）时为空
@@ -97,6 +99,8 @@ pub(crate) struct Client {
     chat: bool,
     /// 对话：要接回的会话
     resume: Option<String>,
+    /// 团队恢复失败必须报错，机器对话保留原来的新开会话行为
+    strict_resume: bool,
     /// 已经发了接回请求的会话（回应里不一定带 sessionId）
     pending_resume: Option<String>,
     /// agent 公布的能力：接回会话（`sessionCapabilities.resume`）、载入会话（`loadSession`，会回放历史）
@@ -125,6 +129,7 @@ impl Client {
             mode: mode.map(str::to_string),
             sets: vec![],
             provider: None,
+            mcp_servers: vec![],
             queue: vec![],
             outcome: None,
             prompting: false,
@@ -144,6 +149,7 @@ impl Client {
             probe_done: false,
             chat: false,
             resume: None,
+            strict_resume: false,
             pending_resume: None,
             can_resume: false,
             can_load: false,
@@ -171,6 +177,27 @@ impl Client {
         self
     }
 
+
+    pub(crate) fn with_resume(mut self, resume: Option<String>, strict: bool) -> Client {
+        self.resume = resume;
+        self.strict_resume = strict;
+        self
+    }
+
+    /// 当前回复正文。历史回放和其他会话的更新不能混进来。
+    pub(crate) fn turn_text<'a>(&self, frame: &'a Value) -> Option<&'a str> {
+        let params = &frame["params"];
+        if !self.prompting || self.replaying || frame["method"].as_str() != Some("session/update")
+            || self.session().is_none_or(|id| params["sessionId"].as_str() != Some(id))
+        {
+            return None;
+        }
+        let update = &params["update"];
+        if update["sessionUpdate"].as_str() == Some("agent_message_chunk") && update["content"]["type"].as_str() == Some("text") {
+            return update["content"]["text"].as_str();
+        }
+        None
+    }
 
     /// 会话标识（开好、接回之后才有）
     pub(crate) fn session(&self) -> Option<&str> {
@@ -207,6 +234,11 @@ impl Client {
         self
     }
 
+
+    pub(crate) fn with_mcp(mut self, servers: Vec<Value>) -> Client {
+        self.mcp_servers = servers;
+        self
+    }
 
     /// 开会话前问身份（`--auth`）
     pub(crate) fn with_auth(mut self, mode: AuthMode) -> Client {
@@ -257,7 +289,7 @@ impl Client {
         // 对话接回会话：agent 会 `session/resume` 就用它（不回放历史），只会 `session/load` 就用它（回放的历史不记日志），
         // 都不会时开新会话、说明之前的上下文没了
         if let Some(id) = self.resume.take() {
-            let params = json!({ "sessionId": id, "cwd": self.cwd, "mcpServers": [] });
+            let params = json!({ "sessionId": id, "cwd": self.cwd, "mcpServers": self.mcp_servers });
             self.pending_resume = Some(id.clone());
             if self.can_resume {
                 return vec![self.request("session/resume", params, Pending::Resume)];
@@ -266,13 +298,17 @@ impl Client {
                 self.replaying = true;
                 return vec![self.request("session/load", params, Pending::Load)];
             }
+            if self.strict_resume {
+                self.outcome = Some(Outcome::Failed("agent 不支持恢复原会话（session/resume、session/load）".into()));
+                return vec![];
+            }
             self.note = Some("agent 不支持接回会话（session/resume、session/load）：开了新会话，之前的对话它不记得了".into());
         }
         // 模型、强度当开会话的初始值带上（#666）：先 session/options 认出 configId
         if self.can_options && self.proto == Proto::V2 && self.sets.iter().any(|(k, _)| k.starts_with('@')) && self.initial.is_empty() {
             return vec![self.request("session/options", json!({ "cwd": self.cwd }), Pending::Options)];
         }
-        let mut params = json!({ "cwd": self.cwd, "mcpServers": [] });
+        let mut params = json!({ "cwd": self.cwd, "mcpServers": self.mcp_servers });
         let initial: Vec<Value> = self.initial.iter().filter(|(id, _, _)| !id.is_empty()).map(|(id, _, v)| json!({ "configId": id, "type": "id", "value": v })).collect();
         if !initial.is_empty() {
             params["configOptions"] = Value::Array(initial);
@@ -452,6 +488,15 @@ impl Client {
                 // 接不回（会话已经没了、agent 记不住）：开新会话，说明之前的上下文没了
                 Pending::Resume | Pending::Load => {
                     self.replaying = false;
+                    if self.strict_resume {
+                        if what == Pending::Resume && self.can_load {
+                            self.can_resume = false;
+                            self.resume = self.pending_resume.take();
+                            return self.new_session();
+                        }
+                        self.outcome = Some(Outcome::Failed(format!("恢复原会话失败：{msg}")));
+                        return vec![];
+                    }
                     self.note = Some(format!("接不回之前的会话（{msg}）：开了新会话，之前的对话它不记得了"));
                     return self.new_session();
                 }
@@ -586,7 +631,13 @@ impl Client {
             Pending::Provider => self.new_session(),
             Pending::Resume | Pending::Load => {
                 self.replaying = false;
-                let id = v["result"]["sessionId"].as_str().map(str::to_string).or_else(|| self.pending_resume.take()).unwrap_or_default();
+                let expected = self.pending_resume.take().unwrap_or_default();
+                let id = r["sessionId"].as_str().unwrap_or(&expected);
+                if self.strict_resume && id != expected {
+                    self.outcome = Some(Outcome::Failed("agent 恢复的会话标识与原会话不同".into()));
+                    return vec![];
+                }
+                let id = id.to_string();
                 self.session = Some(id.clone());
                 self.note.get_or_insert_with(|| format!("接回了之前的会话（{}）", if what == Pending::Resume { "session/resume" } else { "session/load" }));
                 let proto = self.proto;
@@ -1032,6 +1083,45 @@ mod tests {
     }
 
     /// 对话：只会 session/load 时用它（回放的历史不记日志）；都不会、接不回时开新会话，说明之前的对话没了
+    #[test]
+    fn member_keeps_session_tool_and_never_replaces_a_lost_session() {
+        let tools = vec![json!({ "name": "board-team", "command": "/bin/board", "args": ["team", "member-mcp"], "env": [] })];
+        let mut c = Client::new("/worktree", "continue", None).with_mcp(tools.clone()).with_resume(Some("original".into()), true);
+        c.start();
+        let caps = json!({ "protocolVersion": 1, "agentCapabilities": { "loadSession": true, "sessionCapabilities": { "resume": {} } } });
+        let resumed = c.on_frame(&reply(0, caps));
+        assert_eq!(resumed[0]["method"], "session/resume");
+        assert_eq!(resumed[0]["params"], json!({ "sessionId": "original", "cwd": "/worktree", "mcpServers": tools }));
+        let error = |id| json!({ "id": id, "error": { "code": -32603, "message": "gone" } });
+        let loaded = c.on_frame(&error(1));
+        assert_eq!(loaded[0]["method"], "session/load");
+        assert_eq!(loaded[0]["params"], resumed[0]["params"]);
+        assert!(c.replaying);
+        assert!(c.on_frame(&error(2)).is_empty(), "恢复失败不能开新会话");
+        assert!(matches!(c.outcome, Some(Outcome::Failed(_))));
+        assert!(c.session().is_none());
+    }
+
+    #[test]
+    fn fresh_member_sends_one_prompt_and_restored_session_id_must_match() {
+        let tools = vec![json!({ "name": "board-team", "command": "/bin/board", "args": [], "env": [] })];
+        let mut fresh = Client::new("/worktree", "start", None).with_mcp(tools.clone());
+        fresh.start();
+        let frames = fresh.on_frame(&reply(0, json!({ "protocolVersion": 1 })));
+        assert_eq!(frames[0]["method"], "session/new");
+        assert_eq!(frames[0]["params"]["mcpServers"], json!(tools));
+        let frames = fresh.on_frame(&reply(1, json!({ "sessionId": "original" })));
+        assert_eq!(frames[0]["method"], "session/prompt");
+
+        let mut resumed = Client::new("/worktree", "continue", None).with_resume(Some("original".into()), true);
+        resumed.start();
+        let frames = resumed.on_frame(&reply(0, json!({ "protocolVersion": 2, "capabilities": { "loadSession": true } })));
+        assert_eq!(frames[0]["method"], "session/load");
+        assert!(resumed.on_frame(&reply(1, json!({ "sessionId": "new" }))).is_empty());
+        assert!(matches!(resumed.outcome, Some(Outcome::Failed(_))));
+        assert!(resumed.session().is_none());
+    }
+
     #[test]
     fn chat_falls_back_to_load_then_new_session() {
         let mut c = Client::new("/home/me", "", None).for_chat(Some("s1".into()));

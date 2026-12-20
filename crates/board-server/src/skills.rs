@@ -125,7 +125,7 @@ mod tests {
     fn board_skills_is_packed_without_bin() {
         let b = builtin();
         let paths: Vec<&str> = b.files.iter().map(|f| f.path.as_str()).collect();
-        for p in ["SKILL.md", "work.md", "plan.md", "host.md", "reference.md", "scripts/board", "scripts/board.cmd"] {
+        for p in ["SKILL.md", "work.md", "plan.md", "host.md", "reference.md", "team.md", "scripts/board", "scripts/board.cmd"] {
             assert!(paths.contains(&p), "缺 {p}：{paths:?}");
         }
         assert!(!paths.iter().any(|p| p.starts_with("bin/")), "bin/ 由各台 board host 填：{paths:?}");

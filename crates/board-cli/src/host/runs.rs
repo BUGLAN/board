@@ -440,7 +440,7 @@ pub(super) fn apply_codex_catalog(bundled: &str, cx: &CodexRun, model: &str, eff
 }
 
 /// 写只有自己能读的文件（里面有 key）
-fn write_secret(path: &Path, text: &str) -> std::io::Result<()> {
+pub(super) fn write_secret(path: &Path, text: &str) -> std::io::Result<()> {
     let _ = std::fs::remove_file(path);
     let mut o = std::fs::OpenOptions::new();
     o.write(true).create_new(true);
@@ -645,6 +645,10 @@ impl Host<'_> {
     /// 按角色派发（`d.profile` 不为空）：这一个进程用的模型、强度、供应商。角色用供应商时现取一次供应商的完整内容
     /// （含 key，只给这台机器的令牌），Claude Code、Codex 写进 0600 的文件交给 board acp，dsh 写这次的补丁
     pub(super) fn role_run(&self, d: &Dispatch) -> std::result::Result<Option<RoleRun>, String> {
+        self.role_run_in(d, &self.run)
+    }
+
+    pub(super) fn role_run_in(&self, d: &Dispatch, files: &Path) -> std::result::Result<Option<RoleRun>, String> {
         if d.profile.is_empty() {
             return Ok(None);
         }
@@ -667,17 +671,17 @@ impl Host<'_> {
         let p = lib.providers.iter().find(|p| p.name == d.provider).ok_or_else(|| format!("共用配置里已经没有供应商「{}」了：改一下角色「{}」", d.provider, d.profile_name))?;
         match crate::providersync::route_for(&d.agent, p, &model, &effort)? {
             crate::providersync::Route::Acp(v) => {
-                let f = provider_file(&self.run, d.id);
-                let _ = std::fs::create_dir_all(&self.run);
+                let f = provider_file(files, d.id);
+                let _ = std::fs::create_dir_all(files);
                 write_secret(&f, &v.to_string()).map_err(|e| format!("无法写 {}：{e}", f.display()))?;
                 out.provider_file = Some(f);
                 // Codex：模型下拉只留自带目录里网关也列了的，自定义网关模型要这次带上目录（#726）
                 if d.agent == "codex" && !model.is_empty() {
-                    out.codex = Some(CodexRun { efforts: board_core::providers::writable_efforts("codex", p, &model), ..codex_files(&self.run, d.id) });
+                    out.codex = Some(CodexRun { efforts: board_core::providers::writable_efforts("codex", p, &model), ..codex_files(files, d.id) });
                 }
             }
             crate::providersync::Route::Dsh { patch, key } => {
-                out.dsh_patch = Some((dsh_patch_file(&self.run, d.id), patch));
+                out.dsh_patch = Some((dsh_patch_file(files, d.id), patch));
                 out.dsh_key = Some(key);
             }
         }
@@ -1026,7 +1030,7 @@ impl Host<'_> {
 
     /// 占着会话位的派发个数（一个会话 = 一个 agent 进程）：在跑的，加上还在后台准备代码、准备完就要起 agent 的
     pub(super) fn live(&self) -> usize {
-        self.runs.len() + self.preps.len()
+        self.runs.len() + self.preps.len() + self.teams.live()
     }
 
     /// 服务端开始了一次派发（已领取）：在本机启动 agent；没领到时只打印。要先准备代码（拉最新、备 worktree）的，准备放到
