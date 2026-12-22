@@ -197,6 +197,7 @@ CREATE TABLE IF NOT EXISTS statuses (
   -- 保留顺序开着时的排序依据 moved | id | updated | labels | work，空表示按移入时间；order_desc = 1 倒序
   order_by   TEXT,
   order_desc INTEGER NOT NULL DEFAULT 0,
+  office_hidden INTEGER NOT NULL DEFAULT 0, -- 1 = 不在「可视化」的墙上显示，只影响界面
   lx    INTEGER,
   lw    INTEGER,
   ly    REAL,
@@ -458,6 +459,8 @@ impl Store {
         add_cols(conn, "boards", &[("data_rev", "INTEGER NOT NULL DEFAULT 0")])?;
         // 旧数据库的状态没有排序依据：都按移入时间
         add_cols(conn, "statuses", &[("order_by", "TEXT"), ("order_desc", "INTEGER NOT NULL DEFAULT 0")])?;
+        // 旧数据库的状态没有「可视化」开关：都显示
+        add_cols(conn, "statuses", &[("office_hidden", "INTEGER NOT NULL DEFAULT 0")])?;
         // 旧数据库的卡片不记移入时间：按最后一次换状态的动态补，没有就用新建时间
         // 只补还是 NULL 的：旧版加了列、没来得及回填就断掉的库，下次打开也补上（步骤标记见 setup）
         let fresh = !add_cols(conn, "cards", &[("moved_at", "INTEGER")])?.is_empty();
@@ -1223,7 +1226,7 @@ const COL_ORDER: &str = "CASE WHEN c.col = 'inbox' THEN -1 ELSE \
 
 pub(crate) fn flow_of(conn: &Connection, board: i64) -> Result<Flow> {
     let mut st = conn.prepare_cached(
-        "SELECT key, name, color, claim, lock, final, lx, lw, ly, view, error, order_by, order_desc, review FROM statuses WHERE board = ?1 ORDER BY sort, key",
+        "SELECT key, name, color, claim, lock, final, lx, lw, ly, view, error, order_by, order_desc, review, office_hidden FROM statuses WHERE board = ?1 ORDER BY sort, key",
     )?;
     let v = st
         .query_map([board], |r| {
@@ -1240,6 +1243,7 @@ pub(crate) fn flow_of(conn: &Connection, board: i64) -> Result<Flow> {
                 fin,
                 err: r.get::<_, i64>(10)? != 0,
                 review: r.get::<_, i64>(13)? != 0,
+                office_hidden: r.get::<_, i64>(14)? != 0,
                 view: view.as_deref().and_then(CardView::parse).unwrap_or(CardView::default_for(fin)),
                 order: Order { by: order_by.as_deref().and_then(OrderBy::parse).unwrap_or_default(), desc: r.get::<_, i64>(12)? != 0 },
                 layout: match (lx, lw, ly) {

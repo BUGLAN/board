@@ -329,6 +329,11 @@ export const boardAutoPatch = (path: string, on: boolean): Patch => ({
   },
 });
 
+/** 一个状态在「可视化」的墙上显不显示（白板设置）；状态不在了原样返回 */
+export const officeHiddenPatch = (key: string, hidden: boolean): Patch => ({
+  board: b => (b.statuses.some(s => s.key === key) ? { ...b, statuses: b.statuses.map(s => (s.key === key ? { ...s, officeHidden: hidden } : s)) } : b),
+});
+
 /** 改一个角色（分工页、角色编辑框）：按标识换掉；角色不在了原样返回 */
 export const editProfilePatch = (p: Profile): Patch => ({
   keys: [profileKey(p.id)],

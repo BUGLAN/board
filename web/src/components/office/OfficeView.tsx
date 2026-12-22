@@ -1,0 +1,358 @@
+/* ==========================================================================
+   白板页「可视化」（default/main#775）：白板变成一间像素办公室
+   - 每台机器一间房、每个会话位一个工位；一个正在跑的会话是一个人，长相由模型决定，名牌带卡片编号
+   - 后墙是按状态分列的白板（Wall）：白板设置里可以让某些状态不显示
+   - 团队：主控坐主控台，派活、提问、交结果、验收都有动作
+   - 只做显示：不改任何数据。画面由 office.ts 画在画布上，名牌、气泡、牌子、墙用 DOM，文字清楚、能点能聚焦
+   - 每次打开随机一间房（rooms.ts），不和上一间相同
+   ========================================================================== */
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { openCard, openOtherCard } from '../../lib/actions';
+import { api } from '../../lib/api';
+import { agentMark } from '../../lib/hosts';
+import { statusRoles } from '../../lib/review';
+import { statusColor, type FlowQ } from '../../lib/schema';
+import { shownCols } from '../../lib/sort';
+import type { BoardSnapshot, Label, Status } from '../../lib/types';
+import { cx, pref, reduceMotion } from '../../lib/util';
+import { colCount, onRuns, serverNow, useData } from '../../store/data';
+import { openSession, useUI } from '../../store/ui';
+import { useNow } from '../bits';
+import { characterOf, doingText, usedSeats } from './feed';
+import type { OfficeActor, OfficeWorker } from './model';
+import { createOffice } from './office';
+import { pickRoom, ROOMS } from './rooms';
+import { face } from './sprites';
+import { OfficeSync, type Snapshot } from './sync';
+import { Wall, type WallCard, type WallColumn } from './Wall';
+
+/** 打开一次换一间；上一间记在本机，刷新、重开都算 */
+function nextRoom(): number {
+  const r = pickRoom(pref.get<number | null>('officeRoom', null));
+  pref.set('officeRoom', r);
+  return r;
+}
+
+const isNight = () => document.documentElement.dataset.scheme === 'dark';
+function useNight() {
+  const [night, set] = useState(isNight);
+  useEffect(() => {
+    const m = new MutationObserver(() => set(isNight()));
+    m.observe(document.documentElement, { attributes: true, attributeFilter: ['data-scheme'] });
+    return () => m.disconnect();
+  }, []);
+  return night;
+}
+
+/** 画面缩小到这个倍数以下字和人就看不清了：再窄就横向滚动 */
+const MIN_ZOOM = 1.25;
+
+interface Props {
+  board: BoardSnapshot;
+  f: FlowQ;
+  labels: Label[];
+  /** 侧栏筛选、标签命中没有；没在筛选时为空 */
+  hit: ((id: number) => boolean) | null;
+}
+
+/** 挂上以后再抽房间：抽签要记下「上一间」，放在渲染里的话，被 React 丢弃重来的那次会白抽一间，就可能连着两次相同 */
+export function OfficeView(props: Props) {
+  const [room, setRoom] = useState<number | null>(null);
+  useLayoutEffect(() => setRoom(nextRoom()), []);
+  return room == null ? <div className="of-root" aria-busy="true" /> : <Office {...props} room={room} />;
+}
+
+function Office({ board, f, labels, hit, room }: Props & { room: number }) {
+  const [engine] = useState(() => createOffice(room, reduceMotion()));
+  const [snap, setSnap] = useState<Snapshot | null>(null);
+  const night = useNight();
+  const ws = useData(s => s.ws)!;
+  const path = board.path;
+
+  /* ---------- 取数 ---------- */
+  const sync = useRef<OfficeSync | null>(null);
+  useEffect(() => {
+    const s = new OfficeSync(engine, api, setSnap);
+    sync.current = s;
+    const off = onRuns(ids => s.ran(ids));
+    const vis = () => !document.hidden && s.resume();
+    document.addEventListener('visibilitychange', vis);
+    return () => {
+      s.stop();
+      off();
+      document.removeEventListener('visibilitychange', vis);
+    };
+  }, [engine]);
+  useEffect(() => sync.current!.push(ws, path), [ws, path]);
+
+  /* ---------- 大小 ---------- */
+  const wrap = useRef<HTMLDivElement>(null);
+  const [box, setBox] = useState({ w: 0, h: 0 });
+  useLayoutEffect(() => {
+    const el = wrap.current!;
+    const read = () => setBox({ w: el.clientWidth, h: el.clientHeight });
+    read();
+    const o = new ResizeObserver(read);
+    o.observe(el);
+    return () => o.disconnect();
+  }, []);
+  const plan = engine.plan;
+  const z = Math.max(MIN_ZOOM, Math.floor(Math.min(box.w / plan.W, box.h / plan.H) * 50) / 50);
+
+  /* ---------- 画布和名牌 ---------- */
+  const canvas = useRef<HTMLCanvasElement>(null);
+  const tags = useRef<HTMLDivElement>(null);
+  const hover = useRef<string | null>(null);
+  const [lit, setLit] = useState<string | null>(null);
+  const [sel, setSel] = useState<string | null>(null);
+  const point = (key: string | null) => {
+    hover.current = key;
+    setLit(key);
+  };
+  // 白板页藏着时（切到别的 Tab）也不画
+  const shown = useUI(s => s.tab === 'board');
+  const bg = useMemo(() => {
+    const c = document.createElement('canvas');
+    c.width = plan.W;
+    c.height = plan.H;
+    engine.paint(c.getContext('2d')!, night);
+    return c;
+  }, [engine, plan, night]);
+  useEffect(() => {
+    if (!shown || !box.w) return;
+    const c = canvas.current!;
+    // 先按整数倍画大，再由浏览器缩到要的大小：像素格均匀，任意窗口大小都铺得满
+    const scale = Math.ceil(z * (devicePixelRatio || 1) - 0.01);
+    c.width = plan.W * scale;
+    c.height = plan.H * scale;
+    const g = c.getContext('2d')!;
+    const layer = tags.current!;
+    const els = new Map<string, TagEl>();
+    let timer = 0;
+    let last = performance.now();
+    const frame = () => {
+      const now = performance.now();
+      // 切走再回来、调试器停住：一步最多走 0.2 秒，不会瞬移
+      engine.step(Math.min(0.2, (now - last) / 1000));
+      last = now;
+      g.setTransform(scale, 0, 0, scale, 0, 0);
+      g.imageSmoothingEnabled = false;
+      g.drawImage(bg, 0, 0);
+      engine.draw(g, night, hover.current);
+      const alive = new Set<string>();
+      for (const a of engine.actors) {
+        alive.add(a.key);
+        let t = els.get(a.key);
+        if (!t) {
+          t = makeTag(a, { click: () => setSel(k => (k === a.key ? null : a.key)), hover: on => point(on ? a.key : null) });
+          els.set(a.key, t);
+          layer.appendChild(t.el);
+        }
+        t.update(a, engine.head(a), z);
+      }
+      for (const [k, t] of els)
+        if (!alive.has(k)) {
+          t.el.remove();
+          els.delete(k);
+        }
+      timer = window.setTimeout(frame, engine.busy ? 33 : 125);
+    };
+    const vis = () => {
+      clearTimeout(timer);
+      last = performance.now();
+      if (!document.hidden) frame();
+    };
+    document.addEventListener('visibilitychange', vis);
+    vis();
+    return () => {
+      clearTimeout(timer);
+      document.removeEventListener('visibilitychange', vis);
+      layer.replaceChildren();
+    };
+  }, [engine, plan, z, bg, night, shown, box.w]);
+
+  /* ---------- 墙上的白板 ---------- */
+  const columns = useMemo(() => wallColumns(board, labels, hit, snap?.state.workers ?? []), [board, labels, hit, snap]);
+
+  /* ---------- 牌子 ---------- */
+  const roles = useMemo(() => statusRoles(f.list), [f]);
+  const byRole = (human: boolean) => f.list.find(s => !s.officeHidden && (human ? s.error || roles.human.has(s.key) : roles.review.has(s.key)));
+  const plateOf = (p: (typeof plan.plates)[number]) => {
+    if (p.kind === 'host') {
+      const h = ws.hosts?.find(x => x.id === p.host);
+      const name = h?.name ?? snap?.state.hosts.find(x => x.id === p.host)?.name;
+      return { text: name, n: `${usedSeats(ws, snap?.teams ?? [], p.host!)}/${h?.max ?? 0}` };
+    }
+    if (p.kind === 'queue') return engine.waiting ? { text: '还在排队', n: `${engine.waiting}` } : null;
+    const s = byRole(p.kind === 'human');
+    return s ? { text: s.name, n: `${colCount(board, s.key)}`, color: statusColor(s.color) } : null;
+  };
+
+  const who = engine.actors.find(a => a.key === sel) ?? null;
+  return (
+    <div className="of-root">
+      <div className="of-wrap" ref={wrap} style={{ ['--of-bg' as string]: night ? `color-mix(in srgb, ${ROOMS[room].skirt} 48%, #16183e)` : ROOMS[room].skirt }}>
+        <div className="of-stage" style={{ width: plan.W * z, height: plan.H * z }}>
+          <canvas ref={canvas} style={{ width: plan.W * z, height: plan.H * z }} role="img" aria-label={`像素办公室：${ROOMS[room].name}`} />
+          {/* 不同白板的卡片编号会重复：换白板时重新挂，免得同号的卡被当成换了列飞过去 */}
+          <Wall
+            key={path}
+            rect={{ left: plan.wall.x * z, top: plan.wall.y * z, width: plan.wall.w * z, height: plan.wall.h * z }}
+            columns={columns}
+            lit={lit}
+            onHover={point}
+            onOpen={openCard}
+          />
+          {plan.plates.map((p, i) => {
+            const t = plateOf(p);
+            return (
+              t && (
+                <span key={i} className={cx('of-plate', t.color && 'is-status')} title={p.w ? t.text : undefined} style={{ left: p.x * z, top: p.y * z, maxWidth: p.w && p.w * z, ['--c' as string]: t.color }}>
+                  <span>{t.text}</span>
+                  <b>{t.n}</b>
+                </span>
+              )
+            );
+          })}
+          <div className="of-tags" ref={tags} />
+          {who && <Info a={who} w={snap?.state.workers.find(x => x.key === who.key)} snap={snap!} at={engine.head(who)} z={z} width={plan.W * z} height={plan.H * z} close={() => setSel(null)} />}
+          <a
+            className="of-credit"
+            href="https://www.pixiv.net/artworks/148186519"
+            target="_blank"
+            rel="noreferrer"
+            title="人物形象不属于本项目的 MIT 许可，不可商用。DeepSeek：原角色上善无形，女仆装版 ZipZipPipe（CC BY-NC-SA 4.0）；Claude、GPT：ZipZipPipe"
+          >
+            © ZipZipPipe · 上善无形
+          </a>
+        </div>
+      </div>
+      {snap?.error && (
+        <div className="of-error" role="status">
+          {snap.error}
+        </div>
+      )}
+    </div>
+  );
+}
+
+/* ---------------- 墙上的卡片 ---------------- */
+
+/** 每个要显示的状态一列，顺序和白板上看到的一样；正在做、排队的卡带上是谁 */
+export function wallColumns(board: BoardSnapshot, labels: Label[], hit: Props['hit'], workers: OfficeWorker[]): WallColumn[] {
+  const by = new Map<number, OfficeWorker>();
+  for (const w of workers) if (w.job?.card && w.job.board === board.path) by.set(w.job.card, w);
+  const cols = shownCols(board, labels, serverNow());
+  const card = (id: number): WallCard => {
+    const c = board.cards[id];
+    const w = by.get(id);
+    if (w) return { id, title: c.title, who: { key: w.key, face: face(w.character), name: w.label, text: doingText(w) } };
+    // 不是派送、也不在团队里的（人在终端里自己开的会话）：办公室里没有这个人，卡上照样写是谁
+    if (c.holder) return { id, title: c.title, who: { key: `h:${c.holder}`, face: face(characterOf(c.holder, c.holderAgent ?? '')), name: c.holder, text: '在做' } };
+    return { id, title: c.title };
+  };
+  return board.statuses
+    .filter((s: Status) => !s.officeHidden)
+    .map(s => ({ status: s, count: colCount(board, s.key), cards: (cols[s.key] ?? []).filter(id => board.cards[id] && (!hit || hit(id))).map(card) }));
+}
+
+/* ---------------- 名牌、气泡 ---------------- */
+
+interface TagEl {
+  el: HTMLElement;
+  update(a: OfficeActor, head: { x: number; y: number }, z: number): void;
+}
+
+/** 每帧要跟着人走，直接改 DOM，不经过 React。文字只在变了时才写 */
+function makeTag(a: OfficeActor, on: { click(): void; hover(on: boolean): void }): TagEl {
+  const el = document.createElement('div');
+  const bubble = document.createElement('span');
+  bubble.className = 'of-bubble';
+  const name = document.createElement('span');
+  name.className = 'of-name';
+  const icon = agentMark(a.agent).icon;
+  if (icon) {
+    const i = document.createElement('img');
+    i.src = icon;
+    i.alt = '';
+    name.append(i);
+  }
+  const label = document.createElement('span');
+  const ref = document.createElement('i');
+  name.append(label, ref);
+  const hit = document.createElement('button');
+  hit.type = 'button';
+  hit.className = 'of-hit';
+  hit.onclick = on.click;
+  hit.onpointerenter = hit.onfocus = () => on.hover(true);
+  hit.onpointerleave = hit.onblur = () => on.hover(false);
+  el.append(bubble, name, hit);
+  const write = (n: HTMLElement, text: string) => {
+    if (n.textContent !== text) n.textContent = text;
+    n.hidden = !text;
+  };
+  return {
+    el,
+    update(a, head, z) {
+      el.className = cx('of-tag', `is-${a.kind}`, a.foreign && 'is-foreign');
+      if (a.color) el.style.setProperty('--team', a.color);
+      el.style.transform = `translate(${Math.round(head.x * z)}px, ${Math.round(head.y * z)}px)`;
+      // 靠前的人的名牌压在靠后的上面，说话的在最上面
+      el.style.zIndex = String(Math.round(a.y) + (a.bubble ? 1000 : 0));
+      write(label, a.label);
+      write(ref, a.ref);
+      write(bubble, a.bubble?.text ?? '');
+      bubble.dataset.tone = a.bubble?.tone ?? '';
+      const aria = `${a.label} ${a.ref}`.trim();
+      if (hit.getAttribute('aria-label') !== aria) hit.setAttribute('aria-label', aria);
+      hit.style.width = `${34 * z}px`;
+      hit.style.height = `${50 * z}px`;
+    },
+  };
+}
+
+/* ---------------- 点一个人 ---------------- */
+
+const mins = (ms: number) => (ms < 60e3 ? '刚开始' : ms < 3600e3 ? `${Math.floor(ms / 60e3)} 分钟` : `${Math.floor(ms / 3600e3)} 小时 ${Math.floor((ms % 3600e3) / 60e3)} 分钟`);
+
+function Info({ a, w, snap, at, z, width, height, close }: { a: OfficeActor; w?: OfficeWorker; snap: Snapshot; at: { x: number; y: number }; z: number; width: number; height: number; close(): void }) {
+  const now = useNow(30_000);
+  useEffect(() => {
+    const key = (e: KeyboardEvent) => e.key === 'Escape' && close();
+    window.addEventListener('keydown', key);
+    return () => window.removeEventListener('keydown', key);
+  });
+  const team = a.kind === 'lead' ? snap.state.teams.find(t => `t:${t.id}` === a.key) : w?.team != null ? snap.state.teams.find(t => t.id === w.team) : undefined;
+  const mark = agentMark(a.agent);
+  const host = team && a.kind === 'lead' ? team.host : snap.state.hosts.find(h => h.id === w?.host)?.name;
+  const line = [w?.role, team && `团队 ${team.name}`, host, w?.kind === 'dispatch' && w.state === 'working' ? mins(now - w.since) : ''].filter(Boolean).join(' · ');
+  // 在画面右半边时往左开，不出界
+  const left = at.x * z > width * 0.6;
+  const job = w?.job;
+  return (
+    <div className="of-info" role="dialog" aria-label={a.label} style={{ [left ? 'right' : 'left']: (left ? width - at.x * z : at.x * z) + 22 * z, top: Math.min(Math.max(8, at.y * z), height - 150) }}>
+      <header>
+        <b>{a.label}</b>
+        {w && <span className="of-act">{doingText(w)}</span>}
+        <button type="button" aria-label="关闭" onClick={close}>
+          ×
+        </button>
+      </header>
+      <p>
+        {mark.icon && <img src={mark.icon} alt="" />}
+        {line}
+      </p>
+      {job && (
+        <button type="button" className="of-job" disabled={!job.card} onClick={() => (job.board === useData.getState().path ? openCard(job.card!) : void openOtherCard(job.board!, job.card!))}>
+          {job.ref && <i>{job.ref}</i>}
+          {job.title.replace(/`/g, '')}
+        </button>
+      )}
+      {w?.kind === 'dispatch' && w.state === 'working' && (
+        <button type="button" className="btn sm" onClick={() => openSession({ id: Number(w.key.slice(2)), card: job?.card })}>
+          看过程
+        </button>
+      )}
+    </div>
+  );
+}

@@ -562,6 +562,9 @@ impl W<'_> {
 }
 
 mod messages;
+mod view;
+
+pub use view::{TeamMemberView, TeamMessageView, TeamTaskView, TeamView};
 
 #[cfg(test)]
 mod tests;

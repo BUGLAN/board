@@ -5,7 +5,7 @@
    - 卡片位置变化用 FLIP 补间；新卡片弹入；通过 CLI 或其他窗口做的修改：卡片闪光 + 角标说明是谁做的
    - 手机：状态块上下排列，顶部有状态切换条
    ========================================================================== */
-import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactElement, type ReactNode } from 'react';
+import { lazy, memo, Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactElement, type ReactNode } from 'react';
 import { flushMasonry, useMasonry } from '../lib/masonry';
 import { groupRuns, sessionOrder, type SessGroup } from '../lib/sessionGroups';
 import { setShownCols } from '../lib/drag';
@@ -29,6 +29,10 @@ import { Icon } from './Icon';
 import { Skeleton, SkeletonCard } from './Skeleton';
 import { BoardBulkBar, ColSelect } from './BoardSelect';
 import { clearSelect } from '../lib/boardSelect';
+import { OfficeButton, useOffice } from './office/toggle';
+
+/** 「可视化」（像素办公室）：打开时才下载 */
+const OfficeView = lazy(() => import('./office/OfficeView').then(m => ({ default: m.OfficeView })));
 
 /** 拖拽预览：被拖的卡片放到预览位置。landing：已经松手、还在落位的卡片（被下一次拖动顶出 drag 的，store/ui 的 startDrag），
     先按它们各自的落点放好，再放正在拖的那张；不在这块白板上的（落位时换了白板）跳过。
@@ -156,6 +160,8 @@ export function BoardView() {
     [board, cur?.board.counts],
   );
   const path = cur?.board.path ?? '';
+  // 可视化开着时用办公室代替状态块；手机上放不下，不提供
+  const office = useOffice(s => s.on) && !mobile;
   useBoardSelectionScope(path);
   // 「下一张」按优先级顺序（不受排序影响），去掉正在拖的卡片再算
   const prio = board?.cols ?? null;
@@ -248,6 +254,13 @@ export function BoardView() {
               <Icon name="filter" />
             </button>
           )}
+          {/* 可视化开着时工作流条藏起来了，白板设置（墙上显示哪些状态）从这里进 */}
+          {office && (
+            <button className="btn" type="button" title="白板设置" aria-label="白板设置" onClick={() => openBoardSettings(path)}>
+              <Icon name="settings" />
+            </button>
+          )}
+          {!mobile && <OfficeButton />}
           <button
             className="btn prompts-btn"
             type="button"
@@ -268,11 +281,18 @@ export function BoardView() {
           </button>
         </div>
       </div>
-      {cur && <FirstRunHint key={path} path={path} />}
+      {office && board && (
+        <Suspense fallback={<div className="of-root" aria-busy="true" />}>
+          <OfficeView board={board} f={f} labels={labels} hit={hit} />
+        </Suspense>
+      )}
+      {!office && cur && <FirstRunHint key={path} path={path} />}
       <ColTabs board={board} f={f} boardRef={boardRef} />
       {!mobile && <TilePeek />}
       <div
         className={cx('board flow-scroll', drag && 'dragging')}
+        // 只藏起来、不卸载：工作流条、白板设置的弹窗挂在里面，切回来滚动位置也还在
+        hidden={office}
         ref={boardRef}
         onScroll={keepLeft}
         aria-label="白板"

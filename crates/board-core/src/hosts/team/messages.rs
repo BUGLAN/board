@@ -78,10 +78,10 @@ impl W<'_> {
              SELECT m.team, r.id, ?2, ?3, ?4, ?5 FROM team_rounds r JOIN team_members m ON m.id = r.member WHERE r.id = ?1",
             params![round, kind, text, state, self.now],
         )?;
-        if current {
-            self.touch_hosts();
-        }
-        Ok(self.tx.last_insert_rowid())
+        let id = self.tx.last_insert_rowid();
+        // 过期版本的消息不投递给主控，但界面的团队视图照样列出，也要推送
+        self.touch_hosts();
+        Ok(id)
     }
 
     /// 动态 MCP 令牌只代表当前正在执行的这一轮。请求没有接收人，所有消息都归成员自己的主控。

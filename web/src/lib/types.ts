@@ -45,6 +45,8 @@ export interface Status {
   view?: StatusView;
   /** 白板设置「保留顺序」开着时这块按什么排（lib/sort.ts）；旧服务端没有（按移入时间，新移入的在最后） */
   order?: Order;
+  /** 「可视化」墙上不显示这个状态（白板设置里的开关，default/main#775）；旧服务端没有，按显示 */
+  officeHidden?: boolean;
   layout: Tile | null;
   /** 连线：从这里出发可以去往的状态（按工作流顺序）。agent 只能沿连线移动卡片，人不受限制 */
   to: string[];

@@ -1,5 +1,6 @@
 //! 协作只有三种调用身份。主控需要普通访问令牌和团队密钥；机器使用自己的
 //! host 令牌与实例名；成员只有本轮的回报权，没有可选的团队、成员或接收者。
+//! 登录后的界面只能看：`GET /api/teams` 返回活跃团队的只读视图，不含主控会话、密钥和完整输出。
 use axum::extract::{Path, State};
 use axum::http::HeaderMap;
 use axum::{Extension, Json};
@@ -8,7 +9,7 @@ use board_core::{now_ms, BoardError, ErrorCode, Origin, Result};
 use serde::Deserialize;
 use serde_json::{json, Value};
 
-use crate::auth::{bearer, random_hex, Caller};
+use crate::auth::{bearer, human, random_hex, Caller};
 use crate::{parse, ApiResult, AppState};
 
 fn token(caller: Caller) -> Result<i64> {
@@ -24,6 +25,12 @@ pub(crate) async fn command(State(s): State<AppState>, Extension(caller): Extens
     let out = s.db(move |st| st.write(now_ms(), Origin::cli(), |w| w.team_command(owner, &req, &key))).await?;
     s.poke();
     Ok(Json(out))
+}
+
+pub(crate) async fn list(State(s): State<AppState>, Extension(caller): Extension<Caller>) -> ApiResult<Value> {
+    human(&caller)?;
+    let teams = s.db(|st| st.read(|r| r.teams())).await?;
+    Ok(Json(json!({ "teams": teams })))
 }
 
 #[derive(Deserialize)]

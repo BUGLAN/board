@@ -4352,6 +4352,43 @@ fn events_are_saved_per_dispatch_and_a_tool_result_joins_its_call() {
     assert_eq!(e.code, ErrorCode::NotFound);
 }
 
+/// 「可视化」用的最近一次工具调用：只有在跑的派发，每个只给最后一条
+#[test]
+fn running_activity_is_the_last_tool_call_of_each_running_dispatch() {
+    let mut s = store();
+    beat(&mut s, T0, &report("mbp", "i1", vec![])).unwrap();
+    ui(&mut s, |w| w.host_update("mbp", &HostPatch { max: Some(4), ..Default::default() })).unwrap();
+    let start = |s: &mut Store, title: &str| {
+        let card = new_card(s, T0, title);
+        let id = dispatch(s, T0, card, "mbp", None).unwrap().id;
+        begin(s, T0 + S, id).unwrap();
+        id
+    };
+    let (a, b, silent, ended) = (start(&mut s, "A"), start(&mut s, "B"), start(&mut s, "没用过工具"), start(&mut s, "结束的"));
+    let card = new_card(&mut s, T0, "排队的");
+    let queued = dispatch(&mut s, T0, card, "mbp", None).unwrap().id;
+    push_events(&mut s, T0 + 2 * S, a, None, &[tool("a1", "Read", "src/a.rs"), tool("a2", "Bash", "cargo test")]);
+    // 后到的结果合进先前那一条，不算新的一次；工具之后又说了话，最近一次工具调用还是它
+    push_events(&mut s, T0 + 3 * S, a, None, &[tool_done("a1", "内容", true), ev("message", "测试通过")]);
+    let long = "长".repeat(300);
+    push_events(&mut s, T0 + 4 * S, b, None, &[tool("b1", "Read", "x"), RunEvent { sub: true, ..tool("b2", "Edit", &long) }]);
+    push_events(&mut s, T0 + 4 * S, silent, None, &[ev("message", "先想想")]);
+    push_events(&mut s, T0 + 4 * S, queued, None, &[tool("q1", "Read", "x")]);
+    push_events(&mut s, T0 + 4 * S, ended, None, &[tool("e1", "Read", "x")]);
+    end(&mut s, T0 + 5 * S, ended, Some(0), &[]);
+
+    let got = s.read(|r| r.running_activity()).unwrap();
+    assert_eq!(got, [
+        hosts::RunActivity { dispatch: a, session: a, tool: "Bash".into(), args: "cargo test".into(), at: T0 + 2 * S },
+        hosts::RunActivity { dispatch: b, session: b, tool: "Edit".into(), args: "长".repeat(120), at: T0 + 4 * S },
+    ]);
+    // 会话里接着做的那张：session 是第一张；没有参数时为空字符串
+    s.conn().execute("UPDATE dispatches SET session = ?2 WHERE id = ?1", [b, a]).unwrap();
+    push_events(&mut s, T0 + 6 * S, b, None, &[RunEvent { args: None, ..tool("b3", "TodoWrite", "") }]);
+    let got = s.read(|r| r.running_activity()).unwrap();
+    assert_eq!((got[1].session, got[1].tool.as_str(), got[1].args.as_str()), (a, "TodoWrite", ""));
+}
+
 #[test]
 fn only_the_newest_2000_events_are_kept_and_big_ones_are_cut() {
     let mut s = store();

@@ -521,6 +521,16 @@ describe('boardAutoPatch（白板参不参与自动领取）', () => {
   });
 });
 
+describe('officeHiddenPatch（状态在「可视化」的墙上显不显示）', () => {
+  it('只改这个状态；重复执行结果相同；状态不在了原样返回', () => {
+    const b = twice(D.officeHiddenPatch('rework', true).board!, board());
+    expect(b.statuses.filter(s => s.officeHidden).map(s => s.key)).toEqual(['rework']);
+    expect(twice(D.officeHiddenPatch('rework', false).board!, b).statuses.some(s => s.officeHidden)).toBe(false);
+    const orig = board();
+    expect(D.officeHiddenPatch('nope', true).board!(orig)).toBe(orig);
+  });
+});
+
 describe('draftCard（新建）', () => {
   const draft = (title = '新卡片') => D.draftCard({ title, body: '', labels: [], column: 'todo' });
   const start = () => S.useData.setState({ board: board() });

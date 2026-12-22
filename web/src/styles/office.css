@@ -1,0 +1,147 @@
+/* ==========================================================================
+   白板页的「可视化」（components/office/，default/main#775）：画布之外用 DOM 画的部分——名牌、气泡、牌子、墙上的白板、信息卡
+   人、桌椅、房间画在 canvas 里，颜色在 rooms.ts / sprites.ts；这里的名牌、气泡、便利贴是画面的一部分，
+   颜色固定，不进 tokens.css，定义在 .of-root 上。信息卡和按钮是界面，用全局变量
+   ========================================================================== */
+/* .btn 的底色和描边是变量（描边用 box-shadow 画，没有 border） */
+.office-btn.on { --btn-bg: var(--brand-soft); --btn-line: var(--brand); }
+
+.of-root {
+  /* 名牌、署名的深色底：垫在任何房间上，白字都 ≥ 4.5:1（在别的白板干活的人浅一档） */
+  --of-tag: rgba(24, 22, 30, .78);
+  --of-tag-dim: rgba(24, 22, 30, .64);
+  --of-tag-text: #fff;
+  --of-tag-ref: #ffd98a;
+  /* 气泡：像素风的黑描边，四种底色 */
+  --of-ink: #1d1a22;
+  --of-say: #fff;
+  --of-ask: #fff1c9;
+  --of-bad: #ffd9d6;
+  --of-ok: #d3f6e3;
+  /* 机器、台子的牌子 */
+  --of-plate: #fffaf0;
+  --of-plate-text: #3a2a1c;
+  --of-plate-line: #7a5236;
+  --of-plate-num: #b4531f;
+  /* 墙上的便利贴：画布里的白板深浅主题都是浅色，便利贴也不换 */
+  --of-note: #fff9e3;
+  --of-note-hi: #ffe9a3;
+  --of-note-text: #2b2520;
+  --of-note-id: #6f6456;
+  --of-note-act: #8a4a10;
+  --of-note-bad: #b41c2e;
+  --of-note-shadow: rgba(40, 45, 70, .18);
+  --of-rule: rgba(60, 70, 95, .16);
+
+  /* 里面的层级（名牌按前后排）只在里面比，不和顶栏、弹窗比 */
+  position: relative; isolation: isolate; flex: 1; min-height: 0; display: flex;
+  /* 画面可能比窗口宽得多（机器多）：宽度只看外面给多少，不把整页撑开，多出来的在 .of-wrap 里滚 */
+  contain: inline-size;
+}
+:root[data-scheme="dark"] .of-root {
+  --of-plate: #2f2d47;
+  --of-plate-text: #e9e4f5;
+  --of-plate-line: #77749c;
+  --of-plate-num: #ffcf3f;
+}
+
+/* 画面比窗口窄时居中，比窗口宽（机器多）时横向滚动。居中用 margin: auto：
+   用 place-items: center 的话，放不下时左边那一截滚不到 */
+.of-wrap { position: relative; flex: 1; min-width: 0; min-height: 0; display: flex; overflow: auto; overscroll-behavior: contain; margin: 0 14px 14px; border: 1px solid var(--line-2); border-radius: var(--r-md); background: var(--of-bg); }
+.of-stage { position: relative; flex: none; margin: auto; }
+.of-stage canvas { display: block; }
+
+/* ---------------- 人：名牌、气泡、点击区 ---------------- */
+/* 靠边的气泡会伸出画面：剪掉，不撑出滚动范围 */
+.of-tags { position: absolute; inset: 0; isolation: isolate; overflow: clip; pointer-events: none; }
+/* 锚点在头顶中点（OfficeView 逐帧写 transform），自己不占大小 */
+.of-tag { position: absolute; left: 0; top: 0; width: 0; height: 0; }
+.of-name {
+  position: absolute; bottom: 1px; left: 0; transform: translateX(-50%); display: flex; align-items: center; gap: var(--sp-2); height: 18px; padding: 0 6px 0 4px;
+  border-radius: var(--r-xs); background: var(--of-tag); color: var(--of-tag-text); font: 500 var(--fs-xs)/18px var(--f-sans); white-space: nowrap;
+}
+.of-name img { width: 12px; height: 12px; padding: 1px; object-fit: contain; border-radius: var(--r-hair); background: var(--white); }
+.of-name i { font: 600 var(--fs-xs) var(--f-mono); color: var(--of-tag-ref); }
+.of-tag.is-foreign .of-name { background: var(--of-tag-dim); }
+.of-tag.is-foreign .of-name i { color: inherit; }
+.of-tag.is-member .of-name { box-shadow: inset 0 -2px 0 var(--team); }
+/* 主控的名牌整块是团队色：太深的提亮，深色字才看得清 */
+.of-tag.is-lead .of-name { background: var(--team); background: oklch(from var(--team) max(l, .7) c h); color: var(--of-ink); }
+.of-tag.is-lead .of-name i { color: inherit; }
+.of-bubble {
+  position: absolute; bottom: 24px; left: 0; transform: translateX(-50%); width: max-content; max-width: 220px; padding: 3px 8px;
+  border: 2px solid var(--of-ink); border-radius: var(--r-xs); background: var(--of-say); color: var(--of-ink); font: 500 var(--fs-sm)/17px var(--f-sans); overflow-wrap: anywhere;
+}
+.of-bubble::after { content: ''; position: absolute; left: 50%; top: 100%; margin-left: -4px; border: 4px solid transparent; border-top-color: var(--of-ink); }
+.of-bubble[hidden] { display: none; }
+.of-bubble[data-tone="ask"] { background: var(--of-ask); }
+.of-bubble[data-tone="bad"] { background: var(--of-bad); }
+.of-bubble[data-tone="ok"] { background: var(--of-ok); }
+.of-hit { position: absolute; left: 0; top: 0; transform: translateX(-50%); padding: 0; pointer-events: auto; }
+
+/* ---------------- 牌子：机器名和占用、待审核和需要人处理的台子 ---------------- */
+.of-plate {
+  position: absolute; transform: translateX(-50%); display: inline-flex; gap: var(--sp-3); padding: 2px 8px; border: 2px solid var(--of-plate-line); border-radius: var(--r-xs);
+  background: var(--of-plate); color: var(--of-plate-text); font: 600 var(--fs-sm)/16px var(--f-mono); white-space: nowrap;
+}
+.of-plate span { overflow: hidden; text-overflow: ellipsis; }
+.of-plate b { flex: none; color: var(--of-plate-num); }
+.of-plate.is-status { border-color: var(--c); }
+.of-plate.is-status b { color: inherit; }
+
+/* ---------------- 点一个人：信息卡 ---------------- */
+.of-info { position: absolute; z-index: 2; width: 230px; padding: 10px 12px; border: 1px solid var(--line-2); border-radius: var(--r-md); background: var(--surface); color: var(--text); box-shadow: var(--shadow-3); font-size: var(--fs-md); }
+.of-info header { display: flex; align-items: center; gap: var(--sp-4); }
+.of-info header button { margin-left: auto; color: var(--text-3); font-size: var(--fs-xl); }
+.of-info p { display: flex; align-items: center; gap: var(--sp-3); margin: 4px 0 8px; color: var(--text-3); font-size: var(--fs-sm); }
+.of-info p img { width: 14px; height: 14px; object-fit: contain; }
+.of-act { padding: 1px 6px; border-radius: var(--r-xs); background: var(--brand-soft); font-size: var(--fs-xs); }
+.of-job { width: 100%; padding: 7px 9px; border: 1px solid var(--line); border-radius: var(--r-sm); background: var(--surface-2); font-size: var(--fs-sm); line-height: 1.45; text-align: left; }
+.of-job:disabled { cursor: default; }
+.of-job i { margin-right: 5px; color: var(--text-3); font: 500 var(--fs-xs) var(--f-mono); }
+
+.of-info > .btn { margin-top: 8px; }
+
+/* 团队、过程取不到时的一行提示 */
+.of-error { position: absolute; left: 50%; top: 8px; z-index: 1; transform: translateX(-50%); max-width: calc(100% - 48px); padding: 4px 10px; border-radius: var(--r-xs); background: var(--surface); color: var(--danger-text); box-shadow: inset 0 0 0 1px var(--line-2), var(--shadow-2); font-size: var(--fs-sm); }
+
+/* 作者署名：人物形象的授权要求标注（office/CREDITS.md），常驻在角落 */
+.of-credit { position: absolute; right: 6px; bottom: 5px; z-index: 1; padding: 0 6px; border-radius: var(--r-xs); background: var(--of-tag-dim); color: var(--of-tag-text); font: 500 var(--fs-xs)/18px var(--f-sans); text-decoration: none; }
+
+/* ---------------- 墙上的白板（Wall.tsx） ---------------- */
+.of-wall { position: absolute; isolation: isolate; }
+/* 列排不下时在白板里横向滚动，不溢出画布里画的那块板 */
+.of-cols { display: flex; height: 100%; overflow-x: auto; overflow-y: hidden; }
+.of-cols section { flex: 1 0 112px; min-width: 0; display: flex; flex-direction: column; padding: 4px 5px 0; border-left: 1px solid var(--of-rule); }
+.of-cols section:first-child { border-left: 0; }
+/* 正在做的一列人最多：宽一些，放两排 */
+.of-cols section.is-doing { flex: 1.9 0 264px; }
+.of-cols section.is-doing .of-list { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+/* 没有卡的状态只留标题的宽度 */
+.of-cols section.is-empty { flex: 0 0 auto; }
+/* 标题是状态色底。状态色有主题色也有人自己挑的，深浅不一：浅色主题配白字，太亮的压暗；深色主题配深色字，太暗的提亮 */
+.of-cols h3 {
+  display: flex; align-items: center; justify-content: space-between; gap: var(--sp-2); margin: 0 0 3px; padding: 1px 7px; border-radius: var(--r-xs);
+  /* 不认识相对颜色的浏览器用前面那条原色 */
+  background: var(--c); background: oklch(from var(--c) min(l, .54) c h); color: var(--on-c); font: 600 var(--fs-sm)/18px var(--f-sans); white-space: nowrap;
+}
+:root[data-scheme="dark"] .of-cols h3 { background: oklch(from var(--c) max(l, .7) c h); }
+.of-cols h3 span { overflow: hidden; text-overflow: ellipsis; }
+/* 四周留 2px、再用负的外边距收回来：卡片亮起来的描边不被滚动区剪掉 */
+.of-list { flex: 1; min-height: 0; overflow-y: auto; display: grid; gap: var(--sp-2); align-content: start; margin: 0 -2px; padding: 2px 2px 6px; }
+.of-wall button {
+  display: flex; gap: var(--sp-2); width: 100%; min-width: 0; padding: 3px 6px 4px; border-left: 3px solid var(--c); background: var(--of-note); color: var(--of-note-text);
+  box-shadow: 1px 2px 0 var(--of-note-shadow); font-size: var(--fs-xs); line-height: 15px; text-align: left;
+}
+.of-wall button:hover, .of-wall button.is-on { background: var(--of-note-hi); box-shadow: 0 0 0 2px var(--c); }
+.of-wall button:focus-visible { outline-offset: -2px; }
+.of-wall button > span { min-width: 0; overflow: hidden; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow-wrap: anywhere; }
+.of-wall button i { margin-right: 4px; color: var(--of-note-id); font: 600 var(--fs-xs)/15px var(--f-mono); }
+/* 有人在做：头像 + 两行（编号和在做什么、标题） */
+.of-wall button.has-who > span { display: block; white-space: nowrap; text-overflow: ellipsis; }
+.of-wall button.has-who i { display: block; margin: 0; overflow: hidden; text-overflow: ellipsis; }
+.of-wall button em { margin-left: 5px; color: var(--of-note-act); font: 500 var(--fs-xs)/15px var(--f-sans); }
+.of-wall button em.is-bad { color: var(--of-note-bad); }
+.of-wall button img { flex: none; width: 28px; height: 26px; margin: 2px 0 0 -2px; image-rendering: pixelated; }
+/* 换列时飞过去的残影 */
+.of-wall .of-fly { position: absolute; z-index: 1; pointer-events: none; }

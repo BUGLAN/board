@@ -7,8 +7,8 @@
 import { setAgentMeta } from './agentMeta';
 import type { Milestones } from './milestones';
 import { readPrompts, type Prompt } from './prompts';
-import { normChatView, normDispatches, normHost, normHosts, normMcp, normProviders, normSession, normSkills, normWorkspace } from './normalize';
-import type { Attachment, DirList, BoardEvent, BoardSnapshot, CardCron, CardCronInput, CardDetail, ClaimRule, Cmd, Dispatch, EnvVar, ErrorCode, GitCred, HostInfo, HostWorkspace, Label, McpServer, Me, Provider, ProviderView, SearchHit, ServerInfo, SessionView, SkillInfo, Stats, StatsScope, Status, Tile, TokenInfo, TrashCard, Workspace, ProviderEndpoint, SkillImportPick, Sched, HostCopy, Profile, Chat, ChatView } from './types';
+import { normChatView, normDispatches, normHost, normHosts, normMcp, normProviders, normSession, normSkills, normTeams, normWorkspace } from './normalize';
+import type { Attachment, DirList, BoardEvent, BoardSnapshot, CardCron, CardCronInput, CardDetail, ClaimRule, Cmd, Dispatch, EnvVar, ErrorCode, GitCred, HostInfo, HostWorkspace, Label, McpServer, Me, Provider, ProviderView, SearchHit, ServerInfo, SessionView, SkillInfo, Stats, StatsScope, Status, Tile, TokenInfo, TrashCard, Workspace, ProviderEndpoint, SkillImportPick, Sched, HostCopy, Profile, Chat, ChatView, RunActivity, Team } from './types';
 
 export type CardBatchOp =
   | { op: 'move'; column: string }
@@ -215,7 +215,7 @@ export const api = {
   /* 工作流（board 是「项目/白板」路径） */
   createStatus: (board: string, name: string, color?: string) => req<Status>('POST', `/api/flow/${board}`, { name, color }),
   reorderStatuses: (board: string, keys: string[]) => req('PUT', `/api/flow/${board}`, { keys }),
-  updateStatus: (board: string, key: string, patch: Partial<Pick<Status, 'name' | 'color' | 'claim' | 'lock' | 'final' | 'error' | 'review' | 'view' | 'order'>>) =>
+  updateStatus: (board: string, key: string, patch: Partial<Pick<Status, 'name' | 'color' | 'claim' | 'lock' | 'final' | 'error' | 'review' | 'view' | 'order' | 'officeHidden'>>) =>
     req('PATCH', `/api/flow/${board}/${q(key)}`, patch),
   deleteStatus: (board: string, key: string) => req('DELETE', `/api/flow/${board}/${q(key)}`),
   /** 空对象 = 复原默认布局 */
@@ -350,6 +350,10 @@ export const api = {
   chat: (id: number, since = 0) => req<ChatView>('GET', `/api/chats/${id}${since > 0 ? `?since=${since}` : ''}`).then(normChatView),
   chatPrompt: (id: number, text: string) => req<Chat>('POST', `/api/chats/${id}/prompt`, { text }),
   chatCancel: (id: number) => req<Chat>('POST', `/api/chats/${id}/cancel`, {}),
+  /** 正在跑的派发各自最近一次工具调用（只读）：白板页「可视化」用 */
+  activity: () => req<{ activity: RunActivity[] }>('GET', '/api/activity').then(r => r?.activity ?? []),
+  /** 活跃的团队（只读）：白板页「可视化」画主控和成员 */
+  teams: () => req<{ teams: Team[] }>('GET', '/api/teams').then(r => normTeams(r?.teams)),
   /** 一张卡片的全部派发，新的在前（卡片详情「派发记录」） */
   cardDispatches: (board: string, card: number) =>
     req<Dispatch[]>('GET', `/api/dispatches?board=${encodeURIComponent(board)}&card=${card}`).then(normDispatches),

@@ -482,6 +482,13 @@ pub(crate) async fn list(State(s): State<AppState>) -> ApiResult<Value> {
     Ok(Json(json!({ "hosts": hosts, "dispatches": dispatches })))
 }
 
+/// `GET /api/activity`：在跑的派发各自最近一次工具调用（「可视化」用，比逐个取会话轻得多）
+pub(crate) async fn activity(State(s): State<AppState>, Extension(caller): Extension<Caller>) -> ApiResult<Value> {
+    crate::auth::human(&caller).map_err(ApiError)?;
+    let activity = s.db(|st| st.read(|r| r.running_activity())).await?;
+    Ok(Json(json!({ "activity": activity })))
+}
+
 pub(crate) async fn update(
     State(s): State<AppState>,
     Extension(caller): Extension<Caller>,

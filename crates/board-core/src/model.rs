@@ -142,6 +142,9 @@ pub struct Status {
     /// 只有不是可领取、锁定、终点、错误节点的状态能打开。一块白板上都没打开时按名称里的关键词认（旧白板不用改设置）
     #[serde(default)]
     pub review: bool,
+    /// 不在「可视化」（像素办公室）的墙上显示：只影响界面，和上面几项都不互斥，也不改任何卡片行为
+    #[serde(default, rename = "officeHidden")]
+    pub office_hidden: bool,
     /// 卡片形态；没有设置过时按 CardView::default_for 取
     #[serde(default)]
     pub view: CardView,

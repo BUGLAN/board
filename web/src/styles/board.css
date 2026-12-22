@@ -668,6 +668,20 @@ body.tile-moving .ct-pop, body.is-dragging .ct-pop { display: none; }
 .bs-thumb.empty { display: grid; place-items: center; font-size: var(--fs-sm); color: var(--text-3); background: transparent; box-shadow: none; border: 1px dashed var(--line-2); }
 .bs-lay .btn { width: 100%; }
 
+/* 可视化：墙上显示哪些状态，一个状态一个胶囊；不显示的只剩灰色。保存状态是胶囊右上角的小圆标，不占位 */
+.bs-vis { display: flex; flex-wrap: wrap; gap: var(--sp-4); margin-bottom: var(--sp-5); }
+.bs-vis-i { position: relative; display: inline-flex; max-width: 100%; }
+.bs-vis-b {
+  display: inline-flex; align-items: center; gap: var(--sp-3); min-width: 0; height: 28px; padding: 0 12px 0 10px; border-radius: 999px; font-size: var(--fs-md); white-space: nowrap;
+  color: var(--text-3); box-shadow: inset 0 0 0 1px var(--line); transition: background-color var(--dur-1), color var(--dur-1), box-shadow var(--dur-1);
+}
+.bs-vis-b i { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--text-4); transition: background-color var(--dur-1); }
+.bs-vis-b:hover { box-shadow: inset 0 0 0 1px var(--line-3); }
+.bs-vis-b.on { color: var(--text); background: var(--surface); box-shadow: inset 0 0 0 1px var(--line-2), var(--shadow-1); }
+.bs-vis-b.on:hover { box-shadow: inset 0 0 0 1px var(--line-3), var(--shadow-1); }
+.bs-vis-b.on i { background: var(--c); }
+.bs-vis-i > .hp-sync { right: -5px; top: -5px; margin: 0; border-radius: 50%; background: var(--surface); }
+
 /* 白板设置末尾：代码仓库、标签是项目的，一行去项目设置 */
 .bs-proj {
   display: flex; align-items: center; gap: 10px; margin: 6px 22px 0; padding: 10px 12px 10px 14px;

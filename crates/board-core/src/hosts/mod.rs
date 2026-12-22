@@ -72,7 +72,7 @@ pub use report::*;
 use run::*;
 pub use settings::*;
 pub use sync::*;
-pub use team::{TeamJob, TeamReport};
+pub use team::{TeamJob, TeamMemberView, TeamMessageView, TeamReport, TeamTaskView, TeamView};
 
 pub(crate) const SCHEMA: &str = r#"
 -- 机器（board host）。设置（max … cron）在界面上修改；被移除时整行删除，再连上来按新机器建立
@@ -175,6 +175,8 @@ CREATE TABLE IF NOT EXISTS dispatches (
   effort      TEXT,                   -- 开始时传给 agent 的思考强度；同上
   kind        TEXT NOT NULL DEFAULT '' -- 空 = 做这张卡（领取）；split = 拆解「未整理」里的这条（不领取、不移动）
 );
+-- 在跑的只有几条，历史派发有几千条、每条都带日志：「可视化」每次推送后都要找在跑的（running_activity），不能扫全表
+CREATE INDEX IF NOT EXISTS dispatches_running ON dispatches (id) WHERE state = 'running';
 CREATE INDEX IF NOT EXISTS dispatches_card ON dispatches (board, card, state);
 CREATE INDEX IF NOT EXISTS dispatches_host ON dispatches (host_id, state, id);
 CREATE INDEX IF NOT EXISTS dispatches_host_agent_end ON dispatches (host_id, agent, state, ended_at);

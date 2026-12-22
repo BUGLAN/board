@@ -1,7 +1,7 @@
 /* lib/normalize：接口数据进门时补齐缺的数组（default/main#359） */
 import { describe, expect, it } from 'vitest';
 import { acceptSummary, boardHosts, hostDirFor, hostsOf, skillGaps } from './hosts';
-import { normHost, normHosts, normMcp, normProviders, normSession, normWorkspace } from './normalize';
+import { normHost, normHosts, normMcp, normProviders, normSession, normTeams, normWorkspace } from './normalize';
 import { compareHosts, readiness } from './ready';
 import type { HostInfo, ProviderView, Workspace } from './types';
 
@@ -186,5 +186,21 @@ describe('共用配置、会话', () => {
     const v = normSession({ session: 1, parts: [{ id: 1 }] } as never);
     expect(v.parts[0]).toMatchObject({ log: [], events: [] });
     expect(normSession({ session: 1 } as never).parts).toEqual([]);
+  });
+});
+
+describe('团队（GET /api/teams）', () => {
+  it('旧服务端没有这个接口（空响应）时是空列表', () => {
+    expect(normTeams(null)).toEqual([]);
+    expect(normTeams(undefined)).toEqual([]);
+  });
+
+  it('成员、消息缺了、是 null 补成空数组，别的字段不动；补两遍和补一遍一样', () => {
+    const once = normTeams([{ id: 1, name: '发版', members: null }, { id: 2, name: '修复', members: [{ id: 3 }], messages: [{ id: 9 }] }] as never);
+    expect(once).toEqual([
+      { id: 1, name: '发版', members: [], messages: [] },
+      { id: 2, name: '修复', members: [{ id: 3 }], messages: [{ id: 9 }] },
+    ]);
+    expect(normTeams(once)).toEqual(once);
   });
 });

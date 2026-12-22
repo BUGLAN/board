@@ -886,3 +886,16 @@ pub(super) fn default_max_run() -> i64 {
 pub(super) fn default_idle_run() -> i64 {
     IDLE_RUN_DEFAULT
 }
+
+/// 一个在跑的派发最近一次工具调用（`GET /api/activity`）
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RunActivity {
+    pub dispatch: i64,
+    /// 会话标识：第一张的派发 ID
+    pub session: i64,
+    /// 工具名；agent 只报了结果、没报名字时为空（和会话事件里没有 `tool` 一样）
+    pub tool: String,
+    pub args: String,
+    pub at: i64,
+}

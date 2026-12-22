@@ -1,0 +1,210 @@
+<!doctype html>
+<meta charset="utf-8" />
+<title>…</title>
+<!-- 检查像素办公室的画面用（只在开发服务器里能打开，不进正式产物：vite 只构建 index.html）
+     /office-sheet.html                       20 间房间，白天；?night 夜晚；?from=5&count=3 只看几间；?cols=2 一行几张
+     ?hosts=4,6 &teams=1                       机器和每台的工位数、几个团队（hosts= 留空是没有机器）；?plan 把过道、路线、摆件位置画出来
+     ?play&room=3                             动起来：按钮造事件；?reduced 减弱动效
+     ?poses                                   人物动作表 -->
+<style>
+  body { margin: 0; background: #1c1d24; color: #fff; font: 600 14px "PingFang SC", sans-serif; }
+  #g { display: grid; grid-template-columns: repeat(var(--n, 4), 1fr); gap: 10px; padding: 10px; }
+  figure { margin: 0; position: relative; }
+  canvas { width: 100%; display: block; border-radius: 6px; image-rendering: pixelated; }
+  figcaption { padding: 4px 2px 0; }
+  #tags span { position: absolute; transform: translate(-50%, -100%); padding: 1px 5px; border-radius: 4px; background: #18161ecc; font-size: 11px; white-space: nowrap; }
+  #tags b { color: #ffd98a; }
+  #bar { padding: 8px 10px 0; display: flex; gap: 6px; }
+</style>
+<div id="bar"></div>
+<div id="g"></div>
+<script type="module">
+  import { createOffice } from '/src/components/office/office.ts';
+  import { route, spot } from '/src/components/office/plan.ts';
+  import { ROOMS } from '/src/components/office/rooms.ts';
+  import { face, SH, sprite, SW } from '/src/components/office/sprites.ts';
+
+  const q = new URLSearchParams(location.search);
+  const num = (k, d) => (q.has(k) ? Number(q.get(k)) : d);
+  const night = q.has('night');
+  const box = document.getElementById('g');
+  const CAST = [['deepseek', 'dsh'], ['claude', 'claude'], ['gpt', 'codex'], ['deepseek', 'claude'], ['other', 'opencode']];
+  const COLORS = ['#ffcf3f', '#6fd6ff', '#ff9ac4', '#9be08a'];
+
+  function canvas(w, h, scale) {
+    const c = document.createElement('canvas');
+    c.width = w * scale;
+    c.height = h * scale;
+    const g = c.getContext('2d');
+    g.imageSmoothingEnabled = false;
+    g.scale(scale, scale);
+    return [c, g];
+  }
+  const figure = (el, text) => {
+    const f = document.createElement('figure');
+    const t = document.createElement('figcaption');
+    t.textContent = text;
+    f.append(el, t);
+    box.append(f);
+    return f;
+  };
+
+  /** 每台机器坐八成，门厅排几个人；有团队时一部分是成员 */
+  function fake() {
+    const hosts = (q.get('hosts') ?? '4,6').split(',').filter(Boolean).map((n, i) => ({ id: i + 1, name: `host-${i + 1}`, seats: Number(n) }));
+    const teams = Array.from({ length: num('teams', 1) }, (_, i) => ({ id: i + 1, name: `团队 ${i + 1}`, character: CAST[(i + 1) % 5][0], agent: CAST[(i + 1) % 5][1], host: 'mac', color: COLORS[i % 4] }));
+    const workers = [];
+    const add = (o) => {
+      const n = workers.length;
+      const [character, agent] = CAST[n % CAST.length];
+      workers.push({ key: `s:${n}`, kind: 'dispatch', character, agent, label: character, role: '', host: null, state: 'working', work: ['edit', 'read', 'run'][n % 3], job: { ref: `#${10 + n}`, title: '一张卡' }, foreign: n % 7 === 5, since: n, ...o });
+    };
+    const states = ['working', 'idle', 'asking', 'review'];
+    for (const h of hosts)
+      for (let i = 0; i < Math.ceil(h.seats * num('fill', 0.8)); i++) {
+        const n = workers.length;
+        add(teams.length && n % 2 ? { key: `m:${n}`, kind: 'member', host: h.id, team: teams[(n >> 1) % teams.length].id, state: states[(n >> 1) % 4], foreign: false } : { host: h.id });
+      }
+    for (let i = 0; i < num('queue', 3); i++) add({ state: 'queued' });
+    return { hosts, workers, teams };
+  }
+
+  /** 摆法：过道、所有路线、摆件占的位置 */
+  function overlay(g, plan) {
+    g.fillStyle = '#ff006688';
+    for (const s of plan.slots) g.fillRect(s.x - 15, s.y - 3, 30, 5);
+    g.strokeStyle = '#00ff88';
+    const places = [
+      ...plan.rooms.flatMap(r => r.seats.map((_, i) => ({ k: 'seat', host: r.host, i }))),
+      ...plan.queue.map((_, i) => ({ k: 'queue', i })),
+      ...plan.leads.filter(l => l.team !== null).flatMap(l => [{ k: 'desk', team: l.team, side: 0 }, { k: 'desk', team: l.team, side: 1 }]),
+      { k: 'review' },
+      { k: 'human' },
+    ];
+    for (const p of places) {
+      g.beginPath();
+      g.moveTo(plan.door.x, plan.door.y);
+      for (const a of route(plan, plan.door, spot(plan, p))) g.lineTo(a.x, a.y);
+      g.stroke();
+    }
+  }
+
+  function still(i, state) {
+    const e = createOffice(i, q.has('reduced'));
+    e.sync(state, [], true);
+    e.step(3.3 + i);
+    const [c, g] = canvas(e.plan.W, e.plan.H, num('scale', 2));
+    e.paint(g, night);
+    e.draw(g, night, null);
+    if (q.has('plan')) overlay(g, e.plan);
+    figure(c, `${i + 1} ${ROOMS[i].name}　${e.plan.W}×${e.plan.H}`);
+  }
+
+  function play(i, state) {
+    const e = createOffice(i, q.has('reduced'));
+    window.office = e;
+    window.state = state;
+    e.sync(state, [], true);
+    const tags = document.createElement('div');
+    tags.id = 'tags';
+    let c, g, plan, f;
+    const frame = (dt) => {
+      if (plan !== e.plan) {
+        plan = e.plan;
+        box.replaceChildren();
+        [c, g] = canvas(plan.W, plan.H, num('scale', 2));
+        f = figure(c, ROOMS[i].name);
+        f.append(tags);
+      }
+      e.step(dt);
+      e.paint(g, night);
+      e.draw(g, night, null);
+      const z = c.clientWidth / plan.W;
+      tags.innerHTML = '';
+      for (const a of e.actors) {
+        const h = e.head(a);
+        const s = document.createElement('span');
+        s.style.cssText = `left:${h.x * z}px;top:${h.y * z}px`;
+        s.append(a.bubble ? `${a.bubble.text} ` : '', `${a.label} `);
+        const b = document.createElement('b');
+        b.textContent = a.ref;
+        s.append(b);
+        tags.append(s);
+      }
+      document.title = `${e.busy ? 'busy' : 'idle'} · 等 ${e.waiting}`;
+    };
+    window.frame = frame;
+    let n = 1000;
+    const sync = (events = []) => e.sync(state, events);
+    const some = (kind, ...states) => state.workers.find(w => w.kind === kind && states.includes(w.state));
+    const end = (outcome) => () => {
+      const w = some('dispatch', 'working');
+      state.workers = state.workers.filter(x => x !== w);
+      const next = some('dispatch', 'queued');
+      if (next) Object.assign(next, { state: 'working', host: w.host });
+      sync([{ type: 'end', key: w.key, outcome, last: true }]);
+    };
+    const team = (type, to, ...from) => () => {
+      const w = some('member', ...from);
+      w.state = to;
+      sync([{ type, key: w.key, text: { assign: '补单元测试', ask: '这个字段要兼容旧版吗？', report: '结果在这', fail: '跑不起来' }[type] }]);
+    };
+    const buttons = {
+      派一张卡: () => {
+        const [character, agent] = CAST[n % 5];
+        state.workers.push({ key: `s:${n}`, kind: 'dispatch', character, agent, label: character, role: '', host: null, state: 'queued', work: 'edit', job: { ref: `#${n}`, title: '新卡' }, foreign: false, since: n++ });
+        sync();
+      },
+      交审: end('review'),
+      接着做下一张: () => {
+        const w = some('dispatch', 'working');
+        w.job = { ref: `#${n++}`, title: '下一张' };
+        sync([{ type: 'end', key: w.key, outcome: 'review', last: false }]);
+      },
+      做不下去: end('stuck'),
+      异常退出: end('crashed'),
+      额度用完: end('quota'),
+      派活: team('assign', 'working', 'idle', 'asking', 'review'),
+      提问: team('ask', 'asking', 'working'),
+      交结果: team('report', 'review', 'working', 'asking'),
+      验收: team('accept', 'idle', 'review'),
+      失败: team('fail', 'idle', 'working'),
+    };
+    for (const [k, fn] of Object.entries(buttons)) {
+      const b = document.createElement('button');
+      b.textContent = k;
+      b.onclick = fn;
+      document.getElementById('bar').append(b);
+    }
+    window.act = buttons;
+    frame(0);
+    if (!q.has('paused')) setInterval(() => frame(0.033), 33);
+  }
+
+  function poses() {
+    const list = [['front', 'stand'], ['right', 'walk'], ['left', 'walk'], ['back', 'walk'], ['front', 'type'], ['front', 'read'], ['front', 'snack'], ['front', 'hand'], ['front', 'cheer'], ['front', 'carry'], ['front', 'sleep'], ['front', 'faint']];
+    const all = ['deepseek', 'claude', 'gpt', 'other'];
+    const [c, g] = canvas(list.length * SW, all.length * SH, 3);
+    g.fillStyle = '#cfc6b4';
+    g.fillRect(0, 0, c.width, c.height);
+    all.forEach((m, j) => list.forEach(([dir, pose], i) => g.drawImage(sprite({ model: m, dir, pose, f: num('f', 1) }), i * SW, j * SH)));
+    box.style.setProperty('--n', 1);
+    figure(c, list.map(([d, p]) => `${d} ${p}`).join('　'));
+    for (const m of all) {
+      const i = new Image();
+      i.src = face(m);
+      box.append(i);
+    }
+  }
+
+  if (q.has('poses')) poses();
+  else if (q.has('play')) {
+    box.style.setProperty('--n', 1);
+    play(num('room', 0), fake());
+  } else {
+    box.style.setProperty('--n', num('cols', 4));
+    const from = num('from', 0);
+    for (let i = from; i < Math.min(ROOMS.length, from + num('count', 20)); i++) still(i, fake());
+  }
+  if (!q.has('play')) document.title = 'ok';
+</script>

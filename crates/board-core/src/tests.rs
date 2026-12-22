@@ -1236,6 +1236,49 @@ fn old_database_gets_card_view_column() {
     assert_eq!(flow(&s).get("doing").unwrap().view, CardView::Tile);
 }
 
+/// 「可视化」里不显示的状态：只是界面开关，和可领取、锁定、终点、交审都能同时开，也不改别的字段
+#[test]
+fn office_hidden_is_a_display_only_switch() {
+    let mut s = store();
+    let json = |s: &Store| serde_json::to_value(flow(s).0).unwrap();
+    let before = json(&s);
+    assert!(before.as_array().unwrap().iter().all(|x| x["officeHidden"] == false), "默认都显示");
+    let hide = |on: bool| serde_json::from_value::<StatusPatch>(serde_json::json!({ "officeHidden": on })).unwrap();
+    for key in ["todo", "doing", "review", "done"] {
+        let rev = s.rev().unwrap();
+        ui(&mut s, |w| w.update_status(B, key, hide(true))).unwrap();
+        assert_eq!(s.read(|r| r.boards_changed_since(rev)).unwrap(), Some(vec![B.to_string()]), "{key}：白板快照变了，要推送");
+        assert!(flow(&s).get(key).unwrap().office_hidden, "{key}");
+    }
+    assert!(!flow(&s).get("rework").unwrap().office_hidden, "别的状态不变");
+    // 改别的字段不会动它
+    ui(&mut s, |w| w.update_status(B, "todo", StatusPatch { view: Some(CardView::Line), ..Default::default() })).unwrap();
+    assert!(flow(&s).get("todo").unwrap().office_hidden);
+    ui(&mut s, |w| w.update_status(B, "todo", StatusPatch { view: Some(CardView::Card), ..Default::default() })).unwrap();
+    for key in ["todo", "doing", "review", "done"] {
+        ui(&mut s, |w| w.update_status(B, key, hide(false))).unwrap();
+    }
+    assert_eq!(json(&s), before, "开了再关，其余字段都和原来一样");
+    assert!(!ui(&mut s, |w| w.create_status(B, "测试中", None)).unwrap().office_hidden);
+}
+
+#[test]
+fn old_database_gets_office_hidden_column() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("old.db");
+    {
+        let mut s = Store::open(&path).unwrap();
+        s.ensure_default(T0).unwrap();
+    }
+    rusqlite::Connection::open(&path).unwrap().execute_batch("ALTER TABLE statuses DROP COLUMN office_hidden").unwrap();
+    let mut s = Store::open(&path).unwrap();
+    assert!(flow(&s).0.iter().all(|x| !x.office_hidden), "旧状态都显示");
+    assert!(flow(&s).get("review").unwrap().review, "别的字段不受影响");
+    ui(&mut s, |w| w.update_status(B, "done", StatusPatch { office_hidden: Some(true), ..Default::default() })).unwrap();
+    drop(s);
+    assert!(flow(&Store::open(&path).unwrap()).get("done").unwrap().office_hidden, "再打开一次，设置还在");
+}
+
 #[test]
 fn old_database_gets_board_settings_columns() {
     let dir = tempfile::tempdir().unwrap();
@@ -2564,6 +2607,12 @@ fn hot_queries_use_their_indexes() {
         "dispatches_host_agent_end",
     );
     assert!(!streak.iter().any(|line| line.contains("TEMP B-TREE")), "连续异常退出不该再排序：{streak:?}");
+    // 「可视化」每次推送后都取一次（R::running_activity）：找在跑的派发、各自最后一次工具调用都不扫全表
+    let running = "SELECT d.id FROM dispatches d JOIN dispatch_events e
+           ON e.id = (SELECT id FROM dispatch_events WHERE dispatch = d.id AND kind = 'tool' ORDER BY id DESC LIMIT 1)
+         WHERE d.state = 'running' ORDER BY d.id";
+    has(running, "dispatches_running");
+    has(running, "dispatch_events_dispatch");
 }
 
 /// v0.1.19 及更早的数据库：cards 没有回收站的列，也没有 cards_trash 索引。
@@ -2609,13 +2658,14 @@ fn old_db_gets_hot_query_indexes() {
         .unwrap()
         .execute_batch(
             "DROP INDEX cards_held;
+             DROP INDEX dispatches_running;
              DROP INDEX cards_split;
              ALTER TABLE cards DROP COLUMN split_from;",
         )
         .unwrap();
     drop(Store::open(&path).expect("旧库要能打开"));
     let conn = rusqlite::Connection::open(&path).unwrap();
-    for name in ["cards_held", "cards_split", "moves_card", "dispatches_host_agent_end"] {
+    for name in ["cards_held", "cards_split", "moves_card", "dispatches_host_agent_end", "dispatches_running"] {
         let has: i64 = conn
             .query_row("SELECT COUNT(*) FROM sqlite_master WHERE type = 'index' AND name = ?1", [name], |r| r.get(0))
             .unwrap();

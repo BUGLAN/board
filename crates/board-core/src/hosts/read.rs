@@ -770,6 +770,27 @@ impl<'a> R<'a> {
         self.dispatches("WHERE d.state != 'done' ORDER BY d.id", [])
     }
 
+    /// 在跑的派发各自最近一次工具调用（含子 agent 里的），按创建先后；还没有工具调用的不列。
+    /// 只取要显示的几个字段：事件里还有工具输出，一条最多 4 KB，不用读出来
+    pub fn running_activity(&self) -> Result<Vec<RunActivity>> {
+        let mut st = self.conn.prepare_cached(
+            "SELECT d.id, COALESCE(d.session, d.id), json_extract(e.data, '$.tool'), substr(json_extract(e.data, '$.args'), 1, 120), json_extract(e.data, '$.at')
+             FROM dispatches d JOIN dispatch_events e
+               ON e.id = (SELECT id FROM dispatch_events WHERE dispatch = d.id AND kind = 'tool' ORDER BY id DESC LIMIT 1)
+             WHERE d.state = 'running' ORDER BY d.id",
+        )?;
+        let rows = st.query_map([], |r| {
+            Ok(RunActivity {
+                dispatch: r.get(0)?,
+                session: r.get(1)?,
+                tool: r.get::<_, Option<String>>(2)?.unwrap_or_default(),
+                args: r.get::<_, Option<String>>(3)?.unwrap_or_default(),
+                at: r.get(4)?,
+            })
+        })?;
+        Ok(rows.collect::<std::result::Result<Vec<_>, _>>()?)
+    }
+
     /// 一张卡片排队或正在跑的派发
     pub fn card_dispatch(&self, board: &BoardRef, card: i64) -> Result<Option<Dispatch>> {
         Ok(self.dispatches("WHERE d.board = ?1 AND d.card = ?2 AND d.state != 'done' ORDER BY d.id DESC LIMIT 1", params![board.id, card])?.pop())

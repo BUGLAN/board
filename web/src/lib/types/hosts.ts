@@ -822,3 +822,75 @@ export interface SessionView {
   /** 事件的版本：下次带上 since 只取之后的 */
   runs?: number;
 }
+
+/* ---------------- 团队协作（default/main#774 的只读视图，GET /api/teams） ---------------- */
+
+/** 一个活跃的团队：主控和它的成员。只有登录后的界面能读，不带主控的会话标识和密钥 */
+export interface Team {
+  id: number;
+  name: string;
+  /** 主控跑在哪个 agent 里：claude、codex、dsh */
+  harness: string;
+  /** 主控在哪台机器（机器名） */
+  host: string;
+  /** 关联的项目标识；没关联时为空 */
+  project: string | null;
+  /** 还在团队里的成员，按加入先后 */
+  members: TeamMember[];
+  /** 最近 20 条成员发给主控的消息，旧的在前 */
+  messages: TeamMessage[];
+}
+
+export interface TeamMember {
+  id: number;
+  name: string;
+  hostId: number;
+  host: string;
+  /** 角色的 agent、名字、模型、强度（加入时的角色；模型留空时是机器上这个 agent 现在用的，都没有时为空） */
+  agent: string;
+  profileName: string;
+  model: string;
+  effort: string;
+  /** 有一轮正在机器上跑（占一个会话位） */
+  running: boolean;
+  /** 最近一个任务；还没派过活时为空 */
+  task: TeamTask | null;
+}
+
+export interface TeamTask {
+  id: number;
+  /** 每次补充要求、答复、返工加一 */
+  version: number;
+  /** queued 等机器开始 | running | waiting 等主控 | review 待验收 | done 已验收 | failed | canceled */
+  state: 'queued' | 'running' | 'waiting' | 'review' | 'done' | 'failed' | 'canceled';
+  /** 派活时的正文，最多 200 字 */
+  text: string;
+  /** 最近一轮发给成员的正文（派活、补充要求、答复），最多 200 字 */
+  last: string;
+  /** 关联的卡片 `<项目>/<白板>#<ID>` */
+  card: string | null;
+}
+
+export interface TeamMessage {
+  id: number;
+  member: number;
+  task: number;
+  version: number;
+  /** question 提问 | message 报进度 | report 交结果 | waiting 这一轮停下来等主控 | failed | canceled */
+  kind: string;
+  /** 最多 200 字 */
+  text: string;
+  at: number;
+}
+
+/** 一个正在跑的派发最近一次工具调用（GET /api/activity）：「可视化」里人在读、在改还是在跑命令。
+    单独一个轻接口，不用为了这一条去取整个会话（会话接口每次带最后 500 行输出） */
+export interface RunActivity {
+  dispatch: number;
+  /** 会话标识（第一张的派发 ID） */
+  session: number;
+  tool: string;
+  /** 参数摘要，最多 120 字；没有时为空 */
+  args: string;
+  at: number;
+}

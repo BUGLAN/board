@@ -20,6 +20,7 @@ import './styles/milestones.css';
 import './styles/timeline.css';
 import './styles/trash.css';
 import './styles/review.css';
+import './styles/office.css';
 import './styles/skeleton.css';
 
 import { createRoot } from 'react-dom/client';

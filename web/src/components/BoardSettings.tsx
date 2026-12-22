@@ -4,6 +4,7 @@
    - 状态块布局：现在的 / 保存的 / 默认三张缩略图，按钮放在各自的图下面；预览里块在「现在」和「换过去以后」之间来回移动
    - 自动领取：「参与自动领取」开关（boards.auto），和 Agent → 领取规则里那排白板胶囊是同一个值
    - 卡片顺序：「保留顺序」开关 + 每个状态的排序依据（选择框 + 方向）。预览用示例卡片演示拖动的结果（lib/orderDemo.ts）
+   - 可视化：哪些状态画在像素办公室墙上的白板里（statuses.officeHidden），默认都画；一个状态一个胶囊，点一下切换
    - 代码仓库、标签是项目的（ProjectSettings.tsx），末尾一行去项目设置；定时建卡不是设置，在工作流条上单独一个入口（CardCrons.tsx）
    保存：开关和排序依据是设置项，各存各的（saveSetting）：当帧生效、不锁别的控件，保存状态画在控件旁边（Sync）；
    布局的三个操作沿用工作流的乐观更新（flowKey），保存完之前再点不发请求
@@ -16,7 +17,7 @@ import { statusColor, viewOf } from '../lib/schema';
 import { ORDERS, orderDir, orderOf, orderOption } from '../lib/sort';
 import type { BoardSnapshot, Label, Order, Status, Tile } from '../lib/types';
 import { cx, isImeKey, reduceMotion } from '../lib/util';
-import { boardAutoPatch, colCount, flowKey, optimistic, saveSetting, useBusy, useCurrent, useData } from '../store/data';
+import { boardAutoPatch, colCount, flowKey, officeHiddenPatch, optimistic, saveSetting, useBusy, useCurrent, useData } from '../store/data';
 import { closePicker, openBoardSettings, openProjectSettings, toast, useUI } from '../store/ui';
 import { DialogHead, Select, Sync, useSync } from './bits';
 import { pack, withDefaults } from './BoardView';
@@ -124,6 +125,12 @@ function Body({ board, path, focus, on, close }: { board: BoardSnapshot; path: s
       ),
     );
   };
+  // 连点合并成一个请求；每个状态一个 key，互相不等
+  const setOffice = (key: string, hidden: boolean) =>
+    track(
+      `office:${key}`,
+      saveSetting(`${flowKey(path)}:office:${key}`, officeHiddenPatch(key, hidden), () => api.updateStatus(path, key, { officeHidden: hidden }), 300),
+    );
 
   /* ---------- 状态块布局 ---------- */
   const busy = useBusy(flowKey(path));
@@ -308,6 +315,29 @@ function Body({ board, path, focus, on, close }: { board: BoardSnapshot; path: s
                         </button>
                       </span>
                     </div>
+                  );
+                })}
+              </div>
+            </section>
+            <section className="d-section" style={{ ['--i' as string]: 3 }}>
+              <div className="d-label">可视化</div>
+              <div className="bs-vis" role="group" aria-label="「可视化」的墙上显示哪些状态">
+                {statuses.map(s => {
+                  const show = !s.officeHidden;
+                  return (
+                    <span key={s.key} className="bs-vis-i" style={{ ['--c' as string]: statusColor(s.color) }}>
+                      <button
+                        type="button"
+                        className={cx('bs-vis-b', show && 'on')}
+                        aria-pressed={show}
+                        title={show ? '「可视化」的墙上显示这个状态，点一下不显示' : '「可视化」的墙上不显示这个状态，点一下显示'}
+                        onClick={() => setOffice(s.key, show)}
+                      >
+                        <i />
+                        {s.name}
+                      </button>
+                      <Sync s={sync[`office:${s.key}`]} />
+                    </span>
                   );
                 })}
               </div>

@@ -21,6 +21,7 @@
 //! - 项目 / 白板 / 标签（增删改、拖拽排序 `PUT /api/labels/order`、批量打标签 `POST /api/labels/batch`）
 //! - 工作流：`/api/flow/{项目}/{白板}`（新增状态、调整顺序）、`…/layout`（状态块布局）、`…/layout/saved`、`…/layout/apply`（白板设置：保存、应用布局）、`…/order`（白板设置：保存顺序）、`…/{状态}`（修改、删除）
 //! - 任务下发（`hosts`）：board host 上报、开始 / 结束派发、上传日志；机器列表与设置；创建、取消派发
+//! - 「可视化」用的只读接口（只给界面）：`GET /api/teams` 活跃团队（`team`）、`GET /api/activity` 在跑的派发各自最近一次工具调用（`hosts`）
 //! - `GET /api/stream`：SSE。任何一处（其他窗口、CLI、超时释放）写入后 ≤ 300ms 推送 `{rev, hosts, events}`；
 //!   `hosts` 是机器和派发的版本，board host 看到它变了就重新取自己的任务
 //!
@@ -400,6 +401,8 @@ pub fn router(state: AppState, cfg: &Config) -> Router {
         .route("/hosts/{name}/recent", get(hosts::recent))
         .route("/hosts/{name}/chats", post(chats::start))
         .route("/hosts/{name}/chats/{id}", post(chats::report).layer(axum::middleware::map_response(quiet)))
+        .route("/activity", get(hosts::activity))
+        .route("/teams", get(team::list))
         .route("/team", post(team::command))
         .route("/team/member", post(team::member))
         .route("/hosts/{name}/team/{id}/begin", post(team::begin))

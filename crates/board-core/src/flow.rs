@@ -35,6 +35,9 @@ pub struct StatusPatch {
     /// 保留顺序开着时的排序依据：只影响界面显示
     #[serde(default)]
     pub order: Option<Order>,
+    /// 不在「可视化」的墙上显示：只影响界面显示
+    #[serde(default, rename = "officeHidden")]
+    pub office_hidden: Option<bool>,
 }
 
 const NAME_MAX: usize = 12;
@@ -117,6 +120,7 @@ impl<'a> W<'a> {
             fin: false,
             err: false,
             review: false,
+            office_hidden: false,
             view: CardView::default_for(false),
             order: Order::default(),
             layout: None,
@@ -198,6 +202,9 @@ impl<'a> W<'a> {
                 "UPDATE statuses SET order_by = ?1, order_desc = ?2 WHERE board = ?3 AND key = ?4",
                 params![o.by.as_str(), desc as i64, b.id, key],
             )?;
+        }
+        if let Some(hidden) = p.office_hidden {
+            self.tx.execute("UPDATE statuses SET office_hidden = ?1 WHERE board = ?2 AND key = ?3", params![hidden as i64, b.id, key])?;
         }
         self.changed = true;
         self.touch_board(b.id);

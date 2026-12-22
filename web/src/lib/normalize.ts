@@ -27,6 +27,7 @@ import type {
   SkillImport,
   SkillInfo,
   SyncResult,
+  Team,
   Workspace,
 } from './types';
 
@@ -163,3 +164,6 @@ export function normChatView(v: ChatView): ChatView {
   if (!v || typeof v !== 'object') return v;
   return { ...v, log: list(v.log), events: list(v.events) };
 }
+
+/** 活跃的团队：成员、消息缺了补空 */
+export const normTeams = (v: Team[] | null | undefined): Team[] => list(v).map(t => ({ ...t, members: list(t.members), messages: list(t.messages) }));

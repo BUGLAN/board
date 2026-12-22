@@ -260,3 +260,133 @@ fn automatic_members_can_run_in_parallel_with_an_existing_card_reference() {
     assert_eq!(after.column, card.column);
     assert!(after.holder.is_none());
 }
+
+fn teams(s: &Store) -> Vec<TeamView> {
+    s.read(|r| r.teams()).unwrap()
+}
+
+/// 执行一步，返回之后的团队视图；这一步要让 /api/stream 推一次（hosts 版本变了）
+fn pushed<T>(s: &mut Store, what: &str, f: impl FnOnce(&mut Store) -> T) -> (T, Vec<TeamView>) {
+    let (rev, hosts) = (s.rev().unwrap(), s.hosts_rev().unwrap());
+    let out = f(s);
+    assert!(s.rev().unwrap() > rev && s.hosts_rev().unwrap() > hosts, "{what}：没有推送");
+    (out, teams(s))
+}
+
+#[test]
+fn every_team_change_is_pushed_and_shown_in_the_read_only_view() {
+    let mut s = fixture();
+    assert!(teams(&s).is_empty());
+    let (team, v) = pushed(&mut s, "建队", |s| create(s, Some("default")));
+    assert_eq!((v[0].id, v[0].name.as_str(), v[0].harness.as_str(), v[0].host.as_str(), v[0].project.as_deref()), (team, "测试", "codex", "pc", Some("default")));
+    let (_, v) = pushed(&mut s, "加成员", |s| spawn(s, team, "worker", "pc", false));
+    let m = &v[0].members[0];
+    assert_eq!((m.name.as_str(), m.host.as_str(), m.agent.as_str(), m.profile_name.as_str(), m.running), ("worker", "pc", "claude", "工作", false));
+    assert!(m.task.is_none(), "还没派过活");
+
+    let state = |v: &[TeamView]| {
+        let m = &v[0].members[0];
+        let t = m.task.as_ref().unwrap();
+        (t.state.clone(), t.version, m.running)
+    };
+    let (_, v) = pushed(&mut s, "派活", |s| command(s, team, json!({ "op": "assign", "member": "worker", "text": "检查系统" })));
+    assert_eq!(state(&v), ("queued".into(), 1, false));
+    let first = work(&s, "pc").remove(0);
+    let (_, v) = pushed(&mut s, "开始", |s| begin(s, &first, ROUND_KEY).unwrap());
+    assert_eq!(state(&v), ("running".into(), 1, true));
+    let (_, v) = pushed(&mut s, "报进度", |s| member(s, ROUND_KEY, "send_message", "看了一半").unwrap());
+    assert_eq!((v[0].messages[0].kind.as_str(), v[0].messages[0].text.as_str(), v[0].messages[0].at), ("message", "看了一半", NOW));
+    let (_, v) = pushed(&mut s, "提问", |s| member(s, ROUND_KEY, "ask_controller", "用哪个环境？").unwrap());
+    assert_eq!(state(&v), ("waiting".into(), 1, true), "提问后这一轮还没退出，仍占着会话位");
+    let (_, v) = pushed(&mut s, "补充要求", |s| command(s, team, json!({ "op": "send", "member": "worker", "text": "用默认环境" })));
+    assert_eq!(state(&v), ("queued".into(), 2, true));
+    let t = v[0].members[0].task.as_ref().unwrap();
+    assert_eq!((t.text.as_str(), t.last.as_str()), ("检查系统", "用默认环境"));
+    // 旧的一轮又发来消息：不投递给主控（superseded），视图里照样有，也要推送
+    let (_, v) = pushed(&mut s, "过期版本的消息", |s| member(s, ROUND_KEY, "send_message", "旧进度").unwrap());
+    let last = v[0].messages.last().unwrap();
+    assert_eq!((last.text.as_str(), last.version, last.member, last.task), ("旧进度", 1, v[0].members[0].id, t.id));
+    let done = TeamReport { idle: Some("end_turn".into()), ..Default::default() };
+    let (_, v) = pushed(&mut s, "旧一轮结算", |s| report(s, &first, &done));
+    assert_eq!(state(&v), ("queued".into(), 2, false));
+
+    let next = work(&s, "pc").remove(0);
+    begin(&mut s, &next, NEXT_KEY).unwrap();
+    member(&mut s, NEXT_KEY, "report", "检查完了").unwrap();
+    let (_, v) = pushed(&mut s, "结算", |s| report(s, &next, &done));
+    assert_eq!(state(&v), ("review".into(), 2, false));
+    assert_eq!(v[0].messages.last().unwrap().kind, "report");
+    let task = v[0].members[0].task.as_ref().unwrap().id;
+    let (_, v) = pushed(&mut s, "验收", |s| command(s, team, json!({ "op": "accept", "task": task })));
+    assert_eq!(state(&v), ("done".into(), 2, false));
+
+    command(&mut s, team, json!({ "op": "assign", "member": "worker", "text": "第二件" }));
+    let (_, v) = pushed(&mut s, "停止", |s| command(s, team, json!({ "op": "stop", "member": "worker" })));
+    assert_eq!(state(&v), ("canceled".into(), 1, false), "只看最近一个任务");
+    spawn(&mut s, team, "second", "desk", false);
+    let (_, v) = pushed(&mut s, "移除", |s| command(s, team, json!({ "op": "remove", "member": "worker" })));
+    assert_eq!(v[0].members.iter().map(|m| m.name.as_str()).collect::<Vec<_>>(), ["second"]);
+    assert!(!v[0].messages.is_empty(), "移除的成员发过的消息还在");
+    let (_, v) = pushed(&mut s, "关闭", |s| command(s, team, json!({ "op": "close" })));
+    assert!(v.is_empty());
+}
+
+#[test]
+fn team_view_is_clipped_and_leaves_out_private_fields() {
+    let mut s = fixture();
+    let team = create(&mut s, None);
+    spawn(&mut s, team, "worker", "pc", false);
+    let long = "字".repeat(300);
+    command(&mut s, team, json!({ "op": "assign", "member": "worker", "text": long }));
+    let job = work(&s, "pc").remove(0);
+    begin(&mut s, &job, ROUND_KEY).unwrap();
+    for i in 0..25 {
+        member(&mut s, ROUND_KEY, "send_message", &format!("{i}{long}")).unwrap();
+    }
+    report(&mut s, &job, &TeamReport {
+        idle: Some("end_turn".into()), acp: Some("acp-secret".into()), cwd: Some("/tmp/cwd-secret".into()),
+        output: "output-secret".into(), lines: vec!["line-secret".into()], ..Default::default()
+    });
+    let v = teams(&s);
+    let t = v[0].members[0].task.as_ref().unwrap();
+    assert_eq!((t.text.as_str(), t.last.as_str()), ("字".repeat(200).as_str(), "字".repeat(200).as_str()));
+    // 25 条进度加 1 条「停下来等主控」：只给最近 20 条，旧的在前
+    let m = &v[0].messages;
+    assert_eq!(m.len(), 20);
+    assert!(m.windows(2).all(|w| w[0].id < w[1].id));
+    assert!(m[0].text.starts_with("6字"), "{}", m[0].text);
+    assert_eq!(m[0].text.chars().count(), 200);
+    assert_eq!(m[19].kind, "waiting");
+    let text = serde_json::to_string(&v).unwrap();
+    for private in ["thread", "session", "secret", "acp", "cwd", "token", "key", "/tmp"] {
+        assert!(!text.contains(private), "{private}：{text}");
+    }
+    // 另一个团队各看各的消息
+    s.write(NOW, Origin::cli(), |w| w.team_command(OWNER, &json!({
+        "op": "create", "name": "另一队", "harness": "claude", "session": "other", "host": "desk",
+    }), NEXT_KEY)).unwrap();
+    let v = teams(&s);
+    assert_eq!(v.iter().map(|t| (t.name.as_str(), t.members.len(), t.messages.len())).collect::<Vec<_>>(), [("测试", 1, 20), ("另一队", 0, 0)]);
+}
+
+#[test]
+fn member_model_comes_from_the_profile_then_from_its_machine() {
+    let mut s = fixture();
+    s.write(NOW, Origin::system(), |w| {
+        w.profile_put(&Profile { name: "指定".into(), agent: "claude".into(), model: "opus".into(), ..Default::default() }, "test")?;
+        Ok(())
+    }).unwrap();
+    let team = create(&mut s, None);
+    spawn(&mut s, team, "local", "pc", false);
+    command(&mut s, team, json!({ "op": "spawn", "member": "fixed", "profile": "指定", "host": "pc" }));
+    let models = |s: &Store| teams(s)[0].members.iter().map(|m| (m.model.clone(), m.effort.clone())).collect::<Vec<_>>();
+    let pair = |a: &str, b: &str| (a.to_string(), b.to_string());
+    assert_eq!(models(&s), [pair("", ""), pair("opus", "")], "机器没报过模型：空");
+    s.write(NOW, Origin::cli(), |w| w.host_beat(&HostReport {
+        name: "pc".into(), instance: "process".into(), teams: true,
+        agents: vec![HostAgent { id: "claude".into(), name: "Claude Code".into(), found: true, model: "sonnet".into(), effort: "high".into(), ..Default::default() }],
+        workspace: Some(HostWorkspace { path: "/tmp/work".into(), ..Default::default() }),
+        ..Default::default()
+    }, Some(MACHINE))).unwrap();
+    assert_eq!(models(&s), [pair("sonnet", "high"), pair("opus", "")], "角色填了模型的不用机器上的");
+}

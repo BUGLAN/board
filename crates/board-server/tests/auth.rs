@@ -147,6 +147,8 @@ fn unauthenticated_requests_are_rejected() {
         ("PATCH", "/api/flow/default/main/todo"),
         ("DELETE", "/api/flow/default/main/todo"),
         ("GET", "/api/stream"),
+        ("GET", "/api/teams"),
+        ("GET", "/api/activity"),
         ("GET", "/api/me"),
         ("POST", "/api/auth/logout"),
         ("GET", "/api/tokens"),
@@ -395,6 +397,9 @@ fn tokens_are_for_cli_only() {
         ("DELETE", "/api/card-crons/default/main/1", None),
         ("POST", "/api/card-crons/default/main/1/run", None),
         ("GET", "/api/hosts", None),
+        // 「可视化」的只读视图只给界面：令牌要看团队，用团队密钥走 POST /api/team
+        ("GET", "/api/teams", None),
+        ("GET", "/api/activity", None),
         ("PATCH", "/api/hosts/mbp", Some(json!({ "max": 2 }))),
         ("POST", "/api/hosts/mbp/dirs/clone", Some(json!({ "board": "default/main", "url": "https://example.com/repo.git" }))),
         ("DELETE", "/api/hosts/mbp", None),

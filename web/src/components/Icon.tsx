@@ -24,6 +24,12 @@ const P: Record<string, ReactNode> = {
       <circle cx="7" cy="7" r="1.1" />
     </>
   ),
+  office: (
+    <>
+      <rect x="5" y="3" width="10" height="8" rx="2" />
+      <path d="M8 6.4v1.2M12 6.4v1.2M3 14h14M5 14v3M15 14v3M10 11v3" />
+    </>
+  ),
   prompt: (
     <>
       <path d="M4 4.5h12v8.5H9.5L6 16v-3H4Z" />
