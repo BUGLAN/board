@@ -25,6 +25,7 @@ vi.mock('./office', () => ({
         return fake.waiting;
       },
       busy: false,
+      leaving: new Set<number>(),
       setRoom: () => {},
       sync: (s: OfficeState) => void fake.synced.push(s),
       step: () => {},

@@ -262,9 +262,14 @@ export interface Feed {
   /** 派发 ID → 最近一次工具调用 */
   activity: Map<number, RunActivity>;
   teams: Team[];
-  /** 打开以来每间房最多坐过几个人（自己开的会话不受会话上限管，工位随人数加）：人走了工位留着，房间不会当场缩小、把还在收拾的人挤没 */
+  /** 每间房从有人起最多坐过几个人（自己开的会话不受会话上限管，工位随人数加）：人走了工位留着，房间不会当场缩小、把还在收拾的人挤没 */
   peak?: ReadonlyMap<number, number>;
+  /** 离场的动作还没演完的房间，上一次的样子：先留着，也不缩小 */
+  leaving?: readonly OfficeHost[];
 }
+
+/** 有人的机器：坐着的、待命的，还有排队时已经指定了这台机器的 */
+export const occupied = (workers: OfficeWorker[]): Set<number> => new Set(workers.flatMap(w => w.host ?? []));
 
 /** 有自己开的会话的房间，现在坐着几个人 */
 export function crowded(workers: OfficeWorker[]): Map<number, number> {
@@ -273,24 +278,27 @@ export function crowded(workers: OfficeWorker[]): Map<number, number> {
   return out;
 }
 
-export function officeState({ ws, path, activity, teams, peak }: Feed): OfficeState {
+export function officeState({ ws, path, activity, teams, peak, leaving = [] }: Feed): OfficeState {
   const hosts = ws.hosts ?? [];
   const workers = [
     ...dispatchWorkers(ws.dispatches ?? [], hosts, activity, path),
     ...teams.flatMap(t => t.members.map(m => memberWorker(t, m, path))),
     ...sessionWorkers(ws.agents ?? [], hosts, teams, path),
   ];
-  // 在线的机器都有一间房；掉线、被移除但手上还有人的也留着，人才有地方坐
+  // 有人就只画有人的机器（掉线、被移除的也画，人才有地方坐），一个人都没有才画全部在线的
+  const used = new Set([...occupied(workers), ...leaving.map(r => r.id)]);
   const seated = (id: number) => workers.filter(w => w.host === id && w.state !== 'queued').length;
+  const kept = (id: number) => leaving.find(r => r.id === id)?.seats ?? 0;
   const rooms: OfficeHost[] = hosts
-    .filter(h => h.online || seated(h.id) > 0 || peak?.has(h.id))
-    .map(h => ({ id: h.id, name: h.name, seats: Math.max(h.max, seated(h.id), peak?.get(h.id) ?? 0) }));
+    .filter(h => (used.size ? used.has(h.id) : h.online))
+    .map(h => ({ id: h.id, name: h.name, seats: Math.max(h.max, seated(h.id), peak?.get(h.id) ?? 0, kept(h.id)) }));
   for (const d of ws.dispatches ?? [])
-    if (d.hostId && seated(d.hostId) > 0 && !rooms.some(r => r.id === d.hostId)) rooms.push({ id: d.hostId, name: d.host, seats: seated(d.hostId) });
+    if (d.hostId && used.has(d.hostId) && !rooms.some(r => r.id === d.hostId)) rooms.push({ id: d.hostId, name: d.host, seats: Math.max(1, seated(d.hostId)) });
   for (const t of teams)
     for (const m of t.members) if (!rooms.some(r => r.id === m.hostId)) rooms.push({ id: m.hostId, name: m.host, seats: Math.max(1, seated(m.hostId)) });
   const local = Math.max(seated(LOCAL_ROOM), peak?.get(LOCAL_ROOM) ?? 0);
   if (local) rooms.push({ id: LOCAL_ROOM, name: LOCAL_NAME, seats: local });
+  for (const r of leaving) if (!rooms.some(x => x.id === r.id)) rooms.push(r);
   return {
     hosts: rooms,
     workers,

@@ -77,6 +77,35 @@ describe('派送', () => {
   });
 });
 
+describe('画哪些机器', () => {
+  const three = [host(1, 'a', 2), host(2, 'b', 2), host(3, 'c', 2)];
+  const ids = (s: ReturnType<typeof state>) => s.hosts.map(h => h.id);
+  const mine = (name: string, hostId?: number) => ({ name, agent: 'claude', hostId, checkedAt: 1, dispatched: false, cards: [] }) as unknown as AgentInfo;
+
+  it('一个人都没有：全部在线的', () => {
+    expect(ids(state(ws([...three, host(4, 'd', 2, { online: false })], [])))).toEqual([1, 2, 3]);
+  });
+  it('有人：只画有人的，派发、成员、自己开的会话都算', () => {
+    expect(ids(state(ws(three, [run(1, { hostId: 2, host: 'b' })])))).toEqual([2]);
+    expect(ids(state(ws(three, [run(1)]), [team(1, [member(1, task(7, 'running'), { hostId: 3, host: 'c' })])]))).toEqual([1, 3]);
+    expect(ids(state({ ...ws(three, []), agents: [mine('x', 3), mine('y')] } as Workspace))).toEqual([3, LOCAL_ROOM]);
+  });
+  it('待命的会话、成员也算有人', () => {
+    expect(ids(state({ ...ws(three, []), agents: [mine('x', 2)] } as Workspace))).toEqual([2]);
+    expect(ids(state(ws(three, []), [team(1, [member(1, null)])]))).toEqual([1]);
+  });
+  it('排队的：指定了机器的那台也画，没指定的不算有人', () => {
+    const wait = (id: number, hostId: number) => run(id, { state: 'queued', hostId, host: '', startedAt: null });
+    expect(ids(state(ws(three, [wait(1, 2)])))).toEqual([2]);
+    expect(ids(state(ws(three, [wait(1, 0)])))).toEqual([1, 2, 3]);
+    expect(ids(state(ws(three, [run(1), wait(2, 0)])))).toEqual([1]);
+  });
+  it('还有人在离场的房间留着，不缩小；机器已经被移除的也留着', () => {
+    const s = officeState({ ws: ws(three, [run(1)]), path: 'p/main', activity: none, teams: [], leaving: [{ id: 2, name: 'b', seats: 4 }, { id: 9, name: '旧机器', seats: 1 }] });
+    expect(s.hosts).toEqual([{ id: 1, name: 'a', seats: 2 }, { id: 2, name: 'b', seats: 4 }, { id: 9, name: '旧机器', seats: 1 }]);
+  });
+});
+
 describe('派送的一张卡结束', () => {
   it('只认上次在跑、这次不在的；排队时被取消的不算', () => {
     expect(endedRuns([run(1), run(2), run(3, { state: 'queued' })], [run(2)]).map(d => d.id)).toEqual([1]);
@@ -109,7 +138,7 @@ describe('自己开的会话', () => {
   it('认不出机器、机器被移除的坐「本地会话」；没有这种人就没有这间', () => {
     const s = see([host(1, 'a', 1)], [mine('me'), mine('old', { hostId: 9 })]);
     expect(s.workers.map(w => w.host)).toEqual([LOCAL_ROOM, LOCAL_ROOM]);
-    expect(s.hosts).toEqual([{ id: 1, name: 'a', seats: 1 }, { id: LOCAL_ROOM, name: '本地会话', seats: 2 }]);
+    expect(s.hosts).toEqual([{ id: LOCAL_ROOM, name: '本地会话', seats: 2 }]);
     expect(see([host(1, 'a', 1)], []).hosts).toHaveLength(1);
   });
   it('认不出模型时名牌写 agent，agent 也不知道就写名字', () => {

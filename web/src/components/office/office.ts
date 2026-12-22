@@ -99,6 +99,10 @@ class Office implements OfficeEngine {
     return this.papers.length > 0 || this.fx.length > 0 || [...this.people.values()].some(p => p.on && p.path.length > 0);
   }
 
+  get leaving() {
+    return new Set([...this.people.values()].flatMap(p => (p.gone ? (p.w?.host ?? []) : [])));
+  }
+
   setRoom(i: number) {
     if (!ROOMS[i]) throw new Error(`没有第 ${i} 间办公室`);
     this.room = i;

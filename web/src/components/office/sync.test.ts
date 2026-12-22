@@ -15,16 +15,19 @@ const statuses = [
 const mine = (name: string, ...cards: number[]) => ({ name, agent: 'claude', checkedAt: 1, beatAt: 1, dispatched: false, cards: cards.map(id => ({ id, board: 'p/main', title: `卡 ${id}` })) }) as unknown as AgentInfo;
 const on = (...agents: AgentInfo[]) => ({ ...ws(), agents }) as Workspace;
 
-let calls: { events: OfficeEvent[]; instant: boolean; keys: string[]; seats: number[] }[];
+let calls: { events: OfficeEvent[]; instant: boolean; keys: string[]; seats: number[]; hosts: string[] }[];
 let snaps: Snapshot[];
 let teams: Team[];
 let acts: RunActivity[];
 let record: Dispatch[];
 let place: CardDetail;
 let hidden: boolean;
+/** 引擎里还没走出画面的人在哪几台机器上 */
+let leaving: Set<number>;
+let busy: boolean;
 const src = { teams: vi.fn(async () => teams), activity: vi.fn(async () => acts), cardDispatches: vi.fn(async (_b: string, _c: number) => record), card: vi.fn(async (_b: string, _c: number) => place) };
 const make = () => {
-  const engine = { sync: (s, events, instant) => void calls.push({ events, instant: !!instant, keys: s.workers.map(w => w.key), seats: s.hosts.map(h => h.seats) }) } as Pick<OfficeEngine, 'sync'> as OfficeEngine;
+  const engine = { get leaving() { return leaving; }, get busy() { return busy; }, sync: (s, events, instant) => void calls.push({ hosts: s.hosts.map(h => h.name), events, instant: !!instant, keys: s.workers.map(w => w.key), seats: s.hosts.map(h => h.seats) }) } as Pick<OfficeEngine, 'sync' | 'leaving' | 'busy'> as OfficeEngine;
   return new OfficeSync(engine, src, s => snaps.push(s));
 };
 const go = (ms: number) => vi.advanceTimersByTimeAsync(ms);
@@ -37,6 +40,8 @@ beforeEach(() => {
   acts = [];
   record = [];
   hidden = false;
+  leaving = new Set();
+  busy = false;
   vi.spyOn(document, 'hidden', 'get').mockImplementation(() => hidden);
   Object.values(src).forEach(f => f.mockClear());
 });
@@ -50,7 +55,7 @@ describe('取数', () => {
     const s = make();
     s.push(ws(run(1)), 'p/main');
     await go(0);
-    expect(calls).toEqual([{ events: [], instant: true, keys: ['s:1'], seats: [2] }]);
+    expect(calls).toEqual([{ events: [], instant: true, keys: ['s:1'], seats: [2], hosts: ['a'] }]);
   });
   it('没有在跑的派发时不取工具调用', async () => {
     make().push(ws(run(1, { state: 'queued' })), 'p/main');
@@ -198,14 +203,14 @@ describe('自己开的会话', () => {
     const s = make();
     s.push(on(mine('me/a', 1), mine('me/b')), 'p/main');
     await go(0);
-    expect(calls.at(-1)!.seats).toEqual([2, 2]);
+    expect(calls.at(-1)!.seats).toEqual([2]);
     place = { id: 1, column: 'todo', holder: null, activity: [{ action: 'claim' }, { action: 'lost' }] } as unknown as CardDetail;
     s.push(on(mine('me/b')), 'p/main');
     await go(200);
-    expect(calls.at(-1)).toMatchObject({ events: [{ type: 'end', key: 'a:me/a', outcome: 'crashed', last: true }], keys: ['a:me/b'], seats: [2, 2] });
+    expect(calls.at(-1)).toMatchObject({ events: [{ type: 'end', key: 'a:me/a', outcome: 'crashed', last: true }], keys: ['a:me/b'], seats: [2] });
     s.resume();
     await go(0);
-    expect(calls.at(-1)!.seats).toEqual([2, 1]);
+    expect(calls.at(-1)!.seats).toEqual([1]);
   });
   it('卡片被删了：不演', async () => {
     const s = make();
@@ -215,6 +220,86 @@ describe('自己开的会话', () => {
     s.push(on(mine('me/a')), 'p/main');
     await go(200);
     expect(calls.at(-1)).toMatchObject({ events: [], keys: ['a:me/a'] });
+  });
+});
+
+describe('收房间', () => {
+  const two = (...ds: Dispatch[]) => ({ ...ws(...ds), hosts: [1, 2].map(id => ({ id, name: 'ab'[id - 1], max: 2, online: true, agents: [] })) }) as unknown as Workspace;
+  const b = run(2, { hostId: 2, host: 'b' });
+
+  it('人走了：离场的动作演完才收，不重新取数', async () => {
+    const s = make();
+    s.push(two(run(1), b), 'p/main');
+    await go(0);
+    s.push(two(b), 'p/main');
+    await go(200);
+    expect(calls.at(-1)!.hosts).toEqual(['a', 'b']);
+    leaving = new Set([1]);
+    s.stepped();
+    await go(5000);
+    expect(calls).toHaveLength(2);
+    // 离场途中别的事引起的同步也不收
+    s.push(two(b), 'p/main');
+    await go(200);
+    expect(calls.at(-1)!.hosts).toEqual(['a', 'b']);
+    Object.values(src).forEach(f => f.mockClear());
+    leaving = new Set();
+    s.stepped();
+    await go(0);
+    expect(calls.at(-1)).toMatchObject({ hosts: ['b'], events: [], instant: false });
+    expect(src.teams).not.toHaveBeenCalled();
+    s.stepped();
+    await go(5000);
+    expect(calls).toHaveLength(4);
+  });
+  it('几间房先后空了：等全部静下来一起收，不打断还在走的人', async () => {
+    const s = make();
+    s.push(two(run(1), b), 'p/main');
+    await go(0);
+    s.push(two(b), 'p/main');
+    await go(200);
+    leaving = new Set([1]);
+    s.push(two(), 'p/main');
+    await go(200);
+    // a 的人走完了，b 的还在走
+    leaving = new Set([2]);
+    s.stepped();
+    await go(1000);
+    expect(calls).toHaveLength(3);
+    leaving = new Set();
+    busy = true;
+    s.stepped();
+    await go(1000);
+    s.push(two(b), 'p/main');
+    await go(200);
+    expect(calls.at(-1)!.hosts).toEqual(['a', 'b']);
+    busy = false;
+    s.stepped();
+    await go(0);
+    expect(calls.at(-1)!.hosts).toEqual(['b']);
+  });
+  it('最后一个人走完：回到全部在线的机器', async () => {
+    const s = make();
+    s.push(two(run(1)), 'p/main');
+    await go(0);
+    expect(calls.at(-1)!.hosts).toEqual(['a']);
+    s.push(two(), 'p/main');
+    await go(200);
+    expect(calls.at(-1)!.hosts).toEqual(['a']);
+    s.stepped();
+    await go(0);
+    expect(calls.at(-1)!.hosts).toEqual(['a', 'b']);
+  });
+  it('「本地会话」也一样：人走完才收，收了以后不再留着工位', async () => {
+    const s = make();
+    s.push(on(mine('me/a')), 'p/main');
+    await go(0);
+    s.push(on(), 'p/main');
+    await go(200);
+    expect(calls.at(-1)!.hosts).toEqual(['本地会话']);
+    s.stepped();
+    await go(0);
+    expect(calls.at(-1)!.hosts).toEqual(['a']);
   });
 });
 
@@ -233,7 +318,7 @@ it('团队取不到：写出原因，派送照常，下一轮再取', async () =
 
 it('引擎更新不了：写出原因，保留上一次的内容；数据对了以后恢复', async () => {
   let broken = false;
-  const engine = { sync: () => { if (broken) throw new Error('机器 9 没有房间'); } } as unknown as OfficeEngine;
+  const engine = { leaving: new Set(), sync: () => { if (broken) throw new Error('机器 9 没有房间'); } } as unknown as OfficeEngine;
   const s = new OfficeSync(engine, src, x => snaps.push(x));
   s.push(ws(run(1)), 'p/main');
   await go(0);

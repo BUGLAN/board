@@ -7,7 +7,7 @@
    - 页面看不见时不取；切回来直接摆成现在的样子，不补演中间的事
    ========================================================================== */
 import type { AgentInfo, CardDetail, Dispatch, RunActivity, Team, Workspace } from '../../lib/types';
-import { crowded, dropEvent, droppedCards, endedRuns, endEvent, officeState, sayOf, sessionKey, sessionOf, teamEvents } from './feed';
+import { crowded, dropEvent, droppedCards, endedRuns, endEvent, occupied, officeState, sayOf, sessionKey, sessionOf, teamEvents } from './feed';
 import type { OfficeEngine, OfficeEvent, OfficeState } from './model';
 
 export interface Source {
@@ -40,6 +40,8 @@ export class OfficeSync {
   private runs: Dispatch[] = [];
   private agents: AgentInfo[] = [];
   private peak = new Map<number, number>();
+  /** 没人了、等画面静下来再收的房间 */
+  private closing = new Set<number>();
   private teams: Team[] = [];
   private acts = new Map<number, RunActivity>();
   private said = new Map<number, number>();
@@ -80,6 +82,14 @@ export class OfficeSync {
   resume() {
     this.instant = true;
     if (this.ws) this.push(this.ws, this.path);
+  }
+
+  /** 画面走了一步：有该收的房间，等离场的都走出画面、也没有人在走，再重排一次。
+      重排时正在走的人会直接到终点，别的房间的人离场到一半也会跟着消失，所以要等全部静下来。不用重新取数 */
+  stepped() {
+    if (!this.closing.size || this.engine.busy || this.engine.leaving.size) return;
+    this.closing.clear();
+    this.plan(0);
   }
 
   stop() {
@@ -155,17 +165,23 @@ export class OfficeSync {
       // 卡片、白板被删了：没有这一段可演；算在团队成员头上的会话没有单独的人
       if (r.status === 'fulfilled' && flow && seen.has(sessionKey(d.name))) events.push(dropEvent(d, r.value, flow));
     });
-    if (instant) this.peak.clear();
-    const state = officeState({ ws, path, activity: nextActs, teams: nextTeams, peak: this.peak });
+    const feed = { ws, path, activity: nextActs, teams: nextTeams };
+    const workers = officeState(feed).workers;
+    const now = new Set(workers.map(w => w.key));
+    const here = occupied(workers);
+    // 这一轮才走的，加上之前走的、还没收房间的
+    const leaving = new Set(instant ? [] : [...this.closing, ...this.engine.leaving, ...occupied(this.last.state.workers.filter(w => !now.has(w.key)))]);
+    for (const h of this.peak.keys()) if (instant || !(here.has(h) || leaving.has(h))) this.peak.delete(h);
+    const state = officeState({ ...feed, peak: this.peak, leaving: this.last.state.hosts.filter(h => leaving.has(h.id)) });
+    this.closing = new Set([...leaving].filter(h => !here.has(h)));
     for (const [h, n] of crowded(state.workers)) this.peak.set(h, Math.max(n, this.peak.get(h) ?? 0));
     if (!instant) {
       events.push(...teamEvents(this.teams, nextTeams));
       // 工具调用取得比工作区晚，可能带着工作区里还没有的会话：等下一轮工作区来了再说
-      const here = new Set(state.workers.map(w => w.key));
       for (const a of nextActs.values()) {
         const text = sayOf(a);
         const old = this.acts.get(a.dispatch);
-        if (!text || !here.has(`s:${a.session}`) || (old && old.at >= a.at) || this.now() - (this.said.get(a.session) ?? 0) < SAY_GAP) continue;
+        if (!text || !now.has(`s:${a.session}`) || (old && old.at >= a.at) || this.now() - (this.said.get(a.session) ?? 0) < SAY_GAP) continue;
         this.said.set(a.session, this.now());
         events.push({ type: 'say', key: `s:${a.session}`, text });
       }

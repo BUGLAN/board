@@ -10,7 +10,7 @@ export type Character = 'deepseek' | 'claude' | 'gpt' | 'other';
 /** 坐在工位上时在做什么：由最近一次工具调用决定 */
 export type Work = 'read' | 'edit' | 'run';
 
-/** 一台在线的机器：一间房，`seats` 个工位（同时最多几个会话；正在跑的比上限多时按正在跑的数） */
+/** 要展示的一台机器（有人时只有有人的，都没人时是全部在线的）：一间房，`seats` 个工位（同时最多几个会话；正在跑的比上限多时按正在跑的数） */
 export interface OfficeHost {
   id: number;
   name: string;
@@ -134,6 +134,8 @@ export interface OfficeEngine {
   readonly waiting: number;
   /** 有人在走、任务单在飞、有烟花：界面按 30 帧画，否则 8 帧 */
   readonly busy: boolean;
+  /** 状态里已经没有、还没走出画面的人，原来在哪几台机器上 */
+  readonly leaving: ReadonlySet<number>;
   /** 换一间（rooms.ts 的下标） */
   setRoom(i: number): void;
   /** 同步到最新状态。instant：不演，直接摆到位（刚打开、切回标签页、机器数变了要重新摆） */

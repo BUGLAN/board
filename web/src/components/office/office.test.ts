@@ -197,6 +197,21 @@ describe('派送', () => {
     expect(seat(e, 's:2')).toBe('1-0');
   });
 
+  it('离场的人走出画面之前，报出他原来在哪台机器', () => {
+    for (const outcome of ['review', 'crashed', 'gone'] as const) {
+      const e = open(state([on(1, 1), on(2, 2)]));
+      expect([...e.leaving]).toEqual([]);
+      e.sync(state([on(2, 2)]), [{ type: 'end', key: 's:1', outcome, last: true }]);
+      until(e, () => {
+        expect([...e.leaving]).toEqual(get(e, 's:1') ? [1] : []);
+        return !get(e, 's:1');
+      });
+      // 收了那间房，剩下的人还坐着
+      e.sync(state([on(2, 2)], [host(2, 6)]), []);
+      expect(seat(e, 's:2')).toBe('2-0');
+    }
+  });
+
   it('异常退出但会话还在：缓过来接着坐着', () => {
     const e = open(state([on(1, 1)]));
     e.sync(state([on(1, 1)]), [{ type: 'end', key: 's:1', outcome: 'crashed', last: false }]);
