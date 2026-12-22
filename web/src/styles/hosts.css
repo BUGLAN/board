@@ -281,6 +281,8 @@ button.hp-cid.link:hover { color: var(--text); background: var(--surface-3); }
   background: radial-gradient(100% 74px at 50% -14px, color-mix(in srgb, var(--ac) 26%, transparent), transparent), linear-gradient(180deg, var(--panel-a), var(--panel-b));
   box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--ac) 24%, var(--panel-line)), inset 0 1px 0 color-mix(in srgb, var(--ac) 42%, var(--panel-edge)), 0 12px 24px -18px color-mix(in srgb, var(--ac) 70%, var(--black));
 }
+/* 洒着 agent 色的地方，次要文字深一档才看得清 */
+.hp-sess.on :is(.hp-sess-agent, .hp-sess-t, .hp-cid, .hp-sess-n) { color: var(--text-2); }
 /* 空位：压进去的空槽，不抢在跑的注意力 */
 .hp-sess.empty { background: var(--well); box-shadow: var(--well-shadow); }
 .hp-sess.empty .hp-sess-head b { color: var(--text-3); }
@@ -1082,8 +1084,8 @@ button.hp-cid.link:hover { color: var(--text); background: var(--surface-3); }
 .sd-span {
   position: absolute; top: 0; bottom: 0; display: flex; align-items: center; justify-content: center; min-width: 4px; border-radius: var(--r-xs); cursor: grab;
   /* 接单的时段：凹槽里一段通着电的灯带 */
-  --sc: color-mix(in srgb, var(--ok) 62%, var(--black));
-  background: linear-gradient(180deg, color-mix(in srgb, var(--sc) 82%, var(--white)), var(--sc) 55%); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--ok) 55%, transparent), 0 0 14px -2px color-mix(in srgb, var(--ok) var(--glow-k), transparent);
+  --sc: color-mix(in srgb, var(--ok) 54%, var(--black));
+  background: linear-gradient(180deg, color-mix(in srgb, var(--sc) 88%, var(--white)), var(--sc) 45%); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--ok) 55%, transparent), 0 0 14px -2px color-mix(in srgb, var(--ok) var(--glow-k), transparent);
   transition: filter var(--dur-1);
 }
 .sd-span:hover { filter: brightness(1.08); }

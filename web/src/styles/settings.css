@@ -66,7 +66,7 @@
 
 /* 分段控件：一道凹槽，里面一块实体滑块。滑块画在 .seg-pill 的 ::before 上：外层的 transform 由组件写位置，按下的缩放不能和它混在一起 */
 .segmented { position: relative; display: inline-flex; padding: 3px; border-radius: var(--r-sm); background: var(--well); box-shadow: var(--well-shadow); }
-.segmented button { position: relative; z-index: 1; height: 26px; padding: 0 13px; border-radius: var(--r-xs); font-size: var(--fs-md); color: var(--text-3); transition: color var(--dur-2), transform var(--dur-1) var(--ease-out); white-space: nowrap; }
+.segmented button { position: relative; z-index: 1; height: 26px; padding: 0 13px; border-radius: var(--r-xs); font-size: var(--fs-md); color: var(--text-2); transition: color var(--dur-2), transform var(--dur-1) var(--ease-out); white-space: nowrap; }
 .segmented button.on { color: var(--text); font-weight: 500; }
 .segmented button:hover:not(.on, :disabled) { color: var(--text); }
 .segmented button:active:not(:disabled) { transform: scale(.95); }
