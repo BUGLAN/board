@@ -124,6 +124,35 @@ describe('办公室', () => {
     expect(box.querySelector('.of-tag')).toBeNull();
     expect(box.querySelector('.of-info')).toBeNull();
   });
+  it('放大按钮：全屏整个页面，办公室盖住顶栏；Esc（浏览器退出全屏）后还原，关掉办公室时一起退出', async () => {
+    let el: Element | null = null;
+    const change = (to: Element | null) => async () => {
+      el = to;
+      document.dispatchEvent(new Event('fullscreenchange'));
+    };
+    const enter = vi.fn(change(document.documentElement));
+    const exit = vi.fn(change(null));
+    Object.defineProperty(document, 'fullscreenElement', { configurable: true, get: () => el });
+    Object.assign(document, { exitFullscreen: exit });
+    Object.assign(document.documentElement, { requestFullscreen: enter });
+    const btn = () => box.querySelector<HTMLButtonElement>('.of-full')!;
+    const full = () => box.querySelector('.of-root')!.classList.contains('is-full');
+    await draw();
+    expect([full(), btn().getAttribute('aria-label')]).toEqual([false, '全屏']);
+    await act(async () => btn().click());
+    expect([enter.mock.calls.length, full(), btn().getAttribute('aria-label')]).toEqual([1, true, '退出全屏']);
+    // Esc 由浏览器处理，页面只收到 fullscreenchange
+    await act(change(null));
+    expect(full()).toBe(false);
+    await act(async () => btn().click());
+    await act(async () => btn().click());
+    expect([exit.mock.calls.length, full()]).toEqual([1, false]);
+    await act(async () => btn().click());
+    await act(async () => root.unmount());
+    expect([exit.mock.calls.length, el]).toEqual([2, null]);
+    root = createRoot(box);
+    for (const [o, k] of [[document, 'fullscreenElement'], [document, 'exitFullscreen'], [document.documentElement, 'requestFullscreen']] as const) delete (o as unknown as Record<string, unknown>)[k];
+  });
   it('每次打开换一间，不和上一间相同', async () => {
     const seen: number[] = [];
     for (let i = 0; i < 12; i++) {

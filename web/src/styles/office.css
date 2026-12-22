@@ -51,6 +51,15 @@
 .of-stage { position: relative; flex: none; margin: auto; }
 .of-stage canvas { display: block; }
 
+/* 全屏：铺满整页，盖住顶栏（20）和它下面的提示条（21）；弹窗挂在 body 上，仍在上面 */
+.of-root.is-full { position: fixed; inset: 0; z-index: 30; }
+.of-root.is-full .of-wrap { margin: 0; border: 0; border-radius: 0; }
+/* 放大按钮：固定在右上角，不跟着画面滚。底色同名牌，垫在任何房间上都看得清 */
+.of-full { position: absolute; right: 24px; top: 10px; z-index: 1; display: grid; place-items: center; width: 32px; height: 32px; border-radius: var(--r-sm); background: var(--of-tag-dim); color: var(--of-tag-text); transition: background-color var(--dur-2) var(--ease-out); }
+.of-full:hover { background: var(--of-tag); }
+.of-full svg { width: 18px; height: 18px; }
+.of-root.is-full .of-full { right: 10px; }
+
 /* ---------------- 人：名牌、气泡、点击区 ---------------- */
 /* 靠边的气泡会伸出画面：剪掉，不撑出滚动范围 */
 .of-tags { position: absolute; inset: 0; isolation: isolate; overflow: clip; pointer-events: none; }

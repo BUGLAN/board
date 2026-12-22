@@ -17,8 +17,9 @@ import { shownCols } from '../../lib/sort';
 import type { BoardSnapshot, Label, Status } from '../../lib/types';
 import { cx, pref, reduceMotion } from '../../lib/util';
 import { colCount, onRuns, serverNow, useData } from '../../store/data';
-import { openSession, useUI } from '../../store/ui';
+import { openSession, toastError, useUI } from '../../store/ui';
 import { useNow } from '../bits';
+import { Icon } from '../Icon';
 import { characterOf, doingText, LOCAL_ROOM, usedSeats } from './feed';
 import type { OfficeActor, OfficeWorker } from './model';
 import { createOffice } from './office';
@@ -45,6 +46,23 @@ function useNight() {
   return night;
 }
 
+/** 全屏的是整个页面，办公室再盖住顶栏和侧栏（.of-root.is-full）：只全屏办公室的话，点开的卡片详情、过程弹窗在它外面，看不到。
+    Esc 退出由浏览器处理，这里只跟着 fullscreenchange 走 */
+function useFull() {
+  const [full, set] = useState(false);
+  useEffect(() => {
+    const sync = () => set(!!document.fullscreenElement);
+    document.addEventListener('fullscreenchange', sync);
+    return () => {
+      document.removeEventListener('fullscreenchange', sync);
+      // 办公室没了（换白板、窗口窄成手机布局）：不把别的页面留在全屏里
+      if (document.fullscreenElement) document.exitFullscreen().catch(toastError);
+    };
+  }, []);
+  const toggle = () => void (full ? document.exitFullscreen() : document.documentElement.requestFullscreen()).catch(toastError);
+  return [full, toggle] as const;
+}
+
 /** 画面缩小到这个倍数以下字和人就看不清了：再窄就横向滚动 */
 const MIN_ZOOM = 1.25;
 
@@ -67,6 +85,7 @@ function Office({ board, f, labels, hit, room }: Props & { room: number }) {
   const [engine] = useState(() => createOffice(room, reduceMotion()));
   const [snap, setSnap] = useState<Snapshot | null>(null);
   const night = useNight();
+  const [full, toggleFull] = useFull();
   const ws = useData(s => s.ws)!;
   const path = board.path;
 
@@ -192,7 +211,7 @@ function Office({ board, f, labels, hit, room }: Props & { room: number }) {
 
   const who = engine.actors.find(a => a.key === sel) ?? null;
   return (
-    <div className="of-root">
+    <div className={cx('of-root', full && 'is-full')}>
       <div className="of-wrap" ref={wrap} style={{ ['--of-bg' as string]: night ? `color-mix(in srgb, ${ROOMS[room].skirt} 48%, #16183e)` : ROOMS[room].skirt }}>
         <div className="of-stage" style={{ width: plan.W * z, height: plan.H * z }}>
           <canvas ref={canvas} style={{ width: plan.W * z, height: plan.H * z }} role="img" aria-label={`像素办公室：${ROOMS[room].name}`} />
@@ -229,6 +248,9 @@ function Office({ board, f, labels, hit, room }: Props & { room: number }) {
           </a>
         </div>
       </div>
+      <button type="button" className="of-full" title={full ? '退出全屏（Esc）' : '全屏'} aria-label={full ? '退出全屏' : '全屏'} onClick={toggleFull}>
+        <Icon name={full ? 'shrink' : 'fit'} />
+      </button>
       {snap?.error && (
         <div className="of-error" role="status">
           {snap.error}
