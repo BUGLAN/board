@@ -74,7 +74,7 @@ export function NameChips({ names }: { names: string[] }) {
 export function Slots({ h, ws }: { h: HostInfo; ws: Workspace | null }) {
   const running = (ws?.dispatches ?? []).filter(d => d.state === 'running' && d.host === h.name);
   return (
-    <span className={cx('pf-slots', !h.online && 'off')}>
+    <span className={cx('pf-slots', !h.online && 'off')} style={{ ['--n' as string]: h.max }}>
       {Array.from({ length: h.max }, (_, i) => {
         const d = running[i];
         return <i key={i} className={cx(d && 'on')} style={d ? { ['--c' as string]: metaColor(d.agent) ?? 'var(--text-3)' } : undefined} title={d ? `${d.profileName || d.agentLabel} · #${d.card} ${d.title}` : '空位'} />;

@@ -240,7 +240,7 @@ export function Division() {
             </div>
             {hosts.length === 0 && <p className="pf-dim pfa-none">还没有机器</p>}
             {hosts.map(h => (
-              <div key={h.id} data-k={`h${h.id}`} className={cx('pfa-host', !h.online && 'off')}>
+              <div key={h.id} data-k={`h${h.id}`} className={cx('pfa-host', !h.online && 'off')} title={h.name}>
                 <OsGlyph os={h.os} small />
                 <b>{h.name}</b>
                 <Slots h={h} ws={ws} />

@@ -317,16 +317,15 @@ function metaText(data: Milestones, page: MsKey, s: Summary, start: number | nul
   return [`${dateTime(v.releasedAt)} 发版`, start != null ? `距上一版 ${gap(v.releasedAt - start)}` : '第一个版本', `${v.commits.length} 个提交`].join(' · ');
 }
 
-/** 进度条：实色段只画做完的比例，待审核用同色的浅色接在后面；其余是底色（default/main#754） */
+/** 进度条：实色段只画做完的比例；等人处理的状态各用自己状态色的浅色接在后面，和下面的图例对得上；其余是底色（default/main#754） */
 export function Bar({ s }: { s: Summary }) {
   const review = s.byStatus.filter(x => x.role === 'review');
-  const nReview = review.reduce((a, x) => a + x.n, 0);
   const color = statusColor(s.byStatus.find(x => x.role === 'done')?.color ?? 'done');
   const pct = (n: number) => `${s.total ? (n / s.total) * 100 : 0}%`;
   return (
     <div className="msp-bar" role="img" aria-label={`完成 ${s.done} / ${s.total}`} style={{ ['--dc' as string]: color }}>
       {s.done > 0 && <i className="msp-bar-done" style={{ width: pct(s.done) }} title={`完成 ${s.done}`} />}
-      {nReview > 0 && <i className="msp-bar-review" style={{ width: pct(nReview) }} title={review.map(x => `${x.name} ${x.n}`).join(' · ')} />}
+      {review.map(x => x.n > 0 && <i key={x.name} className="msp-bar-review" style={{ width: pct(x.n), ['--rc' as string]: statusColor(x.color) }} title={`${x.name} ${x.n}`} />)}
     </div>
   );
 }

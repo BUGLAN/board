@@ -5,7 +5,7 @@
 /* ---------------- 顶栏切换器：白板分组 ---------------- */
 .pj-sep { color: var(--text-4); font-weight: 300; }
 .pj-board { font-weight: 500; color: var(--text-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.project-switch { max-width: 380px; }
+.project-switch { max-width: min(380px, 34vw); }
 .pj-menu { width: 380px; }
 .pj-group { display: flex; align-items: center; gap: var(--sp-4); padding: 10px 10px 4px; font-size: var(--fs-sm); }
 .pj-group b { font-weight: 600; }
@@ -43,6 +43,8 @@
 
 @media (max-width: 760px) {
   .pj-sep, .pj-board { display: none; }
+  .topbar-left { min-width: 0; }
+  .project-switch { max-width: 100%; }
   .pj-menu { width: auto; }
 }
 
@@ -72,7 +74,7 @@
 /* 默认单行：标题 + 截断的句子摘要，不再一次堆四段长句 */
 .ctx .qp-item { display: flex; flex-direction: row; align-items: baseline; gap: var(--sp-4); height: auto; padding: 6px 9px; }
 .ctx button.qp-item[data-do] { height: auto; align-items: baseline; gap: var(--sp-4); padding: 6px 9px; }
-.qp-title { flex: none; font-size: var(--fs-md); font-weight: 550; color: var(--text); white-space: nowrap; }
+.qp-title { flex: none; font-size: var(--fs-md); font-weight: 600; color: var(--text); white-space: nowrap; }
 .ctx .qp-text { display: block; flex: 1; min-width: 0; font-family: var(--f-mono); font-size: var(--fs-xs); line-height: 1.6; color: var(--text-3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .qp-labels { border-top: 1px solid var(--line); margin-top: 4px; padding-top: 9px; }
 .ctx .qp-item.qp-labels { flex-direction: column; align-items: stretch; gap: var(--sp-2); }

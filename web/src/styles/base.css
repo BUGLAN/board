@@ -245,7 +245,7 @@ kbd, .kbd {
 }
 
 /* ---- 加载编排 ---- */
-.enter { opacity: 0; animation: enter-up var(--dur-4) var(--ease-out) forwards; animation-delay: calc(var(--i, 0) * 70ms + 80ms); }
+.enter { opacity: 0; animation: enter-up var(--dur-4) var(--ease-out) forwards; animation-delay: min(calc(var(--i, 0) * 40ms + 40ms), 240ms); }
 @keyframes enter-up {
   from { opacity: 0; transform: translateY(14px); filter: blur(6px); }
   to { opacity: 1; transform: none; filter: none; }

@@ -100,7 +100,7 @@
 .gt-card:active { transform: translateY(0); }
 .gt-card:focus-visible { outline-offset: 2px; }
 .gt-id { flex: none; min-width: 34px; font-size: var(--fs-sm); font-weight: 600; color: var(--text-3); }
-.gt-title { flex: 1; min-width: 0; font-size: var(--fs-base); font-weight: 550; color: var(--text); overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.gt-title { flex: 1; min-width: 0; font-size: var(--fs-base); font-weight: 500; color: var(--text); overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .gt-title code { font-family: var(--f-mono); font-size: var(--fs-code); padding: 0 .3em; border-radius: var(--r-xs); background: var(--surface-3); }
 .gt-tags { display: flex; align-items: center; gap: var(--sp-3); flex: none; }
 .gt-board { display: inline-flex; align-items: center; height: 20px; padding: 0 7px; border-radius: var(--r-xs); font-size: var(--fs-xs); color: var(--text-2); background: var(--surface-3); white-space: nowrap; }

@@ -715,7 +715,7 @@ function BoardSide() {
           </button>
         </Tip>
       </header>
-      <SideFilter value={filter} onChange={setFilter} placeholder="筛选卡片：标题、描述、#ID、agent" />
+      <SideFilter value={filter} onChange={setFilter} placeholder="筛选标题、描述、#ID、agent" />
       <div className="side-scroll">
         <Section id="labels" title="标签" n={cur ? shown.length : 'loading'} closed={closed.has('labels')} onToggle={toggle} action={cur && <SideSelect />}>
           {cur && (board || !shown.length) ? (

@@ -369,31 +369,33 @@ function Body({ card: c, on, loading, error }: { card: Detail; on: boolean; load
           </button>
         </Tip>
       </div>      <div className="d-grid">
-        <div className="d-main" ref={mainRef}>
-          <section className="d-section" style={{ ['--i' as string]: 0 }}>
-            <TitleEditor card={c} locked={locked} busy={saving} />
-            <div className="d-meta">
-              <span>
-                由 <b>{actorName(creator)}</b> 创建于 <b>{ago(c.createdAt, now)}</b>
-              </span>
-              <span>
-                最近更新 <b>{ago(c.updatedAt, now)}</b>
-              </span>
-            </div>
-            <CardLabels card={c} saving={saving} />
-            <SplitLinks card={c} />
-          </section>
-          <CardNext card={c.id} live={on} />
-          <DispatchNote board={useData.getState().path} card={c.id} live={on} />
-          <DispatchHistory board={useData.getState().path} card={c.id} />
-          <ClaimPart card={c} on={on} busy={saving} />
-          <section className="d-section" data-part="desc" style={{ ['--i' as string]: 2 }}>
-            <DescEditor card={c} locked={locked} busy={saving} />
-          </section>
-          {!!c.attachments?.length && <Attachments list={c.attachments} />}
-          {/* 描述里引用了附件：附件列表多半不空，先占位 */}
-          {loading && c.body.includes('/api/files/') && <AttachmentsSkeleton />}
-          {/* 底部操作栏：左边删除（不可恢复写在二次确认框里），右边「移动到」（拖拽的快捷方式） */}
+        <div className="d-left">
+          <div className="d-main" ref={mainRef}>
+            <section className="d-section" style={{ ['--i' as string]: 0 }}>
+              <TitleEditor card={c} locked={locked} busy={saving} />
+              <div className="d-meta">
+                <span>
+                  由 <b>{actorName(creator)}</b> 创建于 <b>{ago(c.createdAt, now)}</b>
+                </span>
+                <span>
+                  最近更新 <b>{ago(c.updatedAt, now)}</b>
+                </span>
+              </div>
+              <CardLabels card={c} saving={saving} />
+              <SplitLinks card={c} />
+            </section>
+            <CardNext card={c.id} live={on} />
+            <DispatchNote board={useData.getState().path} card={c.id} live={on} />
+            <DispatchHistory board={useData.getState().path} card={c.id} />
+            <ClaimPart card={c} on={on} busy={saving} />
+            <section className="d-section" data-part="desc" style={{ ['--i' as string]: 2 }}>
+              <DescEditor card={c} locked={locked} busy={saving} />
+            </section>
+            {!!c.attachments?.length && <Attachments list={c.attachments} />}
+            {/* 描述里引用了附件：附件列表多半不空，先占位 */}
+            {loading && c.body.includes('/api/files/') && <AttachmentsSkeleton />}
+          </div>
+          {/* 底部操作栏（不跟内容滚，描述再长也一直看得到）：左边删除（不可恢复写在二次确认框里），右边「移动到」（拖拽的快捷方式） */}
           <div className="d-actions">
             <button
               className="btn sm danger"
@@ -1486,7 +1488,7 @@ function ActivityItem({ a, card, now, fresh }: { a: Activity; card: number; now:
         {name} {run ? run[1] + run[5] : a.text} {time}
         {run && (
           <span className={cx('run-chip', a.action === 'lost' && 'bad')}>
-            第 {run[2]} 次 · {run[3] ?? ''}
+            第 {run[2]} 次 · {run[3] ? '约 ' : ''}
             {run[4]}
           </span>
         )}

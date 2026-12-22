@@ -508,10 +508,10 @@ body.tile-moving .ct-pop, body.is-dragging .ct-pop { display: none; }
 .wf-node:hover { box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--c) 55%, transparent), 0 0 0 3px color-mix(in srgb, var(--c) 12%, transparent); }
 .wf-node.open { box-shadow: inset 0 0 0 1.5px var(--c), 0 0 0 4px color-mix(in srgb, var(--c) 16%, transparent); }
 .wf-node.lift { cursor: grabbing; transform: translateY(-2px) scale(1.06); z-index: 3; box-shadow: inset 0 0 0 1.5px var(--c), var(--shadow-2); }
-.wf-node b { font-family: var(--f-mono); font-size: var(--fs-xs); font-weight: 500; opacity: .7; }
+.wf-node b { font-family: var(--f-mono); font-size: var(--fs-xs); font-weight: 500; opacity: .9; }
 .wf-dot { width: 9px; height: 9px; border-radius: var(--r-hair); background: var(--c); flex: none; box-shadow: 0 0 0 3px color-mix(in srgb, var(--c) 22%, transparent); }
 /* 角色图标（可领取、锁定、终点、错误节点、交审）跟节点的字同色、和计数同一档浓度，不用品牌色、警示色（default/main#754） */
-.wf-glyph { display: inline-grid; place-items: center; margin-left: -2px; opacity: .7; }
+.wf-glyph { display: inline-grid; place-items: center; margin-left: -2px; opacity: .9; }
 .wf-glyph svg { width: 12px; height: 12px; }
 .wf-input { width: 9em; height: 22px; padding: 0 2px; border: 0; outline: none; background: transparent; font: inherit; color: var(--text); caret-color: var(--brand); }
 .wf-input::placeholder { color: var(--text-3); font-weight: 400; }
@@ -524,7 +524,7 @@ body.tile-moving .ct-pop, body.is-dragging .ct-pop { display: none; }
 /* 「标签设置」在「白板设置」左边：两个按钮挨着排在末尾。工作流条窄的时候只留图标（名字在悬停提示里），不挤工作流图 */
 .wf-labels + .wf-settings, .wf-crons + .wf-labels { margin-left: 2px; }
 .wf-graph { container-type: inline-size; }
-@container (max-width: 900px) {
+@container (max-width: 980px) {
   .wf-settings { width: 30px; padding: 0; justify-content: center; }
   .wf-settings .t { display: none; }
 }
@@ -533,6 +533,10 @@ body.tile-moving .ct-pop, body.is-dragging .ct-pop { display: none; }
 .wf-graph { align-items: flex-start; padding: 8px 8px 8px 14px; }
 .wf-graph .wf-label { height: 30px; display: flex; align-items: center; position: relative; top: 4px; }
 .wf-scroll { flex: 1; min-width: 0; overflow-x: auto; overflow-y: hidden; padding: 4px 8px 4px 2px; }
+/* 放不下、还能横向滚动的那一边淡出（FlowBar 按滚动位置写 data-more），看得出后面还有 */
+.wf-scroll[data-more="right"] { -webkit-mask-image: linear-gradient(to left, transparent, var(--black) 40px); mask-image: linear-gradient(to left, transparent, var(--black) 40px); }
+.wf-scroll[data-more="left"] { -webkit-mask-image: linear-gradient(to right, transparent, var(--black) 40px); mask-image: linear-gradient(to right, transparent, var(--black) 40px); }
+.wf-scroll[data-more="both"] { -webkit-mask-image: linear-gradient(to right, transparent, var(--black) 40px calc(100% - 40px), transparent); mask-image: linear-gradient(to right, transparent, var(--black) 40px calc(100% - 40px), transparent); }
 .wf-canvas { position: relative; }
 .wf-pos { position: absolute; transition: left var(--dur-3) var(--spring-soft), top var(--dur-3) var(--spring-soft); }
 .wf-pos .wf-node { z-index: 1; }
@@ -693,8 +697,8 @@ body.tile-moving .ct-pop, body.is-dragging .ct-pop { display: none; }
 
 /* 项目设置（components/ProjectSettings.tsx）：和白板设置同一种弹窗，单栏 */
 .ps-modal .d-grid.ps-grid { grid-template-columns: minmax(0, 1fr); }
-/* 滚动容器 .d-main 占满弹窗宽度，滚动条落在弹窗右边缘（default/main#736）；居中限宽放在里面的内容上 */
-.ps-modal .d-main.ps-main > * { width: 100%; max-width: 720px; margin-left: auto; margin-right: auto; }
+/* 滚动容器 .d-main 占满弹窗宽度，滚动条落在弹窗右边缘（default/main#736）；限宽放在里面的内容上，靠左、和弹窗标题对齐 */
+.ps-modal .d-main.ps-main > * { width: 100%; max-width: 764px; }
 /* 「在左侧项目面板显示」：普通设置行的文字量级，标准小号开关放右边 */
 .ps-show { display: flex; align-items: flex-start; gap: var(--sp-7); padding: 2px 0; }
 .ps-show-copy { display: flex; flex: 1; flex-direction: column; gap: var(--sp-1); min-width: 0; }

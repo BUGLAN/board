@@ -239,7 +239,7 @@
 .ag-nav { gap: 0; }
 .ag-nav-g { display: flex; flex-direction: column; gap: var(--sp-1); margin-bottom: 10px; }
 .ag-nav-h { padding: 6px 10px 4px; font: 600 var(--fs-xs) var(--f-mono); letter-spacing: .06em; color: var(--text-3); }
-.ag-nav .sn-item { width: 100%; border: 0; background: none; text-align: left; cursor: pointer; font-family: inherit; }
+.ag-nav .sn-item { width: 100%; text-align: left; cursor: pointer; font-family: inherit; }
 .ag-nav .sn-item > span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 /* 手机上没有侧栏：页头放一个选择框换节；桌面上不显示 */
 .input.sel.ag-pick { display: none; }

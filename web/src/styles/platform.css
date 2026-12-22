@@ -43,7 +43,7 @@ html[data-titlebar="custom"] .topbar { padding-right: 0; }
 }
 @media (max-width: 960px) {
   .search-label { display: none; }
-  .search-trigger { flex: none; width: auto; margin: 0 0 0 auto; padding: 0 8px; }
+  .search-trigger { flex: none; width: auto; min-width: 0; margin: 0 0 0 auto; padding: 0 8px; }
   .topbar-right { flex: none; }
 }
 
@@ -157,9 +157,9 @@ html[data-titlebar="custom"] .topbar { padding-right: 0; }
   .d-head > .icon-btn svg { width: 20px; height: 20px; }
   .d-more > .icon-btn { width: 44px; height: 44px; }
   .d-more > .icon-btn svg { width: 20px; height: 20px; }
-  .d-grid { display: block; }
+  .d-grid, .d-left { display: block; }
   .d-main { overflow: visible; padding-top: 4px; }
-  .d-main .d-actions { margin: 22px 18px 0; }
+  .d-left > .d-actions { margin: 22px 18px 0; padding: 14px 0 0; }
   .d-side { border-left: 0; background: transparent; margin-top: 10px; }
   .d-split { display: none; }
   .d-activity { overflow: visible; }
@@ -174,7 +174,7 @@ html[data-titlebar="custom"] .topbar { padding-right: 0; }
   .drawer.dragging { transition: none; }
   .drawer-grab { display: grid; place-items: center; height: 22px; flex: none; cursor: grab; touch-action: none; }
   .drawer-grab i { width: 38px; height: 5px; border-radius: 999px; background: var(--line-3); }
-  .d-section, .d-actions { padding-left: 18px; padding-right: 18px; }
+  .d-section { padding-left: 18px; padding-right: 18px; }
   /* 白板设置：预览放在上面，排序依据的选择框和方向折到第二行 */
   .bs-modal .d-grid { display: flex; flex-direction: column; flex: none; }
   .bs-modal .d-grid > * { flex-shrink: 0; }

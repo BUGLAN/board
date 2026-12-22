@@ -40,6 +40,17 @@ describe('里程碑进度条只按完成比例画实色（default/main#754）', 
     expect(host.querySelectorAll('.msp-bar > i')).toHaveLength(1);
   });
 
+  it('两个等人处理的状态各画一段，颜色是各自的状态色', () => {
+    const s = sum(1, 3, 6);
+    s.byStatus.push({ name: '需人工校验', color: 'doing', role: 'review', n: 2 });
+    s.total += 2;
+    act(() => root.render(<Bar s={s} />));
+    const segs = [...host.querySelectorAll<HTMLElement>('.msp-bar-review')];
+    expect(segs.map(x => x.title)).toEqual(['待审核 3', '需人工校验 2']);
+    expect(segs.map(x => x.style.width)).toEqual([`${(3 / 12) * 100}%`, `${(2 / 12) * 100}%`]);
+    expect(segs[0].style.getPropertyValue('--rc')).not.toBe(segs[1].style.getPropertyValue('--rc'));
+  });
+
   it('完成的比例是实色段的宽度，待办不画', () => {
     act(() => root.render(<Bar s={sum(5, 0, 5)} />));
     expect(host.querySelector<HTMLElement>('.msp-bar-done')!.style.width).toBe('50%');

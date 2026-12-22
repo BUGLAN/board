@@ -96,7 +96,7 @@
 }
 .side-filter:focus-within { box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--brand) 55%, transparent), 0 0 0 3px var(--brand-soft); color: var(--text-2); }
 .side-filter svg { width: 14px; height: 14px; }
-.side-filter input { flex: 1; min-width: 0; align-self: stretch; border: 0; background: transparent; font-size: var(--fs-md); }
+.side-filter input { flex: 1; min-width: 0; align-self: stretch; border: 0; background: transparent; font-size: var(--fs-md); text-overflow: ellipsis; }
 .side-filter input::placeholder { color: var(--text-3); }
 .filter-clear { width: 24px; height: 24px; border-radius: var(--r-xs); color: var(--text-3); font-size: var(--fs-lg); line-height: 1; opacity: 0; pointer-events: none; transition: opacity var(--dur-2), background-color var(--dur-2); }
 .side-filter.has-value .filter-clear { opacity: 1; pointer-events: auto; }
@@ -166,8 +166,8 @@
 /* ---------------- 侧栏：项目树（项目 Tab；点项目 / 白板选时间轴的范围） ---------------- */
 .pt-proj + .pt-proj { margin-top: 2px; }
 .pt-row {
-  position: relative; display: flex; align-items: center; gap: var(--sp-4); width: 100%; min-height: 32px; padding: 4px 8px 4px 10px;
-  font-size: var(--fs-md); color: var(--text-2); text-align: left; cursor: pointer; border-radius: 0; outline-offset: -2px;
+  position: relative; display: flex; align-items: center; gap: var(--sp-4); width: calc(100% - 16px); min-height: 32px; margin: 0 8px; padding: 4px 8px;
+  font-size: var(--fs-md); color: var(--text-2); text-align: left; cursor: pointer; border-radius: var(--r-sm); outline-offset: -2px;
   transition: background-color var(--dur-1), color var(--dur-1);
 }
 .pt-row:hover { background: color-mix(in srgb, var(--text) 5%, transparent); color: var(--text); }
@@ -186,16 +186,14 @@
 .pt-children { display: grid; grid-template-rows: 1fr; transition: grid-template-rows var(--dur-3) var(--ease-out); }
 .pt-children > div { overflow: hidden; min-height: 0; }
 .pt-proj.closed .pt-children { grid-template-rows: 0fr; }
-.pt-row.brd { padding-left: 34px; }
-.pt-row.brd::before { content: ""; position: absolute; left: 20px; top: 0; bottom: 0; width: 1px; background: var(--line-2); }
+.pt-row.brd { padding-left: 32px; }
+.pt-row.brd::before { content: ""; position: absolute; left: 17px; top: 0; bottom: 0; width: 1px; background: var(--line-2); }
 .pt-bic { width: 18px; height: 18px; display: grid; place-items: center; color: var(--pc); flex: none; }
 .pt-bic svg { width: 15px; height: 15px; }
-.pt-row.brd.current { background: color-mix(in srgb, var(--pc) 13%, transparent); color: var(--text); box-shadow: inset 2px 0 0 var(--pc); }
 .pt-row.brd.current .nm { font-weight: 600; }
 /* 收起 / 展开只在箭头上：点整行是选范围 */
 .pt-chev { flex: none; display: grid; place-items: center; width: 18px; height: 18px; margin: 0 -2px; border-radius: var(--r-xs); color: var(--text-3); }
 .pt-chev:hover { background: var(--surface-3); color: var(--text); }
-.pt-row.proj.current { background: color-mix(in srgb, var(--pc) 13%, transparent); box-shadow: inset 2px 0 0 var(--pc); }
 
 /* ---------------- 未整理：空状态的插图（「未整理」页） ---------------- */
 .ie-art { position: relative; width: 64px; height: 50px; margin-bottom: 8px; }
@@ -272,8 +270,8 @@
 .pj-menu {
   position: fixed; z-index: 260; width: 360px; max-height: min(460px, calc(100dvh - 90px));
   display: flex; flex-direction: column; overflow: hidden;
-  border-radius: var(--r-md); background: var(--glass-strong);
-  backdrop-filter: blur(28px) saturate(1.5); -webkit-backdrop-filter: blur(28px) saturate(1.5);
+  /* 不透明底：菜单在顶栏里，顶栏自己带 backdrop-filter，菜单再写模糊只能模糊到顶栏，半透明底会把下面的卡片文字透出来 */
+  border-radius: var(--r-md); background: var(--surface);
   box-shadow: inset 0 0 0 1px var(--line-2), var(--shadow-3);
   opacity: 0; transform: translateY(-6px) scale(.98); transform-origin: top left; pointer-events: none; visibility: hidden;
   transition: opacity var(--dur-2) var(--ease-out), transform var(--dur-3) var(--spring-soft), visibility 0s linear var(--dur-2);
@@ -344,7 +342,6 @@
 @media (max-width: 760px) {
   .brand-name { display: none; }
   .brand-slash { display: none; }
-  .project-switch { max-width: 52vw; }
   /* 切换器的位置写在内联样式里（跟着按钮），手机上改成左右贴边，所以要 !important */
   .pj-menu { left: 8px !important; right: 8px; width: auto; }
   .set-card .set-sub { display: block; margin: 4px 0 0; }
@@ -364,8 +361,10 @@
 .side-select.on { background: var(--brand-soft); color: var(--brand); }
 @media (pointer: coarse) { .tree-act { top: 0; } .side-select { height: 28px; padding: 0 10px 0 8px; } }
 
+/* 选中行里的计数、日期：浅品牌色底上 text-3 不到 4.5:1，深一档 */
+:is(.pt-row.current :is(.n, .key), .msp-item.on :is(.msp-date, .msp-n), .hp-side-row.active .hp-side-sub) { color: var(--text-2); }
 /* 侧栏导航、选择列表的选中项：整个界面只有这一套（default/main#757）——品牌色浅底 + 一圈品牌色描边，
    在侧栏的毛玻璃底、弹窗的实底上都看得清；行高都是 32px（大盘侧栏的上下两级除外） */
-:is(.sn-item.on, .ib-side-row.on, .sp-nav-row.active, .msp-item.on, .hd-item.sel) {
+:is(.sn-item.on, .ib-side-row.on, .sp-nav-row.active, .msp-item.on, .hd-item.sel, .hp-side-row.active, .pt-row.current) {
   color: var(--text); background: var(--brand-soft); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--brand) 40%, transparent);
 }

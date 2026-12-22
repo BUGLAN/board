@@ -18,7 +18,7 @@ button.hp-cid.link:hover { color: var(--text); background: var(--surface-3); }
 .hp-dot.st-idle { box-shadow: 0 0 0 3px color-mix(in srgb, var(--c, currentColor) 18%, transparent); }
 .hp-pill {
   display: inline-flex; align-items: center; gap: var(--sp-3); height: 24px; padding: 0 10px; border-radius: 999px; flex: none;
-  font-size: var(--fs-sm); font-weight: 600; color: color-mix(in srgb, var(--c) 75%, var(--text));
+  font-size: var(--fs-sm); font-weight: 600; color: color-mix(in srgb, color-mix(in oklab, var(--c), var(--ink)) 75%, var(--text));
   background: color-mix(in srgb, var(--c) 12%, transparent); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--c) 28%, transparent);
 }
 .hp-os {
@@ -138,7 +138,6 @@ button.hp-cid.link:hover { color: var(--text); background: var(--surface-3); }
   text-align: left; color: var(--text-2);
 }
 .hp-side-row:hover { background: color-mix(in srgb, var(--text) 5%, transparent); color: var(--text); }
-.hp-side-row.active { background: color-mix(in srgb, var(--brand) 11%, transparent); color: var(--text); box-shadow: inset 2px 0 0 var(--brand); }
 .hp-side-row.off .hp-side-name { color: var(--text-3); }
 .hp-side-name { font-size: var(--fs-base); font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .hp-side-sub { font-family: var(--f-mono); font-size: var(--fs-xs); color: var(--text-3); }
@@ -195,7 +194,8 @@ button.hp-cid.link:hover { color: var(--text); background: var(--surface-3); }
 }
 .hp-rack:hover { box-shadow: inset 0 0 0 1px var(--line-2), var(--shadow-2); }
 .hp-rack.off { background: transparent; box-shadow: inset 0 0 0 1px var(--line); }
-.hp-rack.off .hp-rack-name b, .hp-rack.off .hp-os, .hp-rack.off .hp-rack-notes { opacity: .55; }
+.hp-rack.off .hp-rack-name b { color: var(--text-3); }
+.hp-rack.off .hp-os, .hp-rack.off .hp-rack-notes { opacity: .55; }
 .hp-rack-id {
   display: flex; flex-direction: column; align-items: stretch; gap: var(--sp-5); min-width: 0; padding: 14px 16px 15px; text-align: left;
   border-right: 1px solid var(--line); transition: background-color var(--dur-1);
@@ -1178,12 +1178,12 @@ button.hp-cid.link:hover { color: var(--text); background: var(--surface-3); }
 .fr-row.s-fail > svg { color: var(--warn); }
 .fr-row.s-unknown > svg { color: var(--text-3); }
 .fr-row > div { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
-.fr-row b { font-size: var(--fs-md); font-weight: 550; color: var(--text); }
+.fr-row b { font-size: var(--fs-md); font-weight: 600; color: var(--text); }
 .fr-row b em { margin-left: 8px; padding: 0 6px; border-radius: 999px; font-style: normal; font-size: var(--fs-xs); font-weight: 500; color: var(--text-3); background: var(--surface-2); box-shadow: inset 0 0 0 1px var(--line); }
 .fr-row span { font-size: var(--fs-sm); line-height: 1.45; color: var(--text-3); overflow-wrap: anywhere; }
 .fr-row.s-fail span { color: var(--warn-text); }
 .fr-row .btn { flex: none; }
-.fr-hint { margin: 0 16px 8px; border-radius: var(--r-md); background: color-mix(in srgb, var(--warn) 7%, var(--surface)); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--warn) 28%, var(--line)); }
+.fr-hint { margin: 0 20px 8px; border-radius: var(--r-md); background: color-mix(in srgb, var(--warn) 7%, var(--surface)); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--warn) 28%, var(--line)); }
 .fr-hint-bar { display: flex; align-items: center; gap: var(--sp-4); width: 100%; min-width: 0; padding: 7px 12px; border: 0; background: none; color: var(--text-2); font: inherit; font-size: var(--fs-md); text-align: left; cursor: pointer; }
 .fr-hint-bar > svg { flex: none; width: 14px; height: 14px; color: var(--warn); }
 .fr-hint-bar > svg:last-child { color: var(--text-3); }
@@ -1332,6 +1332,7 @@ button.hp-cid.link:hover { color: var(--text); background: var(--surface-3); }
 }
 
 /* ---------- 官方订阅（Agent → 模型供应商，Subscriptions.tsx）：一个账号一张卡，5 小时、本周两根条 ---------- */
+.ag-providers { display: flex; flex-direction: column; gap: var(--sp-9); }
 .sq { margin-bottom: 30px; }
 
 /* 色调：q-ok 照常（墨色），q-fast 用得比时间快，q-high 快用完，q-out 用完 */

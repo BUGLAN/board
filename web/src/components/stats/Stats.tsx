@@ -687,7 +687,7 @@ function NowCard({ s }: { s: Stats }) {
                 {many && <span className="sp-tag">{c.board}</span>}
                 <em>#{c.card}</em>
                 <Title text={c.title} />
-                {(c.holder || c.note) && <small>{c.holder ?? c.note}</small>}
+                {(c.holder || c.note) && <small>{c.holder ?? <Title text={c.note ?? ''} />}</small>}
               </span>
               <b>{fmtDur(s.now - c.since)}</b>
             </div>

@@ -11,12 +11,15 @@
 
 /* ---------- 页头与时间范围 ---------- */
 /* 页头是 .tab-head（default/main#751）：右边一行，日期范围在前、时间范围控件在后 */
-.sp-head { flex-wrap: wrap; margin-bottom: -4px; }
-.sp-range { display: flex; flex-direction: row; align-items: center; gap: var(--sp-5); }
+/* 一行放不下时日期范围掉到时间范围控件下面（wrap-reverse：日期写在前面，换行后在下），标题留在第一行、位置和其他 Tab 一样 */
+.sp-head { align-items: flex-start; margin-bottom: -4px; }
+.sp-head > .crumbs { min-height: 46px; }
+.sp-head > .page-actions { min-width: 0; padding-top: 7px; }
+.sp-range { display: flex; flex-flow: row wrap-reverse; align-items: center; justify-content: flex-end; gap: var(--sp-3) var(--sp-5); }
 .sp-range > .sp-range-note { order: -1; }
 .sp-seg { display: inline-flex; gap: var(--sp-1); }
 .sp-seg button.on { background: var(--surface); box-shadow: var(--shadow-1), inset 0 0 0 1px var(--line-2); border-radius: var(--r-xs); }
-.sp-range-note { display: flex; gap: 10px; font-size: var(--fs-sm); color: var(--text-2); font-variant-numeric: tabular-nums; }
+.sp-range-note { display: flex; flex-wrap: wrap; gap: 0 10px; white-space: nowrap; font-size: var(--fs-sm); color: var(--text-2); font-variant-numeric: tabular-nums; }
 .sp-range-note em { font-style: normal; color: var(--text-3); }
 
 /* ---------- 卡片容器 ---------- */
@@ -50,7 +53,7 @@
 .sp-metric-tabs button { height: 24px; padding: 0 9px; border-radius: var(--r-xs); font-size: var(--fs-sm); color: var(--text-3); }
 .sp-metric-tabs button:hover { color: var(--text); background: var(--surface-3); }
 .sp-metric-tabs button.on { color: var(--text); background: var(--surface-3); font-weight: 600; }
-.sp-bucket { margin-left: 8px; font-size: var(--fs-sm); color: var(--text-4); }
+.sp-bucket { margin-left: 8px; font-size: var(--fs-sm); color: var(--text-3); }
 
 /* ---------- 图 ---------- */
 .sp-trend, .sp-spark { position: relative; width: 100%; }
@@ -189,9 +192,10 @@
 }
 @media (max-width: 760px) {
   .sp-page { padding: 0 16px 90px; }
-  .sp-range { flex-direction: column; align-items: flex-start; gap: var(--sp-3); }
+  .sp-range { flex-flow: column nowrap; align-items: flex-start; gap: var(--sp-3); }
   .sp-range > .sp-range-note { order: 0; }
-  .sp-head .page-actions { margin-left: 0; padding-bottom: 8px; }
+  .sp-head > .crumbs { min-height: 44px; }
+  .sp-head > .page-actions { margin-left: 0; padding: 0 0 8px; }
   .sp-pop { width: min(268px, calc(100vw - 16px)); }
   .sp-pop-field { grid-template-columns: 1fr; gap: var(--sp-2); }
   .sp-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); }
@@ -287,7 +291,7 @@
 .sp-ov-cal .sp-card { padding: 0; background: none; box-shadow: none; }
 .sp-ov-sub { display: flex; align-items: center; gap: var(--sp-4); margin: 0 0 8px; font-size: var(--fs-sm); font-weight: 600; letter-spacing: .06em; color: var(--text-3); }
 .sp-ov-sub + * { margin-bottom: 16px; }
-.sp-ov-since { font-weight: 400; letter-spacing: 0; color: var(--text-4); }
+.sp-ov-since { font-weight: 400; letter-spacing: 0; color: var(--text-3); }
 .sp-ov-life { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--sp-3); }
 .sp-ov-life > div { padding: 8px 10px; border-radius: var(--r-sm); background: var(--surface-3); }
 .sp-ov-life b { display: block; font-family: var(--f-display); font-size: var(--fs-2xl); font-weight: 800; font-variant-numeric: tabular-nums; }
@@ -301,8 +305,8 @@
 .sp-ov-flow i { width: 8px; height: 8px; border-radius: 2px; }
 .sp-ov-flow b { font-weight: 600; font-variant-numeric: tabular-nums; }
 .sp-ov-labels { display: flex; flex-wrap: wrap; gap: var(--sp-3); }
-.sp-ov-label { display: inline-flex; align-items: center; gap: var(--sp-3); height: 24px; padding: 0 9px; border-radius: var(--r-xs); font-size: var(--fs-sm); font-weight: 500; color: color-mix(in srgb, var(--lc) 75%, var(--text)); background: color-mix(in srgb, var(--lc) 14%, transparent); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--lc) 30%, transparent); }
-.sp-ov-label b { font-size: var(--fs-xs); font-weight: 600; color: var(--text-3); font-variant-numeric: tabular-nums; }
+.sp-ov-label { display: inline-flex; align-items: center; gap: var(--sp-3); height: 24px; padding: 0 9px; border-radius: var(--r-xs); font-size: var(--fs-sm); font-weight: 500; color: color-mix(in oklab, var(--lc), var(--lc-ink)); background: color-mix(in srgb, var(--lc) 14%, transparent); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--lc) 30%, transparent); }
+.sp-ov-label b { font-size: var(--fs-xs); font-weight: 600; color: var(--text-2); font-variant-numeric: tabular-nums; }
 .sp-ov-sibs { display: flex; flex-direction: column; gap: var(--sp-2); }
 .sp-ov-sibs button { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: baseline; gap: 10px; padding: 7px 10px; border-radius: var(--r-sm); text-align: left; background: var(--surface-3); }
 .sp-ov-sibs button:hover { background: color-mix(in srgb, var(--text) 8%, var(--surface-3)); }
@@ -336,7 +340,8 @@
 .sp-nav-n, .sp-nav-legend { font-variant-numeric: tabular-nums; }
 .sp-nav-n { display: inline-flex; align-items: center; gap: var(--sp-3); }
 .sp-nav-n b { min-width: 22px; text-align: right; font-size: var(--fs-sm); font-weight: 600; color: var(--text-2); }
-.sp-nav-n em { font-style: normal; display: inline-grid; place-items: center; min-width: 18px; height: 18px; padding: 0 5px; border-radius: 999px; font-size: var(--fs-xs); font-weight: 700; color: var(--warn); background: color-mix(in srgb, var(--warn) 15%, transparent); }
+.sp-nav-n em { font-style: normal; display: inline-grid; place-items: center; min-width: 18px; height: 18px; padding: 0 5px; border-radius: 999px; font-size: var(--fs-xs); font-weight: 700; color: var(--warn-text); background: color-mix(in srgb, var(--warn) 15%, transparent); }
+.sp-nav-row.active .sp-nav-n em { background: var(--surface); }
 
 /* ---------- 对比表 ---------- */
 .sp-cmp { margin-top: 2px; }

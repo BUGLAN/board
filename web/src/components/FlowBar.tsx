@@ -59,6 +59,7 @@ export function FlowBar({ counts, path, f, readOnly = false }: { counts: Record<
   const [widths, setWidths] = useState<Record<string, number>>({});
   const [addW, setAddW] = useState(96);
   const canvas = useRef<HTMLDivElement>(null);
+  const scroller = useRef<HTMLDivElement>(null);
   // 工作流的修改还没保存完：先不能再改（连线、顺序、设置），保存完再改
   const busy = useBusy(flowKey(path));
   const chips = useRef<Record<string, HTMLElement | null>>({});
@@ -70,6 +71,24 @@ export function FlowBar({ counts, path, f, readOnly = false }: { counts: Record<
 
   // 只读时没有「+ 添加状态」，不给它留位置
   const g = useMemo(() => layoutFlow(f.list, widths, readOnly ? 0 : addW), [f.list, widths, addW, readOnly]);
+
+  // 工作流比框宽时，还能滚的那一边淡出（样式按 data-more 画）
+  useEffect(() => {
+    const el = scroller.current!;
+    const sync = () => {
+      const left = el.scrollLeft > 1;
+      const right = el.scrollLeft + el.clientWidth < el.scrollWidth - 1;
+      el.dataset.more = left && right ? 'both' : left ? 'left' : right ? 'right' : '';
+    };
+    const ro = new ResizeObserver(sync);
+    ro.observe(el);
+    ro.observe(canvas.current!);
+    el.addEventListener('scroll', sync, { passive: true });
+    return () => {
+      ro.disconnect();
+      el.removeEventListener('scroll', sync);
+    };
+  }, []);
 
   // 量出每个状态胶囊的宽度，再排版。白板页被隐藏（切到别的 Tab）时量出来都是 0：不记，切回来不会先挤成一团再展开
   useLayoutEffect(() => {
@@ -214,7 +233,7 @@ export function FlowBar({ counts, path, f, readOnly = false }: { counts: Record<
           工作流
         </span>
       )}
-      <div className="wf-scroll">
+      <div className="wf-scroll" ref={scroller}>
         <div className="wf-canvas" ref={canvas} style={{ width: g.width + 16, height: g.height }}>
           <svg className="wf-edges" width={g.width + 16} height={g.height} aria-hidden="true">
             <defs>
