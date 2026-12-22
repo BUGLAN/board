@@ -561,14 +561,13 @@ button.hp-cid.link:hover { color: var(--text); background: var(--surface-3); }
 .ss-title svg { width: 16px; height: 16px; color: var(--text-3); }
 .ss-who { display: inline-flex; align-items: center; gap: var(--sp-4); min-width: 0; font-size: var(--fs-md); }
 .ss-who b { font-weight: 600; white-space: nowrap; }
-.ss-meta { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2) 14px; padding: 0 22px 12px; font-size: var(--fs-sm); color: var(--text-3); border-bottom: 1px solid var(--line); }
+.ss-meta { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2) 14px; padding: 10px 22px; font-size: var(--fs-sm); color: var(--text-3); border-bottom: 1px solid var(--line); }
 .ss-state { font-weight: 600; color: color-mix(in oklab, var(--c), var(--ink)); }
 .ss-grid { flex: 1; min-height: 0; display: grid; grid-template-columns: 260px minmax(0, 1fr); }
 .ss-cards { min-height: 0; overflow-y: auto; padding: 14px 12px 14px 18px; border-right: 1px solid var(--line); }
 .ss-cards .d-label { margin-bottom: 6px; }
-.ss-card { display: flex; gap: 10px; padding: 8px 8px; margin: 0 -8px; border-radius: var(--r-sm); cursor: pointer; }
+.ss-card { display: flex; gap: 10px; padding: 8px 8px; margin: 0 -8px; border-radius: var(--r-sm); cursor: pointer; transition: background-color var(--dur-1); }
 .ss-card:hover { background: color-mix(in srgb, var(--text) 4%, transparent); }
-.ss-card.on { background: var(--brand-soft); }
 /* 序号圆标：只写序号，不受下面「结果 · 用时」那行的 display: block 影响（选择器只落到卡片正文里的 span） */
 .ss-n { flex: none; width: 18px; height: 18px; margin-top: 1px; border-radius: 50%; display: grid; place-items: center; font: 600 var(--fs-xs)/1 var(--f-mono); font-variant-numeric: tabular-nums; color: var(--text-3); box-shadow: inset 0 0 0 1px var(--line-2); }
 .ss-card > div { min-width: 0; }
@@ -999,7 +998,7 @@ button.hp-cid.link:hover { color: var(--text); background: var(--surface-3); }
 .ev-msg .md { font-size: var(--fs-md); line-height: 1.65; }
 .ev-cut { font-size: var(--fs-xs); color: var(--text-3); }
 .ev-sub { margin-left: 10px; padding-left: 12px; border-left: 2px solid var(--line-2); }
-.ev-tool, .ev-group { border-radius: var(--r-sm); box-shadow: inset 0 0 0 1px var(--line); background: var(--surface); overflow: hidden; }
+.ev-tool, .ev-group { border-radius: var(--r-sm); background: linear-gradient(180deg, var(--panel-a), var(--panel-b)); box-shadow: inset 0 0 0 1px var(--panel-line), inset 0 1px 0 var(--panel-edge); overflow: hidden; }
 .ev-tool-row { display: flex; align-items: center; gap: var(--sp-4); width: 100%; min-width: 0; padding: 6px 10px; text-align: left; font-size: var(--fs-md); color: var(--text-2); }
 .ev-tool-row:not(:disabled):hover { background: color-mix(in srgb, var(--text) 4%, transparent); }
 .ev-tool-row:disabled { cursor: default; opacity: 1; }
@@ -1011,7 +1010,7 @@ button.hp-cid.link:hover { color: var(--text); background: var(--surface-3); }
 /* 折着的组里正在跑的那一条 */
 .ev-group-now { display: flex; align-items: baseline; gap: var(--sp-3); min-width: 0; padding-left: 8px; border-left: 1px solid var(--line-2); color: color-mix(in oklab, var(--c-doing), var(--ink)); }
 .ev-group-now > span { flex: none; font-size: var(--fs-sm); }
-.ev-group.busy { box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--c-doing) 35%, var(--line)); }
+.ev-group.busy { box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--c-doing) 40%, var(--line)), 0 0 18px -6px color-mix(in srgb, var(--c-doing) var(--glow-k), transparent); }
 .ev-mark { flex: none; margin-left: auto; display: inline-grid; place-items: center; min-width: 16px; height: 16px; font-size: var(--fs-xs); color: var(--text-3); }
 .ev-mark svg { width: 13px; height: 13px; }
 .ev-tool.ok .ev-mark { color: var(--c-done); }
