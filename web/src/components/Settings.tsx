@@ -206,7 +206,7 @@ export function SettingsPage() {
   }, [tab]);
 
   return (
-    <div className="page page-settings" data-page="settings" ref={page}>
+    <div className="page page-settings lx-page" data-page="settings" ref={page}>
       <div className="settings">
         {/* 页头（default/main#751）：一行小标题，不写副标题 */}
         <header className="tab-head settings-hero">

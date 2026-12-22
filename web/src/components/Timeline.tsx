@@ -145,7 +145,7 @@ export function TimelinePage() {
   const sum = summary(segs);
 
   return (
-    <div className="page page-tl">
+    <div className="page page-tl lx-page">
       <div className="gt-scroll" ref={scroll}>
         <div className="gt-wrap">
           {/* 页头和里程碑页同一套（default/main#751）：项目 › 白板，最后一段用标题字号；右边是总数 */}

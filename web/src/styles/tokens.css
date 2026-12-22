@@ -92,6 +92,23 @@
   --shadow-3: 0 2px 4px rgba(26, 24, 20, .04), 0 24px 48px -16px rgba(26, 24, 20, .28);
   --shadow-drag: 0 6px 12px rgba(26, 24, 20, .08), 0 34px 60px -18px rgba(26, 24, 20, .42);
 
+  /* ---- 光（styles/lit.css）：面板像被一束光照着的实体，凹槽是压进去的 ----
+     panel-a → panel-b 从上到下的底色；panel-edge 顶边的一道高光；lift 面板的投影；
+     beam-c0 鼠标那束光的颜色（浅色主题用品牌色，白光在白底上看不见），beam-k / beam-ek 是它打在面上、边上的浓度；glow-k 指示灯光晕的浓度；aura-k 页面顶部环境光的浓度 */
+  --panel-a: #FFFFFF;
+  --panel-b: #FBFAF6;
+  --panel-line: rgba(26, 24, 20, .09);
+  --panel-edge: rgba(255, 255, 255, 1);
+  --lift: 0 1px 2px rgba(26, 24, 20, .05), 0 14px 30px -22px rgba(26, 24, 20, .34);
+  --lift-2: 0 2px 4px rgba(26, 24, 20, .06), 0 24px 44px -24px rgba(26, 24, 20, .42);
+  --well: rgba(26, 24, 20, .035);
+  --well-shadow: inset 0 1px 2px rgba(26, 24, 20, .07), inset 0 0 0 1px rgba(26, 24, 20, .05);
+  --beam-c0: var(--brand);
+  --beam-k: 7%;
+  --beam-ek: 60%;
+  --glow-k: 38%;
+  --aura-k: 12%;
+
   --term-bg: #121214;
   --term-text: #E6E5E0;
   --term-dim: #7E7D85;
@@ -205,6 +222,19 @@
   --shadow-2: 0 1px 0 rgba(255, 255, 255, .04) inset, 0 8px 22px -8px rgba(0, 0, 0, .7);
   --shadow-3: 0 1px 0 rgba(255, 255, 255, .05) inset, 0 30px 60px -18px rgba(0, 0, 0, .8);
   --shadow-drag: 0 1px 0 rgba(255, 255, 255, .06) inset, 0 40px 70px -18px rgba(0, 0, 0, .9);
+  --panel-a: #1D1F24;
+  --panel-b: #141519;
+  --panel-line: rgba(255, 255, 255, .075);
+  --panel-edge: rgba(255, 255, 255, .09);
+  --lift: 0 1px 2px rgba(0, 0, 0, .45), 0 18px 36px -24px rgba(0, 0, 0, .95);
+  --lift-2: 0 2px 4px rgba(0, 0, 0, .5), 0 30px 54px -26px rgba(0, 0, 0, 1);
+  --well: rgba(0, 0, 0, .3);
+  --well-shadow: inset 0 1px 3px rgba(0, 0, 0, .5), inset 0 0 0 1px rgba(255, 255, 255, .045);
+  --beam-c0: var(--text);
+  --beam-k: 7%;
+  --beam-ek: 62%;
+  --glow-k: 70%;
+  --aura-k: 18%;
   --term-bg: #08090A;
   --swatch-line: rgba(255, 255, 255, .2);
   color-scheme: dark;

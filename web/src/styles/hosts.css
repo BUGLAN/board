@@ -165,8 +165,7 @@ button.hp-cid.link:hover { color: var(--text); background: var(--surface-3); }
 
 /* 顶部总览：三个数 + 所有机器的并发位连成一条（每组一台机器，宽度按并发位个数分） */
 .hp-fleet {
-  display: grid; grid-template-columns: auto minmax(0, 1fr); margin-bottom: 14px; border-radius: var(--r-lg); overflow: hidden;
-  background: color-mix(in srgb, var(--surface) 80%, transparent); box-shadow: inset 0 0 0 1px var(--line), var(--shadow-1);
+  display: grid; grid-template-columns: auto minmax(0, 1fr); margin-bottom: 14px; overflow: hidden;
 }
 .hp-stats { display: flex; margin: 0; }
 .hp-stats > div { display: flex; flex-direction: column; justify-content: center; gap: var(--sp-3); padding: 13px 22px 12px; border-right: 1px solid var(--line); }
@@ -188,11 +187,10 @@ button.hp-cid.link:hover { color: var(--text); background: var(--surface-3); }
 /* 机器行：左边是机器（点开详情），右边是车道 */
 .hp-racks { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
 .hp-rack {
-  display: grid; grid-template-columns: 296px minmax(0, 1fr); min-width: 0; border-radius: var(--r-lg); overflow: hidden; cursor: pointer;
-  background: color-mix(in srgb, var(--surface) 85%, transparent); box-shadow: inset 0 0 0 1px var(--line), var(--shadow-1);
+  display: grid; grid-template-columns: 296px minmax(0, 1fr); min-width: 0; overflow: hidden; cursor: pointer;
   transition: box-shadow var(--dur-2);
 }
-.hp-rack:hover { box-shadow: inset 0 0 0 1px var(--line-2), var(--shadow-2); }
+.hp-rack:hover { box-shadow: inset 0 0 0 1px var(--panel-line), inset 0 1px 0 var(--panel-edge), var(--lift-2); }
 .hp-rack.off { background: transparent; box-shadow: inset 0 0 0 1px var(--line); }
 .hp-rack.off .hp-rack-name b { color: var(--text-3); }
 .hp-rack.off .hp-os, .hp-rack.off .hp-rack-notes { opacity: .55; }

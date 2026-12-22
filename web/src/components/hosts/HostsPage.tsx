@@ -109,7 +109,7 @@ function Fleet({ ws, hosts }: { ws: Workspace | null; hosts: HostInfo[] }) {
   // 会话里排着的不算排队：它们不等空位，由会话接着做
   const queue = (ws?.dispatches ?? []).filter(d => d.state === 'queued' && !inSession(d)).length;
   return (
-    <div className="hp-fleet enter" style={{ ['--i' as string]: 0 }}>
+    <div className="hp-fleet lx-panel lx-beam enter" style={{ ['--i' as string]: 0 }}>
       <dl className="hp-stats">
         <div>
           <dt>在线</dt>
@@ -235,7 +235,7 @@ export function Rack({ h, ws, now, index, server }: { h: HostInfo; ws: Workspace
   const noskill = h.agents.filter(a => skillMiss(h, a)).length;
   return (
     <article
-      className={cx('hp-rack enter', !h.online && 'off', h.online && h.paused && 'paused')}
+      className={cx('hp-rack lx-panel lx-beam enter', !h.online && 'off', h.online && h.paused && 'paused')}
       style={{ ['--i' as string]: index + 1 }}
       onClick={e => !(e.target as HTMLElement).closest('button') && openHost(h.name)}
     >
@@ -387,7 +387,7 @@ export function HostsPage() {
   const view = useUI(s => s.hostsView);
   usePollHosts(tab === 'hosts');
   return (
-    <div className="page page-hosts" data-page="hosts">
+    <div className="page page-hosts lx-page" data-page="hosts">
       <div className="hp-b">
         {/* 页头（default/main#751）：一行小标题，右边是视图切换和操作，不写副标题 */}
         <header className="tab-head hp-b-head">

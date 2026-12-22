@@ -3,6 +3,7 @@ import '@fontsource-variable/geist-mono';
 import '@fontsource-variable/bricolage-grotesque';
 import './styles/tokens.css';
 import './styles/base.css';
+import './styles/lit.css';
 import './styles/layout.css';
 import './styles/workbench.css';
 import './styles/menus.css';

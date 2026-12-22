@@ -54,7 +54,7 @@ export function AgentPage() {
     tokens: <TokensCard />,
   };
   return (
-    <div className="page page-agent" data-page="agent">
+    <div className="page page-agent lx-page" data-page="agent">
       <div className="hp-b ag-b">
         {/* 页头（default/main#751）：一行小标题；左侧导航已经标出当前一节，不再写「共用配置 · 模型供应商」 */}
         <header className="tab-head hp-b-head">

@@ -24,6 +24,7 @@ import { BrandMark, FloatTips, StaleBanner, SYSTEM_NAME, TipHost } from './compo
 import { TitleStrip } from './components/WindowControls';
 import { ActivityBar, BoardSheet, SidePanel } from './components/Workbench';
 import { openBoard } from './lib/actions';
+import { aimBeam } from './lib/beam';
 import { globalKey } from './lib/globalKeys';
 import { installCardInteractions } from './lib/drag';
 import { installBoardSelect } from './lib/boardSelect';
@@ -113,21 +114,24 @@ export function App() {
   );
 }
 
-/** 白板背景（样式在 base.css）：有鼠标的设备上，鼠标附近的网格亮起来，移出窗口就暗下去 */
+/** 白板背景（样式在 base.css）：有鼠标的设备上，鼠标附近的网格亮起来，移出窗口就暗下去；
+    同一束光也打在鼠标下面的面板上（.lx-beam，styles/lit.css） */
 function Atmosphere() {
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => {
     const el = ref.current;
     if (!el || !window.matchMedia('(hover: hover) and (pointer: fine)').matches) return;
     let raf = 0, x = 0, y = 0;
+    let over: EventTarget | null = null;
     const paint = () => {
       raf = 0;
       el.style.setProperty('--px', `${x}px`);
       el.style.setProperty('--py', `${y}px`);
       if (!('lit' in el.dataset)) el.dataset.lit = '';
+      aimBeam(over, x, y);
     };
     const move = (e: PointerEvent) => {
-      x = e.clientX; y = e.clientY;
+      x = e.clientX; y = e.clientY; over = e.target;
       if (!raf) raf = requestAnimationFrame(paint);
     };
     const leave = () => { delete el.dataset.lit; };
