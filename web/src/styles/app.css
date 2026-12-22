@@ -25,7 +25,8 @@
 
 /* Agent → 接入 agent：skill 调用不是 shell 命令，不显示 $ */
 .code-line.plain code::before { content: none; }
-.set-card .set-p kbd { font-size: var(--fs-xs); }
+/* 夹在一行字里的键帽：矮一点、左右留空，不撑开行距 */
+.set-card .set-p kbd { height: 17px; min-width: 18px; margin: 0 3px; vertical-align: 1px; }
 
 /* 登录页（也用来显示「正在连接」） */
 .login { position: relative; z-index: 1; min-height: 100dvh; display: grid; place-items: center; padding: 24px 16px; }
@@ -57,22 +58,39 @@
 .login-retry:hover { color: var(--text); text-decoration-color: currentColor; }
 
 /* 设置 · 账号；Agent → 访问令牌 */
-.acct-avatar { width: 34px; height: 34px; flex: none; border-radius: 50%; box-shadow: 0 0 0 1px var(--line-2); }
+.acct-avatar { width: 36px; height: 36px; flex: none; border-radius: 50%; box-shadow: 0 0 0 2px var(--panel-a), 0 0 0 3px var(--line-3), 0 6px 14px -4px color-mix(in srgb, var(--black) 45%, transparent); }
 .set-sub { display: flex; align-items: center; gap: var(--sp-4); margin: 18px 0 6px; font-size: var(--fs-base); font-weight: 600; }
 .set-sub svg { width: 15px; height: 15px; color: var(--text-3); }
-.token-list { list-style: none; margin: 0 0 10px; padding: 0; border-radius: var(--r-md); overflow: hidden; box-shadow: inset 0 0 0 1px var(--line); }
-.token-list li { display: flex; align-items: center; gap: var(--sp-5); padding: 10px 12px; }
-.token-list li + li { border-top: 1px solid var(--line); }
-.token-list li > svg { width: 16px; height: 16px; flex: none; color: var(--text-3); }
+/* 令牌列表：压进面板里的一格格，悬停的一行浮起来 */
+.token-list { list-style: none; margin: 0 0 12px; padding: 4px; border-radius: var(--r-md); background: var(--well); box-shadow: var(--well-shadow); }
+.token-list li { position: relative; display: flex; align-items: center; gap: var(--sp-5); padding: 9px 8px 9px 10px; border-radius: var(--r-sm); transition: background-color var(--dur-2) var(--ease-out), box-shadow var(--dur-2) var(--ease-out); }
+.token-list li + li::before { content: ""; position: absolute; top: 0; left: 50px; right: 10px; height: 1px; background: var(--line); transition: opacity var(--dur-2); }
+.token-list li > svg {
+  width: 28px; height: 28px; padding: 6.5px; flex: none; border-radius: var(--r-sm); color: var(--text-2);
+  background: linear-gradient(180deg, var(--panel-a), var(--panel-b)); box-shadow: inset 0 0 0 1px var(--panel-line), inset 0 1px 0 var(--panel-edge);
+}
 .token-main { flex: 1; min-width: 0; }
 .token-main b { display: block; font-size: var(--fs-md); font-weight: 500; }
-.token-main span { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--fs-sm); color: var(--text-3); }
-.token-main code { font-family: var(--f-mono); font-size: var(--fs-sm); }
-.token-list li.token-empty { justify-content: center; font-size: var(--fs-md); color: var(--text-3); }
-.token-new { display: flex; gap: var(--sp-4); margin-bottom: 14px; }
+.token-main span { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--fs-sm); line-height: 1.7; color: var(--text-3); }
+/* 令牌前缀像压印：凹下去一小条，字的下缘接着光 */
+.token-main code { padding: 1px 6px; border-radius: var(--r-xs); font-family: var(--f-mono); font-size: var(--fs-xs); letter-spacing: .03em; color: var(--text-2); background: var(--well); box-shadow: var(--well-shadow); text-shadow: 0 1px 0 var(--panel-edge); }
+/* 吊销：能悬停的设备上平时收着，鼠标到这一行、或者键盘聚焦到它时才亮出来；触屏上一直是完整的按钮 */
+@media (hover: hover) {
+  .token-list li:not(.token-empty):hover { background: linear-gradient(180deg, var(--panel-a), var(--panel-b)); box-shadow: inset 0 0 0 1px var(--panel-line), inset 0 1px 0 var(--panel-edge), var(--shadow-1); }
+  .token-list li:hover::before, .token-list li:hover + li::before { opacity: 0; }
+  .token-list li:not(:hover) .btn:not(:focus-visible) { --btn-bg: transparent; --btn-fg: var(--text-3); --btn-line: transparent; box-shadow: none; }
+}
+.token-list li.token-empty { justify-content: center; min-height: 56px; font-size: var(--fs-md); color: var(--text-3); }
+.token-new { display: flex; gap: var(--sp-4); margin-bottom: 8px; }
 .token-new .input { flex: 1; min-width: 0; height: 32px; }
-.token-fresh { margin-bottom: 10px; padding: 12px; border-radius: var(--r-md); background: var(--brand-soft); }
-.token-fresh b { display: block; margin-bottom: 8px; font-size: var(--fs-md); font-weight: 500; }
+/* 刚建好的令牌只显示这一次：亮着品牌色，不会漏看 */
+.token-fresh {
+  margin-bottom: 12px; padding: 14px; border-radius: var(--r-md);
+  background: linear-gradient(180deg, color-mix(in srgb, var(--brand) 16%, transparent), color-mix(in srgb, var(--brand) 7%, transparent));
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--brand) 32%, transparent), inset 0 1px 0 color-mix(in srgb, var(--brand) 26%, transparent), 0 16px 32px -24px color-mix(in srgb, var(--brand) 80%, transparent);
+  animation: enter-up var(--dur-3) var(--ease-out) both;
+}
+.token-fresh b { display: block; margin-bottom: 8px; font-size: var(--fs-md); font-weight: 600; }
 .token-fresh .code-block { margin-bottom: 8px; }
 .env-cmd-note { margin: -2px 0 10px; font-size: var(--fs-sm); color: var(--text-3); }
 .env-apply { display: flex; align-items: center; flex-wrap: wrap; gap: var(--sp-3) 10px; margin-bottom: 10px; }

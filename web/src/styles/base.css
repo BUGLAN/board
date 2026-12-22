@@ -190,10 +190,15 @@ input:focus-visible, textarea:focus-visible { outline: none; }
 }
 
 /* ---- kbd / chip / code ---- */
+/* 键帽：顶面上亮下暗、顶边一道高光，下面露出 --kh 高的侧壁，侧壁外面一圈描边把整个键包住。
+   彩色按钮里的（.cr-submit、.new-card-btn）各自去掉阴影、换成半透明的底 */
 kbd, .kbd {
+  --kh: 1.5px;
   display: inline-grid; place-items: center; min-width: 19px; height: 19px; padding: 0 5px;
-  border-radius: var(--r-xs); font-family: var(--f-mono); font-size: var(--fs-xs); font-weight: 500; color: var(--text-3);
-  background: var(--surface); box-shadow: inset 0 0 0 1px var(--line-2), 0 1px 0 var(--line-2);
+  border-radius: var(--r-xs); font-family: var(--f-mono); font-size: var(--fs-xs); font-weight: 500; line-height: 1; color: var(--text-2);
+  background: linear-gradient(180deg, color-mix(in srgb, var(--panel-a) 84%, var(--white)), color-mix(in srgb, var(--panel-b) 94%, var(--white)));
+  box-shadow: inset 0 0 0 1px var(--line), inset 0 1px 0 var(--panel-edge),
+    0 var(--kh) 0 color-mix(in srgb, var(--surface-3) 88%, var(--black)), 0 var(--kh) 0 1px var(--line-2), 0 calc(var(--kh) + 2px) 4px color-mix(in srgb, var(--black) 14%, transparent);
 }
 .chip {
   display: inline-flex; align-items: center; gap: var(--sp-3); height: 22px; padding: 0 8px; border-radius: 999px;

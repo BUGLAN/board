@@ -9,7 +9,7 @@ import {
   type Density, type LocalHost, type Motion, type ServerInfo, type ThemePref,
 } from '../lib/platform';
 import { serverConfirmText } from '../lib/localHost';
-import { accel, cx, pref } from '../lib/util';
+import { accel, cx, pref, reduceMotion } from '../lib/util';
 import { logout, useAuth } from '../store/auth';
 import { confirm, useUI } from '../store/ui';
 import { Segmented, SetRow as Row } from './bits';
@@ -159,6 +159,27 @@ function SwitchServer() {
   );
 }
 
+/** 换主题时整页一起淡过去（styles/settings.css「换主题」）：各元素自己的颜色过渡时长不一，逐个变会花一下，
+    这段时间用 data-theming 停掉它们。系统的 WebView 太旧没有 startViewTransition、或者减弱动效时直接换 */
+let fading: ViewTransition | null = null;
+function fadeTheme(apply: () => void) {
+  if (!document.startViewTransition || reduceMotion()) return apply();
+  const root = document.documentElement;
+  const vt = document.startViewTransition(() => {
+    root.dataset.theming = '';
+    apply();
+  });
+  fading = vt;
+  // 连着点时前一次会被打断：它的 ready 会拒绝（不是错误），finished 先结束，只由最后一次收尾
+  vt.ready.catch(() => {});
+  void vt.finished.finally(() => {
+    if (fading === vt) delete root.dataset.theming;
+  });
+}
+
+/** 组合键拆成一个个键帽：⌘K → ⌘、K；Ctrl+K → Ctrl、K */
+const caps = (k: string) => (k.startsWith('⌘') ? ['⌘', k.slice(1)] : k.split('+'));
+
 export function SettingsPage() {
   // 桌面端外壳里才有「桌面端更新」：能自己更新，或者至少知道外壳的版本
   const showUpdate = canUpdate || !!shellVersion;
@@ -215,7 +236,7 @@ export function SettingsPage() {
           </nav>
         </header>
 
-        <section className="set-card" id="set-account" style={{ ['--i' as string]: 1 }}>
+        <section className="set-card lx-beam" id="set-account" style={{ ['--i' as string]: 1 }}>
           <h2>
             <Icon name="user" />
             账号
@@ -225,7 +246,7 @@ export function SettingsPage() {
           {canSwitchServer && <SwitchServer />}
         </section>
 
-        <section className="set-card" id="set-appearance" style={{ ['--i' as string]: 2 }}>
+        <section className="set-card lx-beam" id="set-appearance" style={{ ['--i' as string]: 2 }}>
           <h2>
             <Icon name="sun" />
             外观
@@ -239,7 +260,7 @@ export function SettingsPage() {
                 ['dark', '深色'],
               ]}
               onChange={v => {
-                setTheme(v);
+                fadeTheme(() => setTheme(v));
                 setT(v);
               }}
             />
@@ -275,7 +296,7 @@ export function SettingsPage() {
 
         {/* 桌面端更新：单写在一张卡里；网页上（不在桌面端外壳里）不画这一块（default/main#750） */}
         {showUpdate && (
-        <section className="set-card" id="set-update" style={{ ['--i' as string]: 3 }}>
+        <section className="set-card lx-beam" id="set-update" style={{ ['--i' as string]: 3 }}>
           <h2>
             <Icon name="renew" />
             桌面端更新
@@ -289,7 +310,7 @@ export function SettingsPage() {
         </section>
         )}
 
-        <section className="set-card" id="set-shortcuts" style={{ ['--i' as string]: showUpdate ? 4 : 3 }}>
+        <section className="set-card lx-beam" id="set-shortcuts" style={{ ['--i' as string]: showUpdate ? 4 : 3 }}>
           <h2>
             <Icon name="keyboard" />
             快捷键
@@ -301,20 +322,24 @@ export function SettingsPage() {
                 ['P', '打开项目 / 白板切换器'],
                 [accel('1~8'), '切换到白板 / 未整理 / 里程碑 / 大盘 / 项目 / 机器 / Agent / 设置'],
                 [accel('B'), '收起 / 展开侧栏'],
-                ['N', '新建卡片'],
+                ['N', '新建卡片', true],
                 ['I', '记一条未整理'],
-                ['Esc', '关闭弹窗、面板'],
+                ['Esc', '关闭弹窗、面板', true],
                 ['↑ ↓ ← → ↵', '在卡片间移动、打开卡片'],
-                ['↑ ↓  K J', '详情里：同状态上一张 / 下一张'],
+                ['↑ ↓  K J', '详情里：同状态上一张 / 下一张', true],
                 ['J  K', '里程碑里：更早的版本 / 新一点的版本'],
                 ['C', '详情里：复制为提示词'],
                 ['L', '详情里：加标签'],
-              ] as [string, string][]
-            ).map(([k, v]) => (
-              <div key={v}>
+              ] as [string, string, true?][]
+            ).map(([k, v, head]) => (
+              <div key={v} className={head && 'head'}>
                 <span className="keys-k">
                   {k.split(/\s+/).map((x, i) => (
-                    <kbd key={i}>{x}</kbd>
+                    <span key={i} className="keys-c">
+                      {caps(x).map(c => (
+                        <kbd key={c}>{c}</kbd>
+                      ))}
+                    </span>
                   ))}
                 </span>
                 <span className="keys-v">{v}</span>
@@ -324,7 +349,10 @@ export function SettingsPage() {
         </section>
 
         <footer className="settings-foot">
-          <span>{server ? `服务端 ${server.version} · ${server.commit}` : serverFailed ? '服务端版本暂不可用' : '服务端版本读取中…'}</span>
+          <span>
+            <i className={cx('lx-led', !server && (serverFailed ? 'bad' : 'off'))} />
+            {server ? `服务端 ${server.version} · ${server.commit}` : serverFailed ? '服务端版本暂不可用' : '服务端版本读取中…'}
+          </span>
           {shellVersion && <span>桌面端 {shellVersion}</span>}
         </footer>
       </div>
