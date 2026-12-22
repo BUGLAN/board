@@ -7,7 +7,7 @@
 .office-btn.on { --btn-bg: var(--brand-soft); --btn-line: var(--brand); }
 
 .of-root {
-  /* 名牌、署名的深色底：垫在任何房间上，白字都 ≥ 4.5:1（在别的白板干活的人浅一档） */
+  /* 名牌、放大按钮的深色底：垫在任何房间上，白字都 ≥ 4.5:1（在别的白板干活的人浅一档） */
   --of-tag: rgba(24, 22, 30, .78);
   --of-tag-dim: rgba(24, 22, 30, .64);
   --of-tag-text: #fff;
@@ -113,9 +113,6 @@
 
 /* 团队、过程取不到时的一行提示 */
 .of-error { position: absolute; left: 50%; top: 8px; z-index: 1; transform: translateX(-50%); max-width: calc(100% - 48px); padding: 4px 10px; border-radius: var(--r-xs); background: var(--surface); color: var(--danger-text); box-shadow: inset 0 0 0 1px var(--line-2), var(--shadow-2); font-size: var(--fs-sm); }
-
-/* 作者署名：人物形象的授权要求标注（office/CREDITS.md），常驻在角落 */
-.of-credit { position: absolute; right: 6px; bottom: 5px; z-index: 1; padding: 0 6px; border-radius: var(--r-xs); background: var(--of-tag-dim); color: var(--of-tag-text); font: 500 var(--fs-xs)/18px var(--f-sans); text-decoration: none; }
 
 /* ---------------- 墙上的白板（Wall.tsx） ---------------- */
 .of-wall { position: absolute; isolation: isolate; }

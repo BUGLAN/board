@@ -193,4 +193,9 @@ board dispatch 3 --any                       # 不指定机器，服务端在能
 
 开发：集成分支是 `main`，推送前检查见 [AGENTS.md](AGENTS.md)；本地怎么跑服务端和界面见 [AGENTS.md](AGENTS.md)「本地开发」。推 `main` 只跑测试；发版由人决定：在 `main` 上执行 `npm run release -- <版本号> --push`（脚本先拉到最新 `origin/main`，推送被拒时自动重发）改版本号、从提交生成 [CHANGELOG.md](CHANGELOG.md)、打 `vX.Y.Z` tag。推 tag 只构建 Release，不部署；服务端由构建机执行部署目录里的 `deploy.sh <版本号>` 发布，见 [docs/deploy.md](docs/deploy.md)「发版」。
 
-许可证：代码是 [MIT](LICENSE)；「可视化」里的人物形象除外，不可商用，作者和许可见 [CREDITS.md](web/src/components/office/CREDITS.md)。
+许可证：代码是 [MIT](LICENSE)；「可视化」里的人物形象除外，不可商用。
+
+人物形象署名（按原设定重画成像素图，完整说明见 [CREDITS.md](web/src/components/office/CREDITS.md)）：
+
+- DeepSeek 鲸鱼娘：原角色「溟月」© 上善无形（[授权说明](https://www.bilibili.com/opus/1231977657712771073)），女仆装版 © ZipZipPipe（[作品页](https://www.pixiv.net/artworks/148186519)），[CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/deed.zh-hans)
+- Claude、GPT：© ZipZipPipe（[作品页](https://www.pixiv.net/artworks/148186519)），需标注作者、不可商用

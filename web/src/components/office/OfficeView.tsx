@@ -237,15 +237,6 @@ function Office({ board, f, labels, hit, room }: Props & { room: number }) {
           })}
           <div className="of-tags" ref={tags} />
           {who && <Info a={who} w={snap?.state.workers.find(x => x.key === who.key)} snap={snap!} at={engine.head(who)} z={z} width={plan.W * z} height={plan.H * z} close={() => setSel(null)} />}
-          <a
-            className="of-credit"
-            href="https://www.pixiv.net/artworks/148186519"
-            target="_blank"
-            rel="noreferrer"
-            title="人物形象不属于本项目的 MIT 许可，不可商用。DeepSeek：原角色上善无形，女仆装版 ZipZipPipe（CC BY-NC-SA 4.0）；Claude、GPT：ZipZipPipe"
-          >
-            © ZipZipPipe · 上善无形
-          </a>
         </div>
       </div>
       <button type="button" className="of-full" title={full ? '退出全屏（Esc）' : '全屏'} aria-label={full ? '退出全屏' : '全屏'} onClick={toggleFull}>
