@@ -249,7 +249,7 @@ button.pf-hw:hover { box-shadow: inset 0 0 0 1px var(--line-3); }
 .pfq-head { position: relative; display: flex; align-items: center; gap: var(--sp-5); min-width: 0; }
 .pfq-head::before { content: ""; position: absolute; left: -2px; top: -14px; width: min(320px, 60%); height: 1.5px; background: linear-gradient(90deg, var(--c), transparent); }
 .pfq-name { flex: none; font-family: var(--f-display); font-size: var(--fs-xl); font-weight: 700; letter-spacing: -.01em; }
-.pfq-recipe { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--fs-sm); color: var(--text-3); }
+.pfq-recipe { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--fs-sm); color: var(--text-2); }
 .pfq-edit { margin-left: auto; flex: none; }
 .pfq-note { margin: 6px 0 0 44px; font-size: var(--fs-sm); line-height: 1.5; color: var(--text-2); }
 .pfq-dl { display: grid; grid-template-columns: 56px minmax(0, 1fr); gap: var(--sp-4) var(--sp-5); margin: 12px 0 0 44px; padding-top: 12px; border-top: 1px solid var(--line); }
