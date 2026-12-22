@@ -15,11 +15,11 @@ import { statusRoles } from '../../lib/review';
 import { statusColor, type FlowQ } from '../../lib/schema';
 import { shownCols } from '../../lib/sort';
 import type { BoardSnapshot, Label, Status } from '../../lib/types';
-import { cx, pref, reduceMotion } from '../../lib/util';
+import { cx, isImeKey, pref, reduceMotion } from '../../lib/util';
 import { colCount, onRuns, serverNow, useData } from '../../store/data';
-import { openSession, toastError, useUI } from '../../store/ui';
+import { openSession, overlayOpen, toastError, useUI } from '../../store/ui';
 import { useNow } from '../bits';
-import { Icon } from '../Icon';
+import { Icon, type IconName } from '../Icon';
 import { characterOf, doingText, LOCAL_ROOM, usedSeats } from './feed';
 import type { OfficeActor, OfficeWorker } from './model';
 import { createOffice } from './office';
@@ -46,12 +46,22 @@ function useNight() {
   return night;
 }
 
+/** 办公室多大：白板页里 | 铺满窗口（盖住顶栏和侧栏）| 全屏 */
+type Size = 'off' | 'page' | 'screen';
+/** 按钮点一下换到下一种：图标和文字写的是点了会怎样 */
+const NEXT: Record<Size, { icon: IconName; label: string; title: string }> = {
+  off: { icon: 'spread', label: '铺满窗口', title: '铺满窗口' },
+  page: { icon: 'fit', label: '全屏', title: '全屏（Esc 还原）' },
+  screen: { icon: 'shrink', label: '退出全屏', title: '退出全屏（Esc）' },
+};
+
 /** 全屏的是整个页面，办公室再盖住顶栏和侧栏（.of-root.is-full）：只全屏办公室的话，点开的卡片详情、过程弹窗在它外面，看不到。
-    Esc 退出由浏览器处理，这里只跟着 fullscreenchange 走 */
-function useFull() {
-  const [full, set] = useState(false);
+    全屏时 Esc 由浏览器处理，这里只跟着 fullscreenchange 走；铺满窗口时自己听 Esc。
+    free：没有别的东西要先用 Esc 关 */
+function useSize(free: () => boolean) {
+  const [size, set] = useState<Size>('off');
   useEffect(() => {
-    const sync = () => set(!!document.fullscreenElement);
+    const sync = () => set(s => (document.fullscreenElement ? 'screen' : s === 'screen' ? 'off' : s));
     document.addEventListener('fullscreenchange', sync);
     return () => {
       document.removeEventListener('fullscreenchange', sync);
@@ -59,8 +69,31 @@ function useFull() {
       if (document.fullscreenElement) document.exitFullscreen().catch(toastError);
     };
   }, []);
-  const toggle = () => void (full ? document.exitFullscreen() : document.documentElement.requestFullscreen()).catch(toastError);
-  return [full, toggle] as const;
+  const ok = useRef(free);
+  ok.current = free;
+  useEffect(() => {
+    if (size !== 'page') return;
+    // 捕获阶段：赶在弹窗、详情自己处理 Esc 之前看它们开没开着，不会关掉弹窗的同时也还原
+    const key = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape' || isImeKey(e) || !ok.current()) return;
+      e.preventDefault();
+      e.stopPropagation();
+      set('off');
+    };
+    window.addEventListener('keydown', key, true);
+    return () => window.removeEventListener('keydown', key, true);
+  }, [size]);
+  const next = () => {
+    if (size === 'off') set('page');
+    else if (size === 'screen') document.exitFullscreen().catch(toastError);
+    else
+      document.documentElement.requestFullscreen().catch(e => {
+        toastError(e);
+        // 这个浏览器不让全屏：还原，免得这个按钮怎么点都回不去
+        set('off');
+      });
+  };
+  return [size, next] as const;
 }
 
 /** 画面缩小到这个倍数以下字和人就看不清了：再窄就横向滚动 */
@@ -85,7 +118,6 @@ function Office({ board, f, labels, hit, room }: Props & { room: number }) {
   const [engine] = useState(() => createOffice(room, reduceMotion()));
   const [snap, setSnap] = useState<Snapshot | null>(null);
   const night = useNight();
-  const [full, toggleFull] = useFull();
   const ws = useData(s => s.ws)!;
   const path = board.path;
 
@@ -211,8 +243,11 @@ function Office({ board, f, labels, hit, room }: Props & { room: number }) {
   };
 
   const who = engine.actors.find(a => a.key === sel) ?? null;
+  // Esc 先关弹窗、卡片详情、点开的信息卡，最后才还原
+  const [size, nextSize] = useSize(() => shown && !who && !overlayOpen() && useData.getState().detailId == null);
+  const next = NEXT[size];
   return (
-    <div className={cx('of-root', full && 'is-full')}>
+    <div className={cx('of-root', size !== 'off' && 'is-full', size === 'page' && 'is-page')}>
       <div className="of-wrap" ref={wrap} style={{ ['--of-bg' as string]: night ? `color-mix(in srgb, ${ROOMS[room].skirt} 48%, #16183e)` : ROOMS[room].skirt }}>
         <div className="of-stage" style={{ width: plan.W * z, height: plan.H * z }}>
           <canvas ref={canvas} style={{ width: plan.W * z, height: plan.H * z }} role="img" aria-label={`像素办公室：${ROOMS[room].name}`} />
@@ -240,8 +275,8 @@ function Office({ board, f, labels, hit, room }: Props & { room: number }) {
           {who && <Info a={who} w={snap?.state.workers.find(x => x.key === who.key)} snap={snap!} at={engine.head(who)} z={z} width={plan.W * z} height={plan.H * z} close={() => setSel(null)} />}
         </div>
       </div>
-      <button type="button" className="of-full" title={full ? '退出全屏（Esc）' : '全屏'} aria-label={full ? '退出全屏' : '全屏'} onClick={toggleFull}>
-        <Icon name={full ? 'shrink' : 'fit'} />
+      <button type="button" className="of-full" title={next.title} aria-label={next.label} onClick={nextSize}>
+        <Icon name={next.icon} />
       </button>
       {snap?.error && (
         <div className="of-error" role="status">

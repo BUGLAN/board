@@ -11,6 +11,8 @@ import type { OfficeActor, OfficeEngine, OfficeState } from './model';
 import { OfficeView, wallColumns } from './OfficeView';
 import { toggleOffice, useOffice } from './toggle';
 
+(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+
 const fake = vi.hoisted(() => ({ actors: [] as unknown[], synced: [] as unknown[], waiting: 0 }));
 // jsdom 没有画布，头像画不出来
 vi.mock('./sprites', () => ({ face: () => 'data:,' }));
@@ -82,7 +84,7 @@ describe('办公室', () => {
     vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(1080);
     vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockReturnValue(788);
     vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(new Proxy({}, { get: () => () => {}, set: () => true }) as never);
-    useUI.setState({ tab: 'board' });
+    useUI.setState({ tab: 'board', session: null, toasts: [] });
     useData.setState({ path: 'p/main', board: board(), ws: { hosts: [{ id: 1, name: '工作站', max: 4, online: true, agents: [] }], dispatches: [{ id: 9, session: 9, board: 'p/main', card: 2, title: '卡 2', hostId: 1, host: '工作站', agent: 'codex', agentLabel: 'Codex', model: 'gpt-5', state: 'running', createdAt: 1, startedAt: 1 }], projects: [] } as unknown as Workspace });
     box = document.body.appendChild(document.createElement('div'));
     root = createRoot(box);
@@ -125,34 +127,89 @@ describe('办公室', () => {
     expect(box.querySelector('.of-tag')).toBeNull();
     expect(box.querySelector('.of-info')).toBeNull();
   });
-  it('放大按钮：全屏整个页面，办公室盖住顶栏；Esc（浏览器退出全屏）后还原，关掉办公室时一起退出', async () => {
-    let el: Element | null = null;
+  describe('放大按钮', () => {
+    let el: Element | null;
     const change = (to: Element | null) => async () => {
       el = to;
       document.dispatchEvent(new Event('fullscreenchange'));
     };
-    const enter = vi.fn(change(document.documentElement));
-    const exit = vi.fn(change(null));
-    Object.defineProperty(document, 'fullscreenElement', { configurable: true, get: () => el });
-    Object.assign(document, { exitFullscreen: exit });
-    Object.assign(document.documentElement, { requestFullscreen: enter });
+    const enter = vi.fn();
+    const exit = vi.fn();
+    beforeEach(() => {
+      el = null;
+      enter.mockReset().mockImplementation(change(document.documentElement));
+      exit.mockReset().mockImplementation(change(null));
+      Object.defineProperty(document, 'fullscreenElement', { configurable: true, get: () => el });
+      Object.assign(document, { exitFullscreen: exit });
+      Object.assign(document.documentElement, { requestFullscreen: enter });
+      useData.setState({ detailId: null });
+    });
+    afterEach(async () => {
+      await act(async () => root.unmount());
+      root = createRoot(box);
+      for (const [o, k] of [[document, 'fullscreenElement'], [document, 'exitFullscreen'], [document.documentElement, 'requestFullscreen']] as const) delete (o as unknown as Record<string, unknown>)[k];
+    });
     const btn = () => box.querySelector<HTMLButtonElement>('.of-full')!;
-    const full = () => box.querySelector('.of-root')!.classList.contains('is-full');
-    await draw();
-    expect([full(), btn().getAttribute('aria-label')]).toEqual([false, '全屏']);
-    await act(async () => btn().click());
-    expect([enter.mock.calls.length, full(), btn().getAttribute('aria-label')]).toEqual([1, true, '退出全屏']);
-    // Esc 由浏览器处理，页面只收到 fullscreenchange
-    await act(change(null));
-    expect(full()).toBe(false);
-    await act(async () => btn().click());
-    await act(async () => btn().click());
-    expect([exit.mock.calls.length, full()]).toEqual([1, false]);
-    await act(async () => btn().click());
-    await act(async () => root.unmount());
-    expect([exit.mock.calls.length, el]).toEqual([2, null]);
-    root = createRoot(box);
-    for (const [o, k] of [[document, 'fullscreenElement'], [document, 'exitFullscreen'], [document.documentElement, 'requestFullscreen']] as const) delete (o as unknown as Record<string, unknown>)[k];
+    const click = () => act(async () => btn().click());
+    const esc = () => act(async () => void document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })));
+    /** 现在多大，和按钮写的下一步 */
+    const now = () => {
+      const c = box.querySelector('.of-root')!.classList;
+      return [c.contains('is-page') ? '铺满' : c.contains('is-full') ? '全屏' : '原样', btn().getAttribute('aria-label')];
+    };
+
+    it('点一下铺满窗口，再点全屏，再点还原', async () => {
+      await draw();
+      expect(now()).toEqual(['原样', '铺满窗口']);
+      await click();
+      expect([...now(), enter.mock.calls.length]).toEqual(['铺满', '全屏', 0]);
+      await click();
+      expect([...now(), enter.mock.calls.length]).toEqual(['全屏', '退出全屏', 1]);
+      await click();
+      expect([...now(), exit.mock.calls.length]).toEqual(['原样', '铺满窗口', 1]);
+    });
+    it('Esc 直接还原：铺满窗口时自己听，全屏时跟着浏览器退出', async () => {
+      await draw();
+      await click();
+      await esc();
+      expect(now()[0]).toBe('原样');
+      await click();
+      await click();
+      await act(change(null));
+      expect(now()[0]).toBe('原样');
+    });
+    it('铺满窗口时 Esc 先关详情、弹窗、信息卡，不一起还原', async () => {
+      await draw();
+      await click();
+      await act(async () => useData.setState({ detailId: 2 }));
+      await esc();
+      expect(now()[0]).toBe('铺满');
+      await act(async () => useData.setState({ detailId: null }));
+      await act(async () => useUI.setState({ session: { id: 9 } as never }));
+      await esc();
+      expect(now()[0]).toBe('铺满');
+      await act(async () => useUI.setState({ session: null }));
+      await act(async () => box.querySelector<HTMLButtonElement>('.of-hit')!.click());
+      await esc();
+      expect([now()[0], box.querySelector('.of-info')]).toEqual(['铺满', null]);
+      await esc();
+      expect(now()[0]).toBe('原样');
+    });
+    it('浏览器不让全屏：提示原因，还原', async () => {
+      enter.mockRejectedValue(new Error('不允许全屏'));
+      await draw();
+      await click();
+      await click();
+      expect(now()).toEqual(['原样', '铺满窗口']);
+      expect(JSON.stringify(useUI.getState().toasts)).toContain('不允许全屏');
+    });
+    it('关掉办公室时一起退出全屏', async () => {
+      await draw();
+      await click();
+      await click();
+      await act(async () => root.unmount());
+      expect([exit.mock.calls.length, el]).toEqual([1, null]);
+    });
   });
   it('每次打开换一间，不和上一间相同', async () => {
     const seen: number[] = [];
