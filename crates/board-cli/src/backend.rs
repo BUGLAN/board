@@ -125,9 +125,14 @@ impl Backend {
     }
 
     /// `board check --as <名字>`
-    /// 同时要一个会话标识（新版服务端返回在 `session` 里；旧版服务端不认这个字段，返回里没有）
+    /// 同时要一个会话标识（新版服务端返回在 `session` 里；旧版服务端不认这个字段，返回里没有）。
+    /// 带上本机的机器名（`[host] name`）：服务端记下这个会话在哪台机器上，「可视化」里坐进那台机器的房间
     pub fn check(&mut self, name: &str) -> Result<AgentInfo> {
-        self.0.post("/api/agents/check", json!({ "name": name, "session": true }))
+        let mut body = json!({ "name": name, "session": true });
+        if let Some(h) = crate::config::host_name() {
+            body["host"] = json!(h);
+        }
+        self.0.post("/api/agents/check", body)
     }
 
     /// `board check --agent <标识>`：不带名字，服务端按这台机器（`host` 是 `[host] name`，空时按令牌认）、

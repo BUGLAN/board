@@ -4986,6 +4986,29 @@ fn check_generates_name_from_host_agent_settings() {
     assert_eq!(check_gen(&mut s, T0 + S, Some("win"), "claude", Some(1)).unwrap().name, "win/opus-5.5");
 }
 
+/// 在线的名字带着在哪台机器上、是不是派发的（「可视化」按它画人）：按机器名、令牌认，认不出为空；派发的归它那台机器
+#[test]
+fn online_names_say_which_host_they_are_on() {
+    let mut s = store();
+    beat(&mut s, T0, &report("win", "i1", vec![])).unwrap();
+    let owner = || crate::agents::NameOwner::Session("s1");
+    let named = |s: &mut Store, host: Option<&str>, name: &str| s.write(T0 + S, Origin::cli(), |w| w.agent_check_named(host, name, None, owner())).unwrap();
+    let win = s.read(|r| r.hosts(T0 + S)).unwrap()[0].id;
+    let a = check_gen(&mut s, T0 + S, Some("win"), "claude", None).unwrap();
+    assert_eq!((a.host_id, a.dispatched), (Some(win), false));
+    assert_eq!(named(&mut s, Some("win"), "me/a").host_id, Some(win));
+    // 没登记过的机器、没带机器名：认不出，不报错
+    assert_eq!(named(&mut s, Some("别的 电脑"), "me/b").host_id, None);
+    assert_eq!(named(&mut s, None, "me/c").host_id, None);
+    s.write(T0 + S, Origin::cli(), |w| w.agent_check_with_agent(None, "win/x", Some(win), None, crate::agents::NameOwner::Host)).unwrap();
+    let all = s.read(|r| r.agents(T0 + S)).unwrap();
+    let got: Vec<_> = all.iter().map(|a| (a.name.as_str(), a.host_id, a.dispatched)).collect();
+    assert_eq!(got, [("me/a", Some(win), false), ("me/b", None, false), ("me/c", None, false), ("win/opus-5.5", Some(win), false), ("win/x", Some(win), true)]);
+    // 离线后换了台认不出的机器再 check：不留着上一次的机器
+    s.write(T0 + 2 * S, Origin::cli(), |w| w.agent_beat_by("me/a", true, crate::agents::BeatBy::Cli(Some("s1")))).unwrap();
+    assert_eq!(named(&mut s, None, "me/a").host_id, None);
+}
+
 /// 名字第二段是 board host 上报的、配置文件里现在的模型，和派发一致
 #[test]
 fn check_uses_the_model_the_agent_config_has() {

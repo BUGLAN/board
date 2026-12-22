@@ -30,7 +30,7 @@ pub(crate) struct CheckBody {
     /// 不带名字时：会话所在的 agent 标识（claude、codex、dsh …），名字由服务端按机器设置生成
     #[serde(default)]
     agent: String,
-    /// 不带名字时：本机配置的机器名（`~/.board/config.toml` 的 `[host] name`）；不带时按令牌认机器
+    /// 本机配置的机器名（`~/.board/config.toml` 的 `[host] name`）；不带时按令牌认机器
     #[serde(default)]
     host: String,
 }
@@ -84,7 +84,7 @@ pub(crate) async fn check(
         let name = name_of(&b.name)?;
         s.db(move |st| {
             let owner = session.as_deref().map_or(NameOwner::Anyone, NameOwner::Session);
-            st.write(now_ms(), Origin::cli(), |w| w.agent_check_owned(&name, token, owner))
+            st.write(now_ms(), Origin::cli(), |w| w.agent_check_named(Some(&host), &name, token, owner))
         })
         .await?
     };

@@ -303,7 +303,7 @@ fn final_before_the_first_beat_still_ends_the_claim() {
     exec(&mut s, B, &human(), T0, new("一")).unwrap();
     exec(&mut s, B, &human(), T0, new("二")).unwrap();
     exec(&mut s, B, &human(), T0, new("三")).unwrap();
-    s.write(T0, Origin::cli(), |w| w.agent_check_with_agent(None, &me.name, None, NameOwner::Anyone)).unwrap();
+    s.write(T0, Origin::cli(), |w| w.agent_check_with_agent(None, &me.name, None, None, NameOwner::Anyone)).unwrap();
     // 一：领取后 1 秒就 final，然后 agent 级心跳照常到达
     exec(&mut s, B, &me, T0, claim(Some(1))).unwrap();
     let c = exec(&mut s, B, &me, T0 + SEC, beat(1, true)).unwrap();
@@ -321,7 +321,7 @@ fn final_before_the_first_beat_still_ends_the_claim() {
     assert!(c.activity.iter().any(|a| a.text.contains("结束心跳后 50 秒内没有交审或放回")));
 
     // 二：没有交审状态时的 giveup（只评论、结束计时）在第一次心跳之前：同样到期释放
-    s.write(T0 + 2 * MIN, Origin::cli(), |w| w.agent_check_with_agent(None, &me.name, None, NameOwner::Anyone)).unwrap();
+    s.write(T0 + 2 * MIN, Origin::cli(), |w| w.agent_check_with_agent(None, &me.name, None, None, NameOwner::Anyone)).unwrap();
     exec(&mut s, B, &me, T0 + 2 * MIN, claim(Some(2))).unwrap();
     let c = s.write(T0 + 2 * MIN + SEC, Origin::cli(), |w| {
         let b = w.resolve(B)?;
@@ -1939,7 +1939,7 @@ fn events_page_before_out_of_range() {
 fn event_and_activity_actors_include_agent_id_even_offline() {
     let mut s = store();
     let name = "win2/group-4.1fzzz-max";
-    s.write(T0, Origin::cli(), |w| w.agent_check_with_agent(Some("codex"), name, Some(1), NameOwner::Anyone)).unwrap();
+    s.write(T0, Origin::cli(), |w| w.agent_check_with_agent(Some("codex"), name, None, Some(1), NameOwner::Anyone)).unwrap();
     let c = exec(&mut s, B, &Actor::agent(name), T0 + 1, new("一")).unwrap().card;
     s.write(T0 + 2 * SEC, Origin::cli(), |w| w.agent_beat(name, true)).unwrap();
     assert!(s.read(|r| r.require_online(name, T0 + 3 * SEC)).is_err(), "用例要在名字离线后读");

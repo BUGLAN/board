@@ -1203,7 +1203,7 @@ fn agent_names_check_beat_and_online_list() {
 
     // 工作区快照：在线 agent，以及它持有的卡片（白板和 ID）
     let ws = send("GET", &format!("{}/api/workspace", s.url), &a, None);
-    assert_eq!(ws.body["agents"], json!([{ "name": NAME, "checkedAt": ws.body["agents"][0]["checkedAt"], "beatAt": ws.body["agents"][0]["beatAt"], "cards": [] }]));
+    assert_eq!(ws.body["agents"], json!([{ "name": NAME, "checkedAt": ws.body["agents"][0]["checkedAt"], "beatAt": ws.body["agents"][0]["beatAt"], "dispatched": false, "cards": [] }]));
     post("/api/cmd", json!({ "board": "default", "as": NAME, "op": "new", "title": "一" }));
     post("/api/cmd", json!({ "board": "default", "as": NAME, "op": "claim" }));
     let r = post("/api/agents/beat", json!({ "name": NAME }));

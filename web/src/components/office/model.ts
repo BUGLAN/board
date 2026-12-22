@@ -28,20 +28,21 @@ export interface OfficeJob {
 }
 
 /** 派送：queued 排队（在门厅等）| working 在工位上做。
+    自己开的会话：working 手上有卡 | idle 没有（拆需求、两张卡之间）。
     团队成员：idle 没有任务或已验收 | queued 派了活、机器还没开始 | working | asking 提了问题或停下来等主控 | review 交了结果等主控验收 */
 export type WorkerState = 'queued' | 'working' | 'idle' | 'asking' | 'review';
 
-/** 一个人：派送的一个会话（同一个 agent 进程接着做几张卡，人不换），或一个团队成员 */
+/** 一个人：派送的一个会话（同一个 agent 进程接着做几张卡，人不换）、一个团队成员，或人在终端里自己开的一个会话 */
 export interface OfficeWorker {
-  /** `s:<会话标识>`、`m:<成员 id>`：同一个人前后两次同步的 key 不变 */
+  /** `s:<会话标识>`、`m:<成员 id>`、`a:<agent 名字>`：同一个人前后两次同步的 key 不变 */
   key: string;
-  kind: 'dispatch' | 'member';
+  kind: 'dispatch' | 'member' | 'session';
   character: Character;
   /** 名牌上的名字：模型名，没有模型时是 agent 的名称 */
   label: string;
   /** agent 标识：工位上电脑的样子 */
   agent: string;
-  /** 角色名（没有角色时为空） */
+  /** 角色名（没有角色时为空）；自己开的会话是它的 agent 名字 */
   role: string;
   /** 在哪台机器（OfficeHost.id）；排队、还没挑到机器时为空 */
   host: number | null;
@@ -79,7 +80,7 @@ export type Outcome = 'review' | 'stuck' | 'crashed' | 'gone' | 'quota';
 
 /** 两次同步之间发生的一次性的事：引擎演一段动作。key 都是 OfficeWorker.key */
 export type OfficeEvent =
-  /** 派送的一张卡结束了。last：这个会话没有下一张（人演完就下班）；不是 last 时演完回到工位 */
+  /** 派送的、自己开的会话手上的一张卡结束了。last：这个会话没有下一张（人演完就下班）；不是 last 时演完回到工位 */
   | { type: 'end'; key: string; outcome: Outcome; last: boolean }
   /** 主控派活、补充要求、答复（任务单从主控飞给成员） */
   | { type: 'assign'; key: string; text: string }
@@ -110,7 +111,7 @@ export interface OfficePlan {
 export interface OfficeActor {
   /** OfficeWorker.key；主控是 `t:<团队 id>` */
   key: string;
-  kind: 'dispatch' | 'member' | 'lead';
+  kind: OfficeWorker['kind'] | 'lead';
   character: Character;
   agent: string;
   label: string;

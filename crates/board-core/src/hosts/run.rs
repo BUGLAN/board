@@ -693,7 +693,7 @@ impl<'a> W<'a> {
         )?;
         let d = DRow { name: Some(name.clone()), env_name: env_name.clone(), model: run_model.clone(), effort: run_effort.clone(), ..d };
         // 这个名字属于这台 board host：派发会话里的 agent 自己 heartbeat stop 也不会让它离线
-        self.agent_check_with_agent(Some(&d.agent), &name, token, crate::agents::NameOwner::Host)?;
+        self.agent_check_with_agent(Some(&d.agent), &name, Some(h.id), token, crate::agents::NameOwner::Host)?;
         let board = self.board_of(d.board)?;
         let actor = Actor::agent(name.clone());
         // 拆解：不领取、不移动这一条，名字上线就开始（host 替它发心跳）

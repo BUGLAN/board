@@ -637,6 +637,12 @@ pub struct AgentInfo {
     pub checked_at: i64,
     /// 最近一次心跳（check 也算一次）
     pub beat_at: i64,
+    /// 在哪台机器上 check 的（机器的 id）；认不出（那台电脑没跑 board host）时为空
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub host_id: Option<i64>,
+    /// board host 派发时生成的名字；不是的话是人自己开的会话
+    #[serde(default)]
+    pub dispatched: bool,
     /// 它持有的卡片（每块白板最多一张；可能没有）
     pub cards: Vec<HeldCard>,
     /// 会话标识：只在新版 CLI check 成功时返回一次，之后 agent 级心跳和 final 都要带上

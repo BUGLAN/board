@@ -34,7 +34,8 @@ CREATE TABLE IF NOT EXISTS agents (
   beat_at    INTEGER NOT NULL, -- 最近一次心跳（check 也算一次）
   token      INTEGER,          -- 最近一次 check 用的访问令牌 ID
   off_at     INTEGER,          -- 离线的时间：board beat --final，或扫描发现心跳中断；在线时为空
-  session    TEXT              -- 最近一次 check 时占用它的会话：s:<随机标识>（新版 CLI）| host（board host 派发）；旧版 CLI 为空
+  session    TEXT,             -- 最近一次 check 时占用它的会话：s:<随机标识>（新版 CLI）| host（board host 派发）；旧版 CLI 为空
+  host_id    INTEGER           -- 最近一次 check 是在哪台机器上（hosts.id，机器改名不变）；认不出（没跑 board host）时为空
 );
 "#;
 
@@ -50,11 +51,15 @@ pub(crate) fn legacy_agent_id(name: &str) -> Option<String> {
     ids.into_iter().find(|id| head == *id || head.starts_with(&format!("{id}-"))).map(str::to_string)
 }
 
-/// 旧数据库的名字表补上会话标识、agent 标识两列；已有名字按旧格式解析一次补上 agent
+/// 旧数据库的名字表补上会话标识、机器、agent 标识几列；已有名字按旧格式解析一次补上 agent
 pub(crate) fn migrate(conn: &rusqlite::Connection) -> rusqlite::Result<()> {
     let has_session: bool = conn.query_row("SELECT COUNT(*) FROM pragma_table_info('agents') WHERE name = 'session'", [], |r| r.get::<_, i64>(0))? > 0;
     if !has_session {
         conn.execute_batch("ALTER TABLE agents ADD COLUMN session TEXT")?;
+    }
+    let has_host: bool = conn.query_row("SELECT COUNT(*) FROM pragma_table_info('agents') WHERE name = 'host_id'", [], |r| r.get::<_, i64>(0))? > 0;
+    if !has_host {
+        conn.execute_batch("ALTER TABLE agents ADD COLUMN host_id INTEGER")?;
     }
     let has_agent: bool = conn.query_row("SELECT COUNT(*) FROM pragma_table_info('agents') WHERE name = 'agent'", [], |r| r.get::<_, i64>(0))? > 0;
     if !has_agent {
@@ -138,6 +143,24 @@ fn online(row: Option<Row>, now: i64) -> bool {
     matches!(row, Some((beat, None)) if beat + NAME_GAP_MS > now)
 }
 
+/// [`info_row`] 要的列
+const INFO_COLS: &str = "name, agent, checked_at, beat_at, host_id, session";
+
+/// 名字表的一行 → 对外的样子（持有的卡片另外查）。会话标识不往外给，只说是不是 board host 派发的
+fn info_row(r: &rusqlite::Row<'_>) -> rusqlite::Result<AgentInfo> {
+    Ok(AgentInfo {
+        name: r.get(0)?,
+        agent: r.get(1)?,
+        checked_at: r.get(2)?,
+        beat_at: r.get(3)?,
+        host_id: r.get(4)?,
+        dispatched: r.get::<_, Option<String>>(5)?.as_deref() == Some(HOST_OWNED),
+        cards: vec![],
+        session: None,
+        modeled: None,
+    })
+}
+
 /// 名字现在属于哪个会话（存的原样：s:<标识> | host | 空）
 fn session_of(conn: &rusqlite::Connection, name: &str) -> Result<Option<String>> {
     Ok(conn.query_row("SELECT session FROM agents WHERE name = ?1", [name], |r| r.get(0)).optional()?.flatten())
@@ -170,26 +193,20 @@ impl<'a> R<'a> {
 
     /// 一个名字的情况（不管在不在线），以及它持有的卡片；没有 check 过时为空
     pub fn agent(&self, name: &str) -> Result<Option<AgentInfo>> {
-        let row: Option<(i64, i64, Option<String>)> = self
-            .conn
-            .query_row("SELECT checked_at, beat_at, agent FROM agents WHERE name = ?1", [name], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))
-            .optional()?;
-        let Some((checked_at, beat_at, agent)) = row else { return Ok(None) };
-        Ok(Some(AgentInfo { name: name.to_string(), agent, checked_at, beat_at, cards: self.held(name)?, session: None, modeled: None }))
+        let row = self.conn.query_row(&format!("SELECT {INFO_COLS} FROM agents WHERE name = ?1"), [name], info_row).optional()?;
+        let Some(mut info) = row else { return Ok(None) };
+        info.cards = self.held(name)?;
+        Ok(Some(info))
     }
 
     /// 在线的 agent（所有白板），按名字排序
     pub fn agents(&self, now: i64) -> Result<Vec<AgentInfo>> {
-        let mut st = self.conn.prepare(
-            "SELECT name, checked_at, beat_at, agent FROM agents WHERE off_at IS NULL AND beat_at + ?2 > ?1 ORDER BY name",
-        )?;
-        let rows: Vec<(String, i64, i64, Option<String>)> =
-            st.query_map(params![now, NAME_GAP_MS], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)))?.collect::<std::result::Result<_, _>>()?;
-        rows.into_iter()
-            .map(|(name, checked_at, beat_at, agent)| {
-                Ok(AgentInfo { cards: self.held(&name)?, name, agent, checked_at, beat_at, session: None, modeled: None })
-            })
-            .collect()
+        let mut st = self.conn.prepare(&format!("SELECT {INFO_COLS} FROM agents WHERE off_at IS NULL AND beat_at + ?2 > ?1 ORDER BY name"))?;
+        let mut out: Vec<AgentInfo> = st.query_map(params![now, NAME_GAP_MS], info_row)?.collect::<std::result::Result<_, _>>()?;
+        for info in &mut out {
+            info.cards = self.held(&info.name)?;
+        }
+        Ok(out)
     }
 
     /// 名字持有的卡片（按项目、白板的顺序）
@@ -224,15 +241,30 @@ impl<'a> W<'a> {
     /// 否则标为在线，心跳时间记为现在（首次 check 时间保留第一次的），记下名字现在属于谁。
     /// 新版 CLI 的会话：返回里带上会话标识（只在这里返回一次）
     pub fn agent_check_owned(&mut self, name: &str, token: Option<i64>, owner: NameOwner<'_>) -> Result<AgentInfo> {
-        self.agent_check_with_agent(None, name, token, owner)
+        self.agent_check_with_agent(None, name, None, token, owner)
+    }
+
+    /// 同 [`W::agent_check_owned`]，另外记下在哪台机器上：按带了的机器名、令牌认（同 [`W::agent_check_generated`]），认不出时为空
+    pub fn agent_check_named(&mut self, host: Option<&str>, name: &str, token: Option<i64>, owner: NameOwner<'_>) -> Result<AgentInfo> {
+        let host = self.caller_host(host, token)?.map(|h| h.id);
+        self.agent_check_with_agent(None, name, host, token, owner)
+    }
+
+    /// check 的会话在哪台在线的机器上：「带了的机器名 → 令牌是它的 board host 用的那个」；查不到时为空
+    fn caller_host(&self, host: Option<&str>, token: Option<i64>) -> Result<Option<crate::hosts::HostInfo>> {
+        match host.map(str::trim).filter(|h| !h.is_empty()) {
+            Some(h) => crate::hosts::named_host(self.tx, h, self.now),
+            None => token.map_or(Ok(None), |t| crate::hosts::host_by_token(self.tx, t, self.now)),
+        }
     }
 
     /// 同 [`W::agent_check_owned`]，另外记下这个名字跑在哪个 agent 里（服务端生成名字、board host 派发时知道）。
-    /// `agent` 为空时保留名字表里原来的标识（`--as` 重复 check 不会把它清掉）
+    /// `agent` 为空时保留名字表里原来的标识（`--as` 重复 check 不会把它清掉）；`host` 是这次在哪台机器上，认不出时为空
     pub fn agent_check_with_agent(
         &mut self,
         agent: Option<&str>,
         name: &str,
+        host: Option<i64>,
         token: Option<i64>,
         owner: NameOwner<'_>,
     ) -> Result<AgentInfo> {
@@ -245,10 +277,10 @@ impl<'a> W<'a> {
             .with_detail(json!({ "name": name })));
         }
         self.tx.execute(
-            "INSERT INTO agents (name, agent, checked_at, beat_at, token, off_at, session) VALUES (?1, ?2, ?3, ?3, ?4, NULL, ?5)
+            "INSERT INTO agents (name, agent, checked_at, beat_at, token, off_at, session, host_id) VALUES (?1, ?2, ?3, ?3, ?4, NULL, ?5, ?6)
              ON CONFLICT (name) DO UPDATE SET agent = COALESCE(excluded.agent, agent), beat_at = excluded.beat_at,
-               token = excluded.token, off_at = NULL, session = excluded.session",
-            params![name, agent, self.now, token, stored(owner)],
+               token = excluded.token, off_at = NULL, session = excluded.session, host_id = excluded.host_id",
+            params![name, agent, self.now, token, stored(owner), host],
         )?;
         self.changed = true;
         let mut info = self.read().agent(name)?.ok_or_else(|| offline(name))?;
@@ -280,12 +312,9 @@ impl<'a> W<'a> {
         if let Some(h) = host.map(str::trim).filter(|h| !h.is_empty()) {
             crate::hosts::check_host_name(h).map_err(BoardError::usage)?;
         }
-        let now = self.now;
         // 机器按「带了的机器名 → 令牌是它的 board host 用的那个」认；查不到时没有机器
-        let found = match host.map(str::trim).filter(|h| !h.is_empty()) {
-            Some(h) => crate::hosts::named_host(self.tx, h, now)?,
-            None => token.and_then(|t| crate::hosts::host_by_token(self.tx, t, now).transpose()).transpose()?,
-        };
+        let found = self.caller_host(host, token)?;
+        let host_id = found.as_ref().map(|h| h.id);
         // 名字：<机器名>/<模型名>-<强度>；没有机器时退回 <agent 标识>/<agent 标识>。被在线会话占用时都在末尾加 -1、-2 …
         // （同一个 free_agent_name：没有机器名、模型时第一段、第二段都是 agent 标识）
         let (name, modeled) = match found {
@@ -295,7 +324,7 @@ impl<'a> W<'a> {
             }
             None => (self.free_agent_name(agent, "", "", "")?, false),
         };
-        let mut info = self.agent_check_with_agent(Some(agent), &name, token, owner)?;
+        let mut info = self.agent_check_with_agent(Some(agent), &name, host_id, token, owner)?;
         // 名字里的模型和这台机器、这个 agent 的设置对不上（机器改名了、模型不是这个）：之后按设置里的修正
         info.modeled = Some(modeled);
         Ok(info)

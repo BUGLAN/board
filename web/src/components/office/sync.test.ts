@@ -1,22 +1,30 @@
 /* 「可视化」的取数（default/main#775）：什么时候取、取几次、演什么 */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { Dispatch, RunActivity, Team, Workspace } from '../../lib/types';
+import type { AgentInfo, CardDetail, Dispatch, RunActivity, Team, Workspace } from '../../lib/types';
 import type { OfficeEngine, OfficeEvent } from './model';
 import { OfficeSync, type Snapshot } from './sync';
 
 const run = (id: number, x: Partial<Dispatch> = {}) =>
   ({ id, board: 'p/main', card: id, title: 't', hostId: 1, host: 'a', agent: 'claude', agentLabel: 'C', state: 'running', result: null, createdAt: 1, startedAt: 2, session: id, ...x }) as unknown as Dispatch;
-const ws = (...dispatches: Dispatch[]) => ({ hosts: [{ id: 1, name: 'a', max: 2, online: true, agents: [] }], dispatches }) as unknown as Workspace;
+const ws = (...dispatches: Dispatch[]) => ({ hosts: [{ id: 1, name: 'a', max: 2, online: true, agents: [] }], projects: [{ boards: [{ path: 'p/main', statuses }] }], dispatches }) as unknown as Workspace;
+const statuses = [
+  { key: 'todo', name: '待办', claim: true, to: ['doing'] },
+  { key: 'doing', name: '进行中', lock: true, to: ['review'] },
+  { key: 'review', name: '待审核', to: [] },
+];
+const mine = (name: string, ...cards: number[]) => ({ name, agent: 'claude', checkedAt: 1, beatAt: 1, dispatched: false, cards: cards.map(id => ({ id, board: 'p/main', title: `卡 ${id}` })) }) as unknown as AgentInfo;
+const on = (...agents: AgentInfo[]) => ({ ...ws(), agents }) as Workspace;
 
-let calls: { events: OfficeEvent[]; instant: boolean; keys: string[] }[];
+let calls: { events: OfficeEvent[]; instant: boolean; keys: string[]; seats: number[] }[];
 let snaps: Snapshot[];
 let teams: Team[];
 let acts: RunActivity[];
 let record: Dispatch[];
+let place: CardDetail;
 let hidden: boolean;
-const src = { teams: vi.fn(async () => teams), activity: vi.fn(async () => acts), cardDispatches: vi.fn(async (_b: string, _c: number) => record) };
+const src = { teams: vi.fn(async () => teams), activity: vi.fn(async () => acts), cardDispatches: vi.fn(async (_b: string, _c: number) => record), card: vi.fn(async (_b: string, _c: number) => place) };
 const make = () => {
-  const engine = { sync: (s, events, instant) => void calls.push({ events, instant: !!instant, keys: s.workers.map(w => w.key) }) } as Pick<OfficeEngine, 'sync'> as OfficeEngine;
+  const engine = { sync: (s, events, instant) => void calls.push({ events, instant: !!instant, keys: s.workers.map(w => w.key), seats: s.hosts.map(h => h.seats) }) } as Pick<OfficeEngine, 'sync'> as OfficeEngine;
   return new OfficeSync(engine, src, s => snaps.push(s));
 };
 const go = (ms: number) => vi.advanceTimersByTimeAsync(ms);
@@ -42,7 +50,7 @@ describe('取数', () => {
     const s = make();
     s.push(ws(run(1)), 'p/main');
     await go(0);
-    expect(calls).toEqual([{ events: [], instant: true, keys: ['s:1'] }]);
+    expect(calls).toEqual([{ events: [], instant: true, keys: ['s:1'], seats: [2] }]);
   });
   it('没有在跑的派发时不取工具调用', async () => {
     make().push(ws(run(1, { state: 'queued' })), 'p/main');
@@ -169,6 +177,44 @@ describe('演什么', () => {
     s.ran([1]);
     await go(1600);
     expect(said()).toEqual(['读 b.rs', '读 d.rs']);
+  });
+});
+
+describe('自己开的会话', () => {
+  it('交审：取这张卡看去了哪一列；会话还在就不下班，接着做下一张', async () => {
+    const s = make();
+    s.push(on(mine('me/a', 1)), 'p/main');
+    await go(0);
+    place = { id: 1, column: 'review', holder: null, activity: [{ action: 'move' }] } as unknown as CardDetail;
+    s.push(on(mine('me/a')), 'p/main');
+    await go(200);
+    expect(src.card).toHaveBeenCalledExactlyOnceWith('p/main', 1);
+    expect(calls.at(-1)).toMatchObject({ events: [{ type: 'end', key: 'a:me/a', outcome: 'review', last: false }], keys: ['a:me/a'] });
+    s.push(on(mine('me/a', 2)), 'p/main');
+    await go(200);
+    expect(calls.at(-1)!.events).toEqual([]);
+  });
+  it('会话断了：异常退出；人走了工位先留着，重新打开才收', async () => {
+    const s = make();
+    s.push(on(mine('me/a', 1), mine('me/b')), 'p/main');
+    await go(0);
+    expect(calls.at(-1)!.seats).toEqual([2, 2]);
+    place = { id: 1, column: 'todo', holder: null, activity: [{ action: 'claim' }, { action: 'lost' }] } as unknown as CardDetail;
+    s.push(on(mine('me/b')), 'p/main');
+    await go(200);
+    expect(calls.at(-1)).toMatchObject({ events: [{ type: 'end', key: 'a:me/a', outcome: 'crashed', last: true }], keys: ['a:me/b'], seats: [2, 2] });
+    s.resume();
+    await go(0);
+    expect(calls.at(-1)!.seats).toEqual([2, 1]);
+  });
+  it('卡片被删了：不演', async () => {
+    const s = make();
+    s.push(on(mine('me/a', 1)), 'p/main');
+    await go(0);
+    src.card.mockRejectedValueOnce(new Error('卡片不存在'));
+    s.push(on(mine('me/a')), 'p/main');
+    await go(200);
+    expect(calls.at(-1)).toMatchObject({ events: [], keys: ['a:me/a'] });
   });
 });
 

@@ -1,6 +1,7 @@
 /* ==========================================================================
    白板页「可视化」（default/main#775）：白板变成一间像素办公室
-   - 每台机器一间房、每个会话位一个工位；一个正在跑的会话是一个人，长相由模型决定，名牌带卡片编号
+   - 每台机器一间房、每个会话位一个工位；一个会话是一个人（派送的、人在终端里自己开的都算），长相由模型决定，名牌带卡片编号
+   - 自己开的会话不占会话位；认不出在哪台机器的坐在「本地会话」
    - 后墙是按状态分列的白板（Wall）：白板设置里可以让某些状态不显示
    - 团队：主控坐主控台，派活、提问、交结果、验收都有动作
    - 只做显示：不改任何数据。画面由 office.ts 画在画布上，名牌、气泡、牌子、墙用 DOM，文字清楚、能点能聚焦
@@ -18,7 +19,7 @@ import { cx, pref, reduceMotion } from '../../lib/util';
 import { colCount, onRuns, serverNow, useData } from '../../store/data';
 import { openSession, useUI } from '../../store/ui';
 import { useNow } from '../bits';
-import { characterOf, doingText, usedSeats } from './feed';
+import { characterOf, doingText, LOCAL_ROOM, usedSeats } from './feed';
 import type { OfficeActor, OfficeWorker } from './model';
 import { createOffice } from './office';
 import { pickRoom, ROOMS } from './rooms';
@@ -179,6 +180,7 @@ function Office({ board, f, labels, hit, room }: Props & { room: number }) {
   const byRole = (human: boolean) => f.list.find(s => !s.officeHidden && (human ? s.error || roles.human.has(s.key) : roles.review.has(s.key)));
   const plateOf = (p: (typeof plan.plates)[number]) => {
     if (p.kind === 'host') {
+      if (p.host === LOCAL_ROOM) return { text: snap?.state.hosts.find(x => x.id === LOCAL_ROOM)?.name, n: `${snap?.state.workers.filter(w => w.host === LOCAL_ROOM).length ?? 0}` };
       const h = ws.hosts?.find(x => x.id === p.host);
       const name = h?.name ?? snap?.state.hosts.find(x => x.id === p.host)?.name;
       return { text: name, n: `${usedSeats(ws, snap?.teams ?? [], p.host!)}/${h?.max ?? 0}` };
@@ -247,7 +249,7 @@ export function wallColumns(board: BoardSnapshot, labels: Label[], hit: Props['h
     const c = board.cards[id];
     const w = by.get(id);
     if (w) return { id, title: c.title, who: { key: w.key, face: face(w.character), name: w.label, text: doingText(w) } };
-    // 不是派送、也不在团队里的（人在终端里自己开的会话）：办公室里没有这个人，卡上照样写是谁
+    // 名字已经下线、卡片还没释放的几秒：办公室里没有这个人了，卡上照样写是谁
     if (c.holder) return { id, title: c.title, who: { key: `h:${c.holder}`, face: face(characterOf(c.holder, c.holderAgent ?? '')), name: c.holder, text: '在做' } };
     return { id, title: c.title };
   };
@@ -325,7 +327,7 @@ function Info({ a, w, snap, at, z, width, height, close }: { a: OfficeActor; w?:
   const team = a.kind === 'lead' ? snap.state.teams.find(t => `t:${t.id}` === a.key) : w?.team != null ? snap.state.teams.find(t => t.id === w.team) : undefined;
   const mark = agentMark(a.agent);
   const host = team && a.kind === 'lead' ? team.host : snap.state.hosts.find(h => h.id === w?.host)?.name;
-  const line = [w?.role, team && `团队 ${team.name}`, host, w?.kind === 'dispatch' && w.state === 'working' ? mins(now - w.since) : ''].filter(Boolean).join(' · ');
+  const line = [w?.role, team && `团队 ${team.name}`, host, w && w.kind !== 'member' && w.state === 'working' ? mins(now - w.since) : ''].filter(Boolean).join(' · ');
   // 在画面右半边时往左开，不出界
   const left = at.x * z > width * 0.6;
   const job = w?.job;

@@ -1101,7 +1101,7 @@ impl<'a> W<'a> {
             }
         }
         // 名字被别的在线会话用着（很少见）：不接
-        if self.agent_check_with_agent(Some(&d.agent), &name, token, crate::agents::NameOwner::Host).is_err() {
+        if self.agent_check_with_agent(Some(&d.agent), &name, Some(d.host_id), token, crate::agents::NameOwner::Host).is_err() {
             return Ok(false);
         }
         if !d.split() {

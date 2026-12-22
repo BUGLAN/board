@@ -490,7 +490,7 @@ class Office implements OfficeEngine {
     this.dress(p);
     const h = p.gone ? null : this.home(p);
     if (h) {
-      if (this.walk(p, h) && h.k === 'seat' && p.kind === 'dispatch' && p.ref && p.told !== p.ref) {
+      if (this.walk(p, h) && h.k === 'seat' && p.kind !== 'member' && p.ref && p.told !== p.ref) {
         p.told = p.ref;
         this.say(p, `领到 ${p.ref}`);
       }

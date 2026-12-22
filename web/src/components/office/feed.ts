@@ -2,11 +2,13 @@
    「可视化」的数据（default/main#775）：把工作区里的机器和派发、最近的工具调用、活跃的团队，整理成像素引擎认的样子（model.ts）。
    全是纯函数，取数和订阅在 useOffice.ts
    - 一个派送的会话是一个人：同一个 agent 进程用 board next 接着做几张卡，人不换（key 用会话标识）
+   - 人在终端里自己开的会话（/board-skills）没有派发，按在线的 agent 名字认：名字在线就有这个人，手上的卡是它持有的那张
    - 团队没有「发生了什么」的接口，只有现在的样子：派活、验收这些一次性的事由前后两次对比得出（teamEvents）
    ========================================================================== */
 import { builtinName } from '../../lib/agentMeta';
 import { toolKind } from '../../lib/runEvents';
-import type { Dispatch, DispatchResult, HostInfo, RunActivity, Team, TeamMember, Workspace } from '../../lib/types';
+import { statusRoles } from '../../lib/review';
+import type { AgentInfo, CardDetail, Dispatch, DispatchResult, HeldCard, HostInfo, RunActivity, Status, Team, TeamMember, Workspace } from '../../lib/types';
 import type { Character, OfficeEvent, OfficeHost, OfficeJob, OfficeState, OfficeWorker, Outcome, Work, WorkerState } from './model';
 
 /* ---------------- 长相 ---------------- */
@@ -66,10 +68,10 @@ function jobOf(board: string, card: number, title: string, path: string): Office
   return { ref: board === path ? `#${card}` : `${board}#${card}`, title, board, card };
 }
 
+/** 机器上报的、这个 agent 配置文件里现在的模型 */
+const hostModel = (hosts: HostInfo[], host: number | undefined, agent: string) => hosts.find(h => h.id === host)?.agents.find(a => a.id === agent)?.model || '';
 /** 派发没带模型（按机器上 agent 自己的配置跑）时，用这台机器上报的 */
-function modelOf(d: Dispatch, hosts: HostInfo[]): string {
-  return d.model || hosts.find(h => h.id === d.hostId)?.agents.find(a => a.id === d.agent)?.model || '';
-}
+const modelOf = (d: Dispatch, hosts: HostInfo[]) => d.model || hostModel(hosts, d.hostId, d.agent);
 
 function dispatchWorkers(ds: Dispatch[], hosts: HostInfo[], act: Map<number, RunActivity>, path: string): OfficeWorker[] {
   const groups = new Map<number, Dispatch[]>();
@@ -101,6 +103,79 @@ function dispatchWorkers(ds: Dispatch[], hosts: HostInfo[], act: Map<number, Run
       since: d.startedAt ?? d.createdAt,
     };
   });
+}
+
+/* ---------------- 自己开的会话 ---------------- */
+
+/** 认不出机器的会话（那台电脑没跑 board host）都坐这一间。机器的编号从 1 开始，不会撞上 */
+export const LOCAL_ROOM = 0;
+const LOCAL_NAME = '本地会话';
+
+export const sessionKey = (name: string) => `a:${name}`;
+/** 手上的卡：每块白板最多一张，先看当前白板的 */
+const heldOf = (a: AgentInfo, path: string): HeldCard | undefined => a.cards.find(c => c.board === path) ?? a.cards[0];
+
+function sessionWorkers(agents: AgentInfo[], hosts: HostInfo[], teams: Team[], path: string): OfficeWorker[] {
+  // 团队成员按 board-skills 领了他那张卡：已经有这个人了，不再多画一个
+  const taken = new Set(teams.flatMap(t => t.members.flatMap(m => m.task?.card ?? [])));
+  return agents
+    .filter(a => !a.dispatched && !a.cards.some(c => taken.has(`${c.board}#${c.id}`)))
+    .map(a => {
+      const c = heldOf(a, path);
+      const agent = a.agent ?? '';
+      const model = hostModel(hosts, a.hostId, agent);
+      const label = shortModel(model) || (agent ? builtinName(agent) : a.name);
+      return {
+        key: sessionKey(a.name),
+        kind: 'session',
+        character: characterOf(model || a.name, agent),
+        label,
+        agent,
+        // 名牌上已经是名字的不再写一遍
+        role: label === a.name ? '' : a.name,
+        host: hosts.some(h => h.id === a.hostId) ? a.hostId! : LOCAL_ROOM,
+        state: c ? 'working' : 'idle',
+        // 过程不上传，只知道在做
+        work: 'edit',
+        job: c ? jobOf(c.board, c.id, c.title, path) : null,
+        foreign: !!c && c.board !== path,
+        since: c ? (c.runStartedAt ?? c.claimedAt ?? a.checkedAt) : a.checkedAt,
+      };
+    });
+}
+
+/** 上次还在手上、这次不在了的卡；名字下线了、卡还没来得及释放的也算 */
+export interface Dropped {
+  name: string;
+  board: string;
+  card: number;
+  /** 这个会话也走了 */
+  last: boolean;
+}
+export function droppedCards(prev: AgentInfo[], next: AgentInfo[]): Dropped[] {
+  const now = new Map(next.map(a => [a.name, a]));
+  return prev.flatMap(a => {
+    if (a.dispatched) return [];
+    const b = now.get(a.name);
+    return a.cards.filter(c => !b?.cards.some(x => x.board === c.board && x.id === c.id)).map(c => ({ name: a.name, board: c.board, card: c.id, last: !b }));
+  });
+}
+
+const PLACED = new Set(['move', 'claim', 'release', 'lost', 'timeout']);
+
+/** 没有派发结果可查：看卡片现在在哪一列、最后一次是怎么动的 */
+export function dropEvent(d: Dropped, card: CardDetail, statuses: Status[]): OfficeEvent {
+  const how = card.activity.filter(x => PLACED.has(x.action)).at(-1)?.action;
+  const roles = statusRoles(statuses);
+  const outcome: Outcome =
+    how === 'lost' || card.holder === d.name
+      ? 'crashed'
+      : roles.human.has(card.column)
+        ? 'stuck'
+        : roles.review.has(card.column) || statuses.some(s => s.key === card.column && s.final)
+          ? 'review'
+          : 'gone';
+  return { type: 'end', key: sessionKey(d.name), outcome, last: d.last };
 }
 
 /* ---------------- 团队 ---------------- */
@@ -187,18 +262,35 @@ export interface Feed {
   /** 派发 ID → 最近一次工具调用 */
   activity: Map<number, RunActivity>;
   teams: Team[];
+  /** 打开以来每间房最多坐过几个人（自己开的会话不受会话上限管，工位随人数加）：人走了工位留着，房间不会当场缩小、把还在收拾的人挤没 */
+  peak?: ReadonlyMap<number, number>;
 }
 
-export function officeState({ ws, path, activity, teams }: Feed): OfficeState {
+/** 有自己开的会话的房间，现在坐着几个人 */
+export function crowded(workers: OfficeWorker[]): Map<number, number> {
+  const out = new Map<number, number>();
+  for (const w of workers) if (w.kind === 'session' && w.host != null) out.set(w.host, workers.filter(x => x.host === w.host && x.state !== 'queued').length);
+  return out;
+}
+
+export function officeState({ ws, path, activity, teams, peak }: Feed): OfficeState {
   const hosts = ws.hosts ?? [];
-  const workers = [...dispatchWorkers(ws.dispatches ?? [], hosts, activity, path), ...teams.flatMap(t => t.members.map(m => memberWorker(t, m, path)))];
+  const workers = [
+    ...dispatchWorkers(ws.dispatches ?? [], hosts, activity, path),
+    ...teams.flatMap(t => t.members.map(m => memberWorker(t, m, path))),
+    ...sessionWorkers(ws.agents ?? [], hosts, teams, path),
+  ];
   // 在线的机器都有一间房；掉线、被移除但手上还有人的也留着，人才有地方坐
   const seated = (id: number) => workers.filter(w => w.host === id && w.state !== 'queued').length;
-  const rooms: OfficeHost[] = hosts.filter(h => h.online || seated(h.id) > 0).map(h => ({ id: h.id, name: h.name, seats: Math.max(h.max, seated(h.id)) }));
+  const rooms: OfficeHost[] = hosts
+    .filter(h => h.online || seated(h.id) > 0 || peak?.has(h.id))
+    .map(h => ({ id: h.id, name: h.name, seats: Math.max(h.max, seated(h.id), peak?.get(h.id) ?? 0) }));
   for (const d of ws.dispatches ?? [])
     if (d.hostId && seated(d.hostId) > 0 && !rooms.some(r => r.id === d.hostId)) rooms.push({ id: d.hostId, name: d.host, seats: seated(d.hostId) });
   for (const t of teams)
     for (const m of t.members) if (!rooms.some(r => r.id === m.hostId)) rooms.push({ id: m.hostId, name: m.host, seats: Math.max(1, seated(m.hostId)) });
+  const local = Math.max(seated(LOCAL_ROOM), peak?.get(LOCAL_ROOM) ?? 0);
+  if (local) rooms.push({ id: LOCAL_ROOM, name: LOCAL_NAME, seats: local });
   return {
     hosts: rooms,
     workers,
@@ -206,7 +298,7 @@ export function officeState({ ws, path, activity, teams }: Feed): OfficeState {
   };
 }
 
-/** 一台机器上正在占用会话位的人数：派送的会话加上正在跑的团队成员（待命的成员坐在工位上，但不占位） */
+/** 一台机器上正在占用会话位的人数：派送的会话加上正在跑的团队成员（待命的成员、人自己开的会话坐在工位上，但不占位） */
 export function usedSeats(ws: Workspace, teams: Team[], host: number): number {
   const sessions = new Set((ws.dispatches ?? []).filter(d => d.state === 'running' && d.hostId === host).map(sessionOf));
   return sessions.size + teams.reduce((n, t) => n + t.members.filter(m => m.running && m.hostId === host).length, 0);
@@ -240,4 +332,4 @@ const WORK_TEXT: Record<Work, string> = { read: '在读', edit: '在改', run: '
 const STATE_TEXT: Record<Exclude<WorkerState, 'working'>, string> = { queued: '排队中', idle: '待命', asking: '等主控答复', review: '等验收' };
 
 export const doingText = (w: Pick<OfficeWorker, 'state' | 'work' | 'kind'>) =>
-  w.state !== 'working' ? STATE_TEXT[w.state] : w.kind === 'member' ? '在干活' : WORK_TEXT[w.work];
+  w.state !== 'working' ? STATE_TEXT[w.state] : w.kind === 'member' ? '在干活' : w.kind === 'session' ? '在做' : WORK_TEXT[w.work];

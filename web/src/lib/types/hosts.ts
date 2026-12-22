@@ -729,6 +729,10 @@ export interface AgentInfo {
   checkedAt: number;
   /** 最近一次心跳（只在上线、下线、卡片状态变化时推送，界面上的值不一定是最新的） */
   beatAt: number;
+  /** 在哪台机器上（HostInfo.id）；认不出（那台电脑没跑 board host）时没有 */
+  hostId?: number;
+  /** board host 派发时生成的名字；不是的话是人自己开的会话 */
+  dispatched: boolean;
   /** 它持有的卡片（每块白板最多一张；可能没有） */
   cards: HeldCard[];
 }

@@ -2,17 +2,19 @@
    「可视化」的取数（default/main#775）：工作区一变、有新的过程事件时，把要的东西取齐，整理好交给像素引擎
    - 工作区（store 里已经有）带着机器和没结束的派发；活跃的团队、最近的工具调用另外取，各是一个轻接口
    - 派发结束后就不在工作区里了，怎么结束的（交审、做不下去、异常退出）按卡片取一次派发记录
+   - 自己开的会话没有派发记录：手上的卡没了，取一次这张卡，看它去了哪一列
    - 一次只取一轮：取的过程中又变了，取完再来一轮，不会有旧结果盖住新结果
    - 页面看不见时不取；切回来直接摆成现在的样子，不补演中间的事
    ========================================================================== */
-import type { Dispatch, RunActivity, Team, Workspace } from '../../lib/types';
-import { endedRuns, endEvent, officeState, sayOf, sessionOf, teamEvents } from './feed';
+import type { AgentInfo, CardDetail, Dispatch, RunActivity, Team, Workspace } from '../../lib/types';
+import { crowded, dropEvent, droppedCards, endedRuns, endEvent, officeState, sayOf, sessionKey, sessionOf, teamEvents } from './feed';
 import type { OfficeEngine, OfficeEvent, OfficeState } from './model';
 
 export interface Source {
   teams(): Promise<Team[]>;
   activity(): Promise<RunActivity[]>;
   cardDispatches(board: string, card: number): Promise<Dispatch[]>;
+  card(board: string, card: number): Promise<CardDetail>;
 }
 
 /** 整理好的一份：界面画墙上的头像、机器牌子用 */
@@ -36,6 +38,8 @@ export class OfficeSync {
   private ws: Workspace | null = null;
   private path = '';
   private runs: Dispatch[] = [];
+  private agents: AgentInfo[] = [];
+  private peak = new Map<number, number>();
   private teams: Team[] = [];
   private acts = new Map<number, RunActivity>();
   private said = new Map<number, number>();
@@ -118,12 +122,16 @@ export class OfficeSync {
     this.need = { teams: false, activity: false };
     const ds = ws.dispatches ?? [];
     const ended = instant ? [] : endedRuns(this.runs, ds);
+    const online = ws.agents ?? [];
+    const dropped = instant ? [] : droppedCards(this.agents, online);
     const running = ds.some(d => d.state === 'running');
+    const cards = Promise.allSettled(dropped.map(d => this.src.card(d.board, d.card)));
     const [teams, acts, ...results] = await Promise.allSettled([
       need.teams ? this.src.teams() : Promise.resolve(this.teams),
       need.activity && running ? this.src.activity() : Promise.resolve(running ? [...this.acts.values()] : []),
       ...ended.map(d => this.src.cardDispatches(d.board, d.card)),
     ]);
+    const places = await cards;
     if (this.stopped) return;
     const failed = [teams, acts].find(r => r.status === 'rejected');
     // 没取到的下一轮再取
@@ -139,7 +147,17 @@ export class OfficeSync {
       // 查不到结果（卡片连同派发记录被删了）：没有这一段可演，人直接走
       if (result) events.push(endEvent(d, result, ds));
     });
-    const state = officeState({ ws, path, activity: nextActs, teams: nextTeams });
+    const statuses = new Map(ws.projects.flatMap(p => p.boards.map(b => [b.path, b.statuses] as const)));
+    const seen = new Set(this.last.state.workers.map(w => w.key));
+    dropped.forEach((d, i) => {
+      const r = places[i];
+      const flow = statuses.get(d.board);
+      // 卡片、白板被删了：没有这一段可演；算在团队成员头上的会话没有单独的人
+      if (r.status === 'fulfilled' && flow && seen.has(sessionKey(d.name))) events.push(dropEvent(d, r.value, flow));
+    });
+    if (instant) this.peak.clear();
+    const state = officeState({ ws, path, activity: nextActs, teams: nextTeams, peak: this.peak });
+    for (const [h, n] of crowded(state.workers)) this.peak.set(h, Math.max(n, this.peak.get(h) ?? 0));
     if (!instant) {
       events.push(...teamEvents(this.teams, nextTeams));
       // 工具调用取得比工作区晚，可能带着工作区里还没有的会话：等下一轮工作区来了再说
@@ -153,6 +171,7 @@ export class OfficeSync {
       }
     }
     this.runs = ds;
+    this.agents = online;
     this.teams = nextTeams;
     this.acts = nextActs;
     const alive = new Set(ds.map(sessionOf));

@@ -1,7 +1,7 @@
 /* 「可视化」的数据整理（default/main#775）：派发、团队、工具调用 → 像素引擎认的样子 */
 import { describe, expect, it } from 'vitest';
-import type { Dispatch, HostInfo, RunActivity, Team, TeamMember, TeamTask, Workspace } from '../../lib/types';
-import { characterOf, doingText, endedRuns, endEvent, memberState, officeState, sayOf, shortModel, teamEvents, usedSeats, workOf } from './feed';
+import type { AgentInfo, CardDetail, Dispatch, HostInfo, RunActivity, Status, Team, TeamMember, TeamTask, Workspace } from '../../lib/types';
+import { characterOf, doingText, dropEvent, droppedCards, endedRuns, endEvent, LOCAL_ROOM, memberState, officeState, sayOf, shortModel, teamEvents, usedSeats, workOf } from './feed';
 
 const host = (id: number, name: string, max: number, x: Partial<HostInfo> = {}) => ({ id, name, max, online: true, agents: [], ...x }) as unknown as HostInfo;
 const run = (id: number, x: Partial<Dispatch> = {}) =>
@@ -87,6 +87,59 @@ describe('派送的一张卡结束', () => {
   });
 });
 
+describe('自己开的会话', () => {
+  const mine = (name: string, x: Partial<AgentInfo> = {}, ...cards: [string, number][]) =>
+    ({ name, agent: 'claude', checkedAt: 5, beatAt: 9, dispatched: false, cards: cards.map(([board, id]) => ({ board, id, title: `卡 ${id}`, runStartedAt: 7, claimedAt: 6 })), ...x }) as unknown as AgentInfo;
+  const see = (hosts: HostInfo[], agents: AgentInfo[], teams: Team[] = [], dispatches: Dispatch[] = []) => state({ ...ws(hosts, dispatches), agents } as Workspace, teams);
+  const claude = { agents: [{ id: 'claude', model: 'x/opus-5' }] as unknown as HostInfo['agents'] };
+
+  it('坐到自己那台机器，手上有卡是在做，没有是待命；工位随人数加，不占会话位', () => {
+    const agents = [mine('a/opus-5', { hostId: 1 }, ['p/main', 3]), mine('a/opus-5-1', { hostId: 1 })];
+    const s = see([host(1, 'a', 1, claude)], agents);
+    expect(s.workers.map(w => [w.key, w.kind, w.host, w.state, w.label, w.role, w.job?.ref, w.since])).toEqual([
+      ['a:a/opus-5', 'session', 1, 'working', 'opus-5', 'a/opus-5', '#3', 7],
+      ['a:a/opus-5-1', 'session', 1, 'idle', 'opus-5', 'a/opus-5-1', undefined, 5],
+    ]);
+    expect(s.hosts).toEqual([{ id: 1, name: 'a', seats: 2 }]);
+    expect(usedSeats({ ...ws([], []), agents } as Workspace, [], 1)).toBe(0);
+  });
+  it('派发的名字不重复算', () => {
+    expect(see([host(1, 'a', 1)], [mine('a/x', { hostId: 1, dispatched: true }, ['p/main', 10])], [], [run(1)]).workers.map(w => w.key)).toEqual(['s:1']);
+  });
+  it('认不出机器、机器被移除的坐「本地会话」；没有这种人就没有这间', () => {
+    const s = see([host(1, 'a', 1)], [mine('me'), mine('old', { hostId: 9 })]);
+    expect(s.workers.map(w => w.host)).toEqual([LOCAL_ROOM, LOCAL_ROOM]);
+    expect(s.hosts).toEqual([{ id: 1, name: 'a', seats: 1 }, { id: LOCAL_ROOM, name: '本地会话', seats: 2 }]);
+    expect(see([host(1, 'a', 1)], []).hosts).toHaveLength(1);
+  });
+  it('认不出模型时名牌写 agent，agent 也不知道就写名字', () => {
+    expect(see([], [mine('me/a'), mine('me/b', { agent: null })]).workers.map(w => [w.label, w.role])).toEqual([['Claude Code', 'me/a'], ['me/b', '']]);
+  });
+  it('几块白板都有卡：先看当前白板的；只有别的白板的标成 foreign', () => {
+    expect(see([], [mine('a', {}, ['q/dev', 1], ['p/main', 2]), mine('b', {}, ['q/dev', 3])]).workers.map(w => [w.job?.ref, w.foreign])).toEqual([['#2', false], ['q/dev#3', true]]);
+  });
+  it('团队成员领了自己那张卡：还是一个人', () => {
+    const t = team(1, [member(1, task(7, 'running', { card: 'p/main#12' }))]);
+    expect(see([host(1, 'a', 1)], [mine('a/x', { hostId: 1 }, ['p/main', 12])], [t]).workers.map(w => w.key)).toEqual(['m:1']);
+  });
+  it('手上的卡没了才算结束；换了卡、下线都算，派发的不算', () => {
+    const prev = [mine('a', {}, ['p/main', 1]), mine('b', {}, ['p/main', 2]), mine('c', {}, ['p/main', 3]), mine('d', { dispatched: true }, ['p/main', 4])];
+    expect(droppedCards(prev, [mine('a', {}, ['p/main', 1]), mine('b', {}, ['p/main', 5])])).toEqual([
+      { name: 'b', board: 'p/main', card: 2, last: false },
+      { name: 'c', board: 'p/main', card: 3, last: true },
+    ]);
+  });
+  it('怎么结束的：看卡片去了哪一列、最后一次是怎么动的', () => {
+    const st = (key: string, x: Partial<Status>) => ({ key, name: key, to: [], ...x }) as unknown as Status;
+    const flow = [st('todo', { claim: true }), st('doing', { lock: true, to: ['review'] }), st('review', {}), st('err', { error: true }), st('done', { final: true })];
+    const end = (column: string, how: string, holder: string | null = null) =>
+      dropEvent({ name: 'a', board: 'p/main', card: 1, last: true }, { column, holder, activity: [{ action: 'claim' }, { action: how }, { action: 'comment' }] } as unknown as CardDetail, flow);
+    expect(end('review', 'move')).toEqual({ type: 'end', key: 'a:a', outcome: 'review', last: true });
+    const out = (...x: Parameters<typeof end>) => (end(...x) as { outcome: string }).outcome;
+    expect([out('done', 'move'), out('err', 'move'), out('todo', 'lost'), out('todo', 'release'), out('doing', 'x', 'a')]).toEqual(['review', 'stuck', 'crashed', 'gone', 'crashed']);
+  });
+});
+
 describe('团队', () => {
   it('任务状态对应人的状态', () => {
     const s = (t: TeamTask | null) => memberState(member(1, t));
@@ -139,5 +192,6 @@ describe('团队', () => {
 it('卡片上的状态文字', () => {
   expect(doingText({ kind: 'dispatch', state: 'working', work: 'edit' })).toBe('在改');
   expect(doingText({ kind: 'member', state: 'working', work: 'edit' })).toBe('在干活');
+  expect(doingText({ kind: 'session', state: 'working', work: 'edit' })).toBe('在做');
   expect(doingText({ kind: 'dispatch', state: 'queued', work: 'read' })).toBe('排队中');
 });
