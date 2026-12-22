@@ -1,5 +1,5 @@
 /* 机器详情「概况」里的一行：正在跑的（会话里排着的卡挂在它下面）、排队的 */
-import { queueReason, sessionQueue, sourceOf } from '../../lib/hosts';
+import { agentMark, queueReason, sessionQueue, sourceOf } from '../../lib/hosts';
 import type { Dispatch, HostInfo } from '../../lib/types';
 import { durWords } from '../../lib/util';
 import { useData } from '../../store/data';
@@ -14,7 +14,7 @@ export function RunRow({ r, now }: { r: Dispatch; now: number }) {
   const ws = useData(s => s.ws);
   const rest = sessionQueue(ws, r.session);
   return (
-    <div className="hp-run">
+    <div className="hp-run lx-beam" style={{ ['--ac' as string]: agentMark(r.agent).color }}>
       <div className="hp-run-main">
         <Mark id={r.agent} title={r.agentLabel} />
         <button type="button" className="hp-cid link" onClick={() => goCard(r)}>

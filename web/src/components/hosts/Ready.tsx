@@ -52,7 +52,7 @@ export function Compare({ hosts, ws, now, server }: { hosts: HostInfo[]; ws: Wor
   const cols = groups.flatMap(g => g.cols);
   const diffs = cols.reduce((n, c) => n + c.cells.filter(x => x.diff).length, 0);
   return (
-    <div className="hp-cmp-box enter" style={{ ['--i' as string]: 0 }}>
+    <div className="hp-cmp-box lx-panel enter" style={{ ['--i' as string]: 0 }}>
       <div className="hp-cmp-scroll">
         <table className="hp-cmp">
           <thead>

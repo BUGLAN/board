@@ -1,6 +1,6 @@
 /* 机器页共用的小部件：系统图标、状态、agent 标记、心跳；轮询机器列表；改机器设置的补丁 */
 import { useEffect, type ReactNode } from 'react';
-import { agentMark, hostState, missWord, osKind, since, type OsKind } from '../../lib/hosts';
+import { agentMark, hostState, missWord, osKind, since, type HostState, type OsKind } from '../../lib/hosts';
 import type { HostAgent, HostInfo } from '../../lib/types';
 import { cx, hhmm } from '../../lib/util';
 import { hostKey, refreshHosts, type Patch } from '../../store/data';
@@ -36,11 +36,14 @@ export function OsGlyph({ os, small }: { os: string; small?: boolean }) {
   );
 }
 
+/** 机器状态的指示灯（styles/lit.css）：在跑的向外扩散，离线的灭着 */
+const ledOf = (key: HostState) => cx('hp-dot lx-led', `st-${key}`, key === 'off' && 'off', (key === 'busy' || key === 'full') && 'live');
+
 export function StatePill({ h, running }: { h: HostInfo; running: number }) {
   const s = hostState(h, running);
   return (
     <span className="hp-pill" style={{ ['--c' as string]: s.color }}>
-      <i className={cx('hp-dot', `st-${s.key}`)} />
+      <i className={ledOf(s.key)} style={{ ['--c' as string]: s.color }} />
       {s.label}
     </span>
   );
@@ -48,7 +51,7 @@ export function StatePill({ h, running }: { h: HostInfo; running: number }) {
 
 export function Dot({ h, running }: { h: HostInfo; running: number }) {
   const s = hostState(h, running);
-  return <i className={cx('hp-dot', `st-${s.key}`)} style={{ ['--c' as string]: s.color }} />;
+  return <i className={ledOf(s.key)} style={{ ['--c' as string]: s.color }} />;
 }
 
 /** agent 标记：认识的 agent 用它自己的图标，其他用两个字母 */

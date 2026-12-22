@@ -162,7 +162,7 @@ function SessionCol({ r, i, ws, now }: { r: Dispatch; i: number; ws: Workspace |
   const seq = r.seq ?? 1;
   const total = Math.max(r.total ?? 1, seq + rest.length);
   return (
-    <div className="hp-sess on" style={{ ['--ac' as string]: agentMark(r.agent).color }}>
+    <div className="hp-sess on lx-beam" style={{ ['--ac' as string]: agentMark(r.agent).color }}>
       <div className="hp-sess-head">
         <Mark id={r.agent} title={r.agentLabel} />
         <b>会话 {i + 1}</b>
@@ -180,7 +180,7 @@ function SessionCol({ r, i, ws, now }: { r: Dispatch; i: number; ws: Workspace |
         </div>
       )}
       <button type="button" className="hp-sess-card cur" onClick={() => goCard(r)} title={`打开 ${r.board}#${r.card}`}>
-        <i className="hp-sess-dot" />
+        <i className="hp-sess-dot lx-led live" style={{ ['--c' as string]: 'var(--ac)' }} />
         <span className="hp-cid">#{r.card}</span>
         <span className="hp-sess-title">
           <Title text={r.title} />
@@ -236,7 +236,7 @@ export function Rack({ h, ws, now, index, server }: { h: HostInfo; ws: Workspace
   return (
     <article
       className={cx('hp-rack lx-panel lx-beam enter', !h.online && 'off', h.online && h.paused && 'paused')}
-      style={{ ['--i' as string]: index + 1 }}
+      style={{ ['--i' as string]: index + 1, ['--st' as string]: hostState(h, running.length).color }}
       onClick={e => !(e.target as HTMLElement).closest('button') && openHost(h.name)}
     >
       <button type="button" className="hp-rack-id" onClick={() => openHost(h.name)} aria-label={`${h.name}：看详情、改规则`}>

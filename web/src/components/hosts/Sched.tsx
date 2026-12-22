@@ -40,7 +40,7 @@ export function HostAccept({ hosts }: { hosts: HostInfo[] }) {
       {hosts.length === 0 ? (
         <p className="hp-empty sd-empty">还没有机器。</p>
       ) : (
-        <div className="sd-time">
+        <div className="sd-time lx-panel lx-beam">
           <div className="sd-axis">
             <span />
             <div className="sd-ticks">
@@ -59,7 +59,7 @@ export function HostAccept({ hosts }: { hosts: HostInfo[] }) {
       )}
 
       <h3 className="sd-h">升级</h3>
-      <div className={cx('sd-up', sync.upgrade === 'failed' && 'hp-rollback')}>
+      <div className={cx('sd-up lx-panel lx-beam', sync.upgrade === 'failed' && 'hp-rollback')}>
         <div>
           <b>自动升级 board</b>
           <span>

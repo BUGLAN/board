@@ -11,7 +11,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { api } from '../../lib/api';
 import { agentHealth, pushRows, todayCounts, workspaceExceptions } from '../../lib/hostDetail';
 import { fullDisks } from '../../lib/hostRes';
-import { hostLoad, resultOf, sessionGroups, since } from '../../lib/hosts';
+import { hostLoad, resultOf, sessionGroups, since, hostState } from '../../lib/hosts';
 import type { Dispatch, HostInfo, ProviderView } from '../../lib/types';
 import { cx, durWords } from '../../lib/util';
 import { useData } from '../../store/data';
@@ -126,7 +126,7 @@ export function HostDetail({
           </button>
         </Tip>
       </div>
-      <div className="hd-top">
+      <div className="hd-top" style={{ ['--st' as string]: hostState(h, running.length).color }}>
         <div className="hd-id">
           <h2 className="hp-m-title">{h.name}</h2>
           <div className="hp-m-meta">

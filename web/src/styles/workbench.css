@@ -19,13 +19,18 @@
 .ab-item svg { width: 22px; height: 22px; transition: transform var(--dur-3) var(--spring); }
 .ab-item:hover { color: var(--text); background: var(--surface-3); }
 .ab-item:active { transform: scale(.92); }
-.ab-item.on { color: var(--text); background: color-mix(in srgb, var(--surface) 80%, transparent); box-shadow: inset 0 0 0 1px var(--line), var(--shadow-1); }
+/* 选中：左边那道指示光照在这块牌子上 */
+.ab-item.on {
+  color: var(--text);
+  background: radial-gradient(34px 30px at -8px 50%, color-mix(in srgb, var(--brand) 34%, transparent), transparent), linear-gradient(180deg, var(--panel-a), var(--panel-b));
+  box-shadow: inset 0 0 0 1px var(--panel-line), inset 0 1px 0 var(--panel-edge), var(--lift);
+}
 .ab-item.on svg { transform: scale(1.06); }
 .ab-label { display: none; }
 .ab-spacer { flex: 1; }
 .ab-indicator {
   position: absolute; left: 0; top: 0; width: 3px; height: 24px; border-radius: 0 var(--r-hair) var(--r-hair) 0;
-  background: var(--brand); box-shadow: 0 0 12px color-mix(in srgb, var(--brand) 60%, transparent);
+  background: linear-gradient(180deg, color-mix(in srgb, var(--brand) 62%, var(--white)), var(--brand) 60%); box-shadow: 1px 0 14px 1px color-mix(in srgb, var(--brand) var(--glow-k), transparent);
   transform: translateY(var(--ab-y, 18px));
   transition: transform var(--dur-3) var(--spring-soft), opacity var(--dur-2);
 }

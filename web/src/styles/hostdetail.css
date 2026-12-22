@@ -1,8 +1,13 @@
 /* 机器详情（概况 / agent / 设置）、选工作空间的分栏视图、调度里的「跑多久停」、供应商表单里的强度
    （机器详情与配置同步重构，原型变体 B） */
 
+/* 弹窗里的面板和凹槽：和机器页同一套光影（styles/lit.css）。弹窗自己已经是一块大面板，里面的小面板不再加投影 */
+:is(.hd-agent, .hd-sync, .hd-maint) { background: linear-gradient(180deg, var(--panel-a), var(--panel-b)); box-shadow: inset 0 0 0 1px var(--panel-line), inset 0 1px 0 var(--panel-edge); }
+:is(.hd-conf, .hd-manage-cmd, .hd-ws-field, .hd-imp-list, .hd-ex li) { background: var(--well); box-shadow: var(--well-shadow); }
+
 /* ---------- 标题区和页签 ---------- */
-.hd-top { flex: none; display: flex; align-items: flex-end; gap: var(--sp-6); min-width: 0; padding: 18px 22px 14px; border-bottom: 1px solid var(--line); }
+/* 标题区带着这台机器的状态光，和机器页那一行的前面板对得上 */
+.hd-top { flex: none; display: flex; align-items: flex-end; gap: var(--sp-6); min-width: 0; padding: 18px 22px 14px; border-bottom: 1px solid var(--line); background: radial-gradient(520px 170px at 60px -40px, color-mix(in srgb, var(--st, transparent) 13%, transparent), transparent 75%); }
 .hd-id { flex: 1; min-width: 0; }
 .hd-tabs { flex: none; min-width: 0; padding-bottom: 1px; }
 /* 只纵向滚动（default/main#384）：以前长路径把这一层撑宽后能横滑，滑过再切页签，三页都带着偏移、左边被裁掉。
@@ -20,7 +25,7 @@
 .hd-abar .hp-note { flex: 1; min-width: 0; margin: 0; }
 .hd-test { display: inline-flex; align-items: center; gap: 10px; flex: none; font-size: var(--fs-sm); color: var(--text-3); }
 .hd-agents > .hp-warn-line { margin-bottom: 12px; }
-.hd-agent { min-width: 0; border-radius: var(--r-md); box-shadow: inset 0 0 0 1px var(--line); margin-bottom: 12px; }
+.hd-agent { min-width: 0; border-radius: var(--r-md); margin-bottom: 12px; }
 .hd-agent.missing { opacity: .55; }
 .hd-agent.warn { box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--warn) 40%, transparent); }
 .hd-agent header { display: flex; align-items: center; flex-wrap: wrap; gap: var(--sp-2) var(--sp-4); min-width: 0; padding: 12px 14px 4px; }
@@ -30,7 +35,7 @@
 .hd-ok { display: inline-flex; align-items: center; gap: var(--sp-2); flex: none; font-size: var(--fs-sm); color: color-mix(in oklab, var(--ok), var(--ink)); }
 .hd-ok svg { width: 13px; height: 13px; }
 
-.hd-conf { display: flex; align-items: center; flex-wrap: wrap; gap: var(--sp-3) var(--sp-4); min-width: 0; margin: 6px 14px 0; padding: 7px 10px; border-radius: var(--r-sm); font-size: var(--fs-md); color: var(--text-2); background: var(--surface-3); }
+.hd-conf { display: flex; align-items: center; flex-wrap: wrap; gap: var(--sp-3) var(--sp-4); min-width: 0; margin: 6px 14px 0; padding: 7px 10px; border-radius: var(--r-sm); font-size: var(--fs-md); color: var(--text-2); }
 .hd-conf > svg { flex: none; width: 14px; height: 14px; color: var(--text-3); }
 .hd-conf > span { flex: 1 1 200px; min-width: 0; overflow-wrap: anywhere; }
 .hd-conf.ok > svg { color: color-mix(in oklab, var(--ok), var(--ink)); }
@@ -39,7 +44,7 @@
 .hd-conf.bad > svg { color: var(--warn); }
 
 .hd-manage { display: flex; flex-direction: column; gap: var(--sp-3); }
-.hd-manage-cmd { display: flex; align-items: center; gap: var(--sp-4); margin: 0 14px; padding: 8px 10px; border-radius: var(--r-sm); background: var(--surface-2); box-shadow: inset 0 0 0 1px var(--line); }
+.hd-manage-cmd { display: flex; align-items: center; gap: var(--sp-4); margin: 0 14px; padding: 8px 10px; border-radius: var(--r-sm); }
 .hd-manage-cmd code { flex: 1; min-width: 0; overflow: auto; white-space: nowrap; font-size: var(--fs-sm); color: var(--text-2); }
 
 .hd-why { display: flex; align-items: center; flex-wrap: wrap; gap: var(--sp-3) 10px; margin: 6px 14px 0; padding: 8px 10px; border-radius: var(--r-sm); font-size: var(--fs-md); color: var(--warn-text); background: color-mix(in srgb, var(--warn) 8%, transparent); }
@@ -60,7 +65,7 @@
 .hd-go { display: inline-flex; align-items: center; gap: var(--sp-1); color: color-mix(in oklab, var(--brand), var(--ink)); }
 .hd-go svg { width: 12px; height: 12px; }
 
-.hd-sync { border-radius: var(--r-md); box-shadow: inset 0 0 0 1px var(--line); padding: 4px 14px 12px; }
+.hd-sync { border-radius: var(--r-md); padding: 4px 14px 12px; }
 .hd-sync-old { display: flex; align-items: center; gap: var(--sp-3); margin: 8px 0 2px; color: var(--warn-text); }
 .hd-sync-old svg { width: 13px; height: 13px; color: var(--warn); }
 .hd-sw { display: flex; align-items: center; gap: var(--sp-6); padding: 10px 0; }
@@ -81,14 +86,14 @@
 .hd-sync-rule { margin: 6px 0 12px; font-size: var(--fs-sm); }
 .hd-imp { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; padding-top: 12px; border-top: 1px solid var(--line); }
 .hd-imp > .hp-note { margin: 0; }
-.hd-imp-list { flex-basis: 100%; display: flex; flex-direction: column; gap: var(--sp-2); padding: 10px 12px; border-radius: var(--r-sm); background: var(--surface-3); }
+.hd-imp-list { flex-basis: 100%; display: flex; flex-direction: column; gap: var(--sp-2); padding: 10px 12px; border-radius: var(--r-sm); }
 .hd-imp-list .hp-note { margin: 0 0 6px; }
 .hd-imp-row { display: flex; align-items: center; gap: 10px; min-height: 30px; font-size: var(--fs-md); cursor: pointer; }
 .hd-imp-row span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--f-mono); font-size: var(--fs-sm); color: var(--text-3); }
 .hd-imp-row em { flex: none; font-style: normal; font-size: var(--fs-sm); color: var(--warn-text); }
 .hd-imp-acts { display: flex; gap: var(--sp-4); margin-top: 6px; }
 
-.hd-ws-field { display: flex; align-items: center; gap: var(--sp-5); padding: 10px 10px 10px 12px; border-radius: var(--r-md); background: var(--surface-2); box-shadow: inset 0 0 0 1px var(--line); }
+.hd-ws-field { display: flex; align-items: center; gap: var(--sp-5); padding: 10px 10px 10px 12px; border-radius: var(--r-md); }
 .hd-ws-ico { flex: none; display: grid; place-items: center; width: 34px; height: 34px; border-radius: var(--r-sm); background: color-mix(in srgb, var(--warn) 14%, transparent); }
 .hd-ws-ico svg { width: 17px; height: 17px; color: color-mix(in oklab, var(--warn), var(--ink) 15%); }
 .hd-ws-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: var(--sp-1); }
@@ -99,7 +104,7 @@
 .hd-ws-main > small { font-size: var(--fs-sm); color: var(--text-3); overflow-wrap: anywhere; }
 .hd-ws-main > small code { font-family: var(--f-mono); font-size: var(--fs-sm); color: var(--text-2); }
 .hd-ex { list-style: none; margin: 8px 0 0; padding: 0; display: flex; flex-direction: column; gap: var(--sp-2); }
-.hd-ex li { display: flex; align-items: center; gap: var(--sp-4); min-height: 34px; padding: 6px 10px; border-radius: var(--r-sm); font-size: var(--fs-md); background: var(--surface-3); }
+.hd-ex li { display: flex; align-items: center; gap: var(--sp-4); min-height: 34px; padding: 6px 10px; border-radius: var(--r-sm); font-size: var(--fs-md); }
 .hd-ex li svg { flex: none; width: 14px; height: 14px; color: var(--text-3); }
 .hd-ex li b { flex: none; font-weight: 600; }
 .hd-ex li span { flex: 1; min-width: 0; color: var(--text-2); overflow-wrap: anywhere; }
@@ -112,7 +117,7 @@
 .hd-push li span { color: var(--text-3); }
 .hd-push li.bad span { color: var(--warn-text); }
 
-.hd-maint { border-radius: var(--r-md); box-shadow: inset 0 0 0 1px var(--line); }
+.hd-maint { border-radius: var(--r-md); }
 .hd-mrow { display: flex; align-items: center; gap: var(--sp-5); padding: 10px 14px; }
 .hd-mrow + .hd-mrow { border-top: 1px solid var(--line); }
 .hd-mrow > svg { flex: none; width: 16px; height: 16px; color: var(--text-3); }
@@ -166,7 +171,7 @@
 .hd-sheet-sel small { font-size: var(--fs-sm); color: var(--text-3); }
 
 /* ---------- 调度：接单三态、跑多久停 ---------- */
-.sd-accept { min-width: 116px; }
+.input.sel.sd-accept { min-width: 116px; height: 32px; padding: 0 10px; font-size: var(--fs-md); }
 .hd-limits { display: flex; flex-direction: column; gap: var(--sp-4); max-width: 720px; }
 
 /* ---------- 供应商表单：每个模型支持的强度 ---------- */

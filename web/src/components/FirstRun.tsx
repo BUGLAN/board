@@ -99,7 +99,7 @@ export function FirstRunPanel({ empty }: { empty?: boolean }) {
   // 和白板页的横幅同一个数（default/main#750）：只数没通过的项，「之后再看」的等待项照样列出来、不计数
   const left = missing(c).length;
   return (
-    <section className="fr-panel" aria-label="跑第一张卡还差什么">
+    <section className="fr-panel lx-panel lx-beam" aria-label="跑第一张卡还差什么">
       <div className="fr-head">
         <b>{path} 跑第一张卡</b>
         <span>{left ? `还差 ${left} 项` : '都齐了：可以派一张卡试试'}</span>
