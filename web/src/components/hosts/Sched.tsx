@@ -15,6 +15,7 @@ import type { HostInfo, Workspace } from '../../lib/types';
 import { cx } from '../../lib/util';
 import { saveSetting, useData } from '../../store/data';
 import { openHost } from '../../store/ui';
+import { SecTitle } from '../agent/SecTitle';
 import { Select, Sync, Tip, useNow, useSync } from '../bits';
 import { Stepper, useSaver } from './Saver';
 
@@ -227,10 +228,10 @@ export function RunLimits() {
       ),
     );
   return (
-    <section className="sc sd">
+    <section className="sc sd ag-panel lx-panel lx-beam">
       <div className="sc-head">
         <div>
-          <h2>跑多久停</h2>
+          <SecTitle icon="timer">跑多久停</SecTitle>
           <p>所有机器一样。到时间按「停止」结束整个进程，派发记「超时」或「卡住」，卡片按异常退出的规则移走，评论里写原因和日志最后 20 行。</p>
         </div>
       </div>

@@ -21,7 +21,7 @@ import { openDispatch, toast, toastError } from '../../store/ui';
 import { useNow } from '../bits';
 import { OsGlyph } from '../hosts/bits';
 import { Icon } from '../Icon';
-import { PMark, Slots, colorOf, useProviders } from './bits';
+import { PMark, Slots, Wires, colorOf, useProviders } from './bits';
 
 type ZEdge = { from: string; to: string; dash: boolean; lit: boolean; color: string };
 
@@ -253,12 +253,8 @@ export function DispatchFlow({ cards, move, on }: { cards: number[]; move?: numb
         {hosts.length === 0 ? (
           <p className="dp-note">还没有机器。在要干活的机器上运行 board host，它会出现在这里。</p>
         ) : (
-          <div className="pfa-map pfz-map" ref={map} onMouseLeave={() => setHover(null)}>
-            <svg className="pfa-lines" aria-hidden="true">
-              {paths.map(x => (
-                <path key={x.k} d={x.d} className={cx(x.dash && 'dash', x.lit ? 'lit' : 'dim')} style={{ ['--c' as string]: x.color }} />
-              ))}
-            </svg>
+          <div className="pfa-map pfz-map lx-beam" ref={map} onMouseLeave={() => setHover(null)}>
+            <Wires paths={paths} />
             <div className="pfa-col pfz-col">
               {groups.length ? (
                 groups.map(groupNode)

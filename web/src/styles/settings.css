@@ -329,11 +329,29 @@
 .page-agent > .hp-b { width: 100%; }
 /* Agent 页和设置页一样限宽 --set-w、靠左（default/main#751） */
 .ag-b > * { max-width: var(--set-w); }
-.ag-b .set-card { margin: 0 0 14px; }
+.ag-sec { display: flex; flex-direction: column; min-width: 0; }
+/* 每一节都落在同一种面板里（.lx-panel + 鼠标光），标题在面板里的同一个位置：
+   共用配置、自动领取的各节（.sc）和从设置页搬来的两张卡（.set-card）都带 .ag-panel，内边距、标题、入场以这里为准 */
+.ag-b .ag-panel {
+  max-width: none; min-width: 0; margin: 0 0 var(--sp-6); padding: 18px 20px 20px; border-radius: var(--r-lg);
+  background: linear-gradient(180deg, var(--panel-a), var(--panel-b));
+  box-shadow: inset 0 0 0 1px var(--panel-line), inset 0 1px 0 var(--panel-edge), var(--lift);
+  backdrop-filter: none; -webkit-backdrop-filter: none;
+  animation: enter-up var(--dur-3) var(--ease-out) backwards;
+}
+.ag-b h2.ag-h { display: flex; align-items: center; gap: var(--sp-5); min-height: 28px; margin: 0; font-family: var(--f-display); font-size: var(--fs-xl); font-weight: 700; letter-spacing: -.01em; }
+.ag-b .ag-h svg { width: 15px; height: 15px; color: inherit; }
+/* 标题下面的说明、第一块内容：离标题一样远 */
+.ag-b .ag-h + :is(p, .set-p) { margin-top: 10px; }
+/* 空着的一节：压进面板的一个空槽 */
+.ag-b :is(.empty-state, .hp-empty) { border-radius: var(--r-md); background: var(--well); box-shadow: var(--well-shadow); }
+.ag-b .empty-state { gap: var(--sp-5); padding: 30px 16px 28px; }
+.ag-b .empty-state > svg { width: 42px; height: 42px; padding: 11px; border-radius: var(--r-md); color: var(--text-3); background: linear-gradient(180deg, var(--panel-a), var(--panel-b)); box-shadow: inset 0 0 0 1px var(--line-2), inset 0 1px 0 var(--panel-edge), var(--shadow-1); }
+.ag-b .hp-empty { margin: 0; padding: 20px 16px; }
 /* 没有机器时页面顶部的一行提示 */
 .ag-nohost {
   display: flex; align-items: center; gap: 10px; margin: 0 0 18px; padding: 10px 12px 10px 14px;
-  border: 1px dashed var(--line-2); border-radius: var(--r-md); font-size: var(--fs-md); color: var(--text-2);
+  border: 1px dashed var(--line-2); border-radius: var(--r-md); font-size: var(--fs-md); color: var(--text-2); background: var(--well);
 }
 .ag-nohost > svg { width: 16px; height: 16px; color: var(--text-3); flex: none; }
 .ag-nohost > span { flex: 1; min-width: 0; }
@@ -341,15 +359,22 @@
 
 /* 侧栏目录：组名是小标题，节带图标 */
 .ag-nav { gap: 0; }
-.ag-nav-g { display: flex; flex-direction: column; gap: var(--sp-1); margin-bottom: 10px; }
-.ag-nav-h { padding: 6px 10px 4px; font: 600 var(--fs-xs) var(--f-mono); letter-spacing: .06em; color: var(--text-3); }
+.ag-nav-g { display: flex; flex-direction: column; gap: var(--sp-1); margin-bottom: var(--sp-5); }
+/* 组名后面接一条往右淡出去的线：三组一眼分得开，不用框 */
+.ag-nav-h { display: flex; align-items: center; gap: var(--sp-4); padding: 6px 10px 5px; font: 600 var(--fs-xs) var(--f-mono); letter-spacing: .06em; color: var(--text-3); }
+.ag-nav-h::after { content: ""; flex: 1; height: 1px; background: linear-gradient(90deg, var(--line-2), transparent); }
 .ag-nav .sn-item { width: 100%; text-align: left; cursor: pointer; font-family: inherit; }
+.ag-nav .sn-item svg { transition: color var(--dur-2), transform var(--dur-2) var(--spring-soft); }
+.ag-nav .sn-item:hover svg { transform: scale(1.1); }
+.ag-nav .sn-item:not(.on):hover svg { color: var(--text); }
+.ag-nav .sn-item:active svg { transform: scale(.94); }
 .ag-nav .sn-item > span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 /* 手机上没有侧栏：页头放一个选择框换节；桌面上不显示 */
 .input.sel.ag-pick { display: none; }
 
 @media (max-width: 760px) {
   .input.sel.ag-pick { display: flex; flex: 1; min-width: 0; }
+  .ag-b .ag-panel { padding: 14px 14px 16px; }
   /* 提示一行放不下：按钮换到下一行 */
   .ag-nohost { flex-wrap: wrap; }
   .ag-nohost > span { flex-basis: calc(100% - 26px); }

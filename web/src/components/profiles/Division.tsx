@@ -20,11 +20,12 @@ import { cx, isImeKey } from '../../lib/util';
 import { boardAutoPatch, saveSetting, useData } from '../../store/data';
 import { setTab } from '../../store/ui';
 import { EmptyState, Segmented, Select, Sync, Tip, useNow, useSync } from '../bits';
+import { SecTitle } from '../agent/SecTitle';
 import { OsGlyph } from '../hosts/bits';
 import { TZ, fmtDur, pct, recent } from '../stats/format';
 import { LabelSet } from '../hosts/LabelSet';
 import { Icon } from '../Icon';
-import { NameChips, PMark, ProfileForm, RuleView, Slots, agentName, colorOf, openProfile, useAllLabels, useProfileBusy, useProviders } from './bits';
+import { NameChips, PMark, ProfileForm, RuleView, Slots, Wires, agentName, colorOf, openProfile, useAllLabels, useProfileBusy, useProviders } from './bits';
 
 type Rule = Pick<ClaimRule, 'op' | 'labels' | 'profile'>;
 const plain = (r: ClaimRule): Rule => ({ op: r.op, labels: r.op === 'none' ? [] : r.labels, profile: r.profile });
@@ -117,14 +118,17 @@ export function Division() {
   // 高亮：悬停的规则 → 它的角色 → 机器；否则悬停 / 选中的角色
   const focusProf = hover?.rule != null ? rules[hover.rule]?.profile : (hover?.prof ?? pick?.id);
   const lit = (e: Edge) => (hover?.rule != null ? (e.rule != null ? e.rule === hover.rule : e.prof === focusProf) : e.prof === focusProf);
+  // 节点两头的接线口跟着线亮：规则看交给谁，机器看有没有线连到亮着的角色（虚线 = 现在接不了，口是空心的）
+  const focusColor = colorOf(profiles.find(x => x.id === focusProf));
+  const wire = (h: number) => edges.find(e => e.to === `h${h}` && e.prof === focusProf);
   const counts = (i: number) => [...fc.values()].filter(f => f.route?.rule === i).length;
   const queued = (p: string) => (ws.dispatches ?? []).filter(d => d.state === 'queued' && d.profile === p).length + [...fc.values()].filter(f => f.route?.profile === p && f.kind === 'wait').length;
 
   return (
-    <section className="sc pfa">
+    <section className="sc pfa ag-panel lx-panel lx-beam">
       <div className="sc-head">
         <div>
-          <h2>分工</h2>
+          <SecTitle icon="claim">分工</SecTitle>
         </div>
         <div className="sc-acts">
           <span className="hp-ctl">
@@ -169,19 +173,15 @@ export function Division() {
           }
         />
       ) : (
-        <div className={cx('pfa-map', sync.rules === 'failed' && 'hp-rollback')} ref={map}>
-          <svg className="pfa-lines" aria-hidden="true">
-            {paths.map(x => (
-              <path key={x.k} d={x.d} className={cx(x.dash && 'dash', lit(x) ? 'lit' : 'dim')} style={{ ['--c' as string]: x.color }} />
-            ))}
-          </svg>
+        <div className={cx('pfa-map lx-beam', paths.length > 0 && 'wired', sync.rules === 'failed' && 'hp-rollback')} ref={map}>
+          <Wires paths={paths.map(x => ({ ...x, lit: lit(x) }))} />
           <div className="pfa-col">
             <div className="pfa-h">
               规则 <small>从上往下，第一条命中的生效</small>
             </div>
             {rules.length === 0 && <p className="pf-dim pfa-none">还没有规则：卡片都不自动领</p>}
             {rules.map((r, i) => (
-              <div key={`${i}-${r.op}-${r.labels.join(',')}`} data-k={`r${i}`} className={cx('pfa-rule', hover?.rule === i && 'hover', r.active === false && 'off')} onMouseEnter={() => setHover({ rule: i })} onMouseLeave={() => setHover(null)}>
+              <div key={`${i}-${r.op}-${r.labels.join(',')}`} data-k={`r${i}`} className={cx('pfa-rule', hover?.rule === i && 'hover', (hover?.rule != null ? hover.rule === i : r.profile === focusProf) && 'lit', r.active === false && 'off')} style={{ ['--c' as string]: colorOf(profiles.find(x => x.id === r.profile)) }} onMouseEnter={() => setHover({ rule: i })} onMouseLeave={() => setHover(null)}>
                 <span className="pfa-no">{i + 1}</span>
                 <span className="pfa-rt">
                   <RuleView r={r} />
@@ -214,7 +214,7 @@ export function Division() {
                   key={x.id}
                   type="button"
                   data-k={`p${x.id}`}
-                  className={cx('pfa-prof', pick?.id === x.id && 'on', focusProf === x.id && 'lit')}
+                  className={cx('pfa-prof', pick?.id === x.id && 'on', focusProf === x.id && 'lit', rules.some(r => r.profile === x.id) && 'fed')}
                   style={{ ['--c' as string]: colorOf(x) }}
                   onClick={() => setSel(x.id)}
                   onMouseEnter={() => setHover({ prof: x.id })}
@@ -240,7 +240,7 @@ export function Division() {
             </div>
             {hosts.length === 0 && <p className="pf-dim pfa-none">还没有机器</p>}
             {hosts.map(h => (
-              <div key={h.id} data-k={`h${h.id}`} className={cx('pfa-host', !h.online && 'off')} title={h.name}>
+              <div key={h.id} data-k={`h${h.id}`} className={cx('pfa-host', !h.online && 'off', wire(h.id) && (wire(h.id)!.dash ? 'lit dash' : 'lit'))} style={{ ['--c' as string]: focusColor }} title={h.name}>
                 <OsGlyph os={h.os} small />
                 <b>{h.name}</b>
                 <Slots h={h} ws={ws} />
@@ -251,7 +251,7 @@ export function Division() {
         </div>
       )}
 
-      {pick && <ProfileDetail p={pick} fc={fc} ws={ws} minute={minute} boardPath={board?.path} score={scores === 'err' || scores == null ? scores : (scores.find(x => x.profile === pick.id) ?? 'none')} />}
+      {pick && <ProfileDetail key={pick.id} p={pick} fc={fc} ws={ws} minute={minute} boardPath={board?.path} score={scores === 'err' || scores == null ? scores : (scores.find(x => x.profile === pick.id) ?? 'none')} />}
 
       {editing != null && (
         <RuleDialog
@@ -339,7 +339,7 @@ function ProfileDetail({ p, fc, ws, minute, boardPath, score }: { p: Profile; fc
   const queued = (ws.dispatches ?? []).filter(d => d.state === 'queued' && d.profile === p.id);
   const waiting = [...fc.values()].filter(f => f.route?.profile === p.id && (f.kind === 'wait' || f.kind === 'start'));
   return (
-    <div className={cx('pfq', busy && 'is-saving')}>
+    <div className={cx('pfq lx-beam', busy && 'is-saving')} style={{ ['--c' as string]: colorOf(p) }}>
       <header className="pfq-head">
         <PMark p={p} />
         <b className="pfq-name">{p.name}</b>
@@ -379,7 +379,7 @@ function ProfileDetail({ p, fc, ws, minute, boardPath, score }: { p: Profile; fc
           {running.map(d => (
             <button key={d.id} type="button" className="pfq-row run" onClick={() => goCard(d.board, d.card)}>
               <span className="pfq-tag">
-                <i />
+                <i className="lx-led live" />
                 在跑
               </span>
               <span className="pfq-t">

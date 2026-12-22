@@ -748,31 +748,33 @@ body.tile-moving .ct-pop, body.is-dragging .ct-pop { display: none; }
 .cc-dialog > .cc { padding-top: 6px; }
 
 /* Agent tab「定时建卡」总览（CronOverview）：按白板分组，只读；点组头、点一行回到那块白板 */
-.co-sum { font-size: var(--fs-sm); color: var(--text-3); white-space: nowrap; }
-.co-board { border: 1px solid var(--line); border-radius: var(--r-md); background: var(--surface); margin-bottom: 12px; overflow: hidden; }
+.co-sum { line-height: 28px; font-size: var(--fs-sm); font-variant-numeric: tabular-nums; color: var(--text-3); white-space: nowrap; }
+/* 一块白板一张卡，立在面板上（底、描边、投影和供应商卡同一条，hosts.css） */
+.co-board { margin-bottom: 12px; }
+.co-board:last-child { margin-bottom: 0; }
 .co-head {
-  display: flex; align-items: center; gap: var(--sp-4); width: 100%; padding: 9px 12px; border: 0;
-  background: color-mix(in srgb, var(--text) 3%, transparent); color: var(--text); font-size: var(--fs-md); text-align: left; cursor: pointer;
+  display: flex; align-items: center; gap: var(--sp-4); width: 100%; padding: 11px 14px; border: 0;
+  background: none; color: var(--text); font-size: var(--fs-md); text-align: left; cursor: pointer; transition: background-color var(--dur-1);
 }
-.co-head:hover { background: color-mix(in srgb, var(--text) 6%, transparent); }
-.co-head > i { width: 8px; height: 8px; border-radius: 50%; flex: none; }
+.co-head:hover, .co-row:hover { background: color-mix(in srgb, var(--text) 5%, transparent); }
+.co-head > i { width: 8px; height: 8px; border-radius: 50%; flex: none; background: var(--c); box-shadow: 0 0 0 3px color-mix(in srgb, var(--c) 16%, transparent), 0 0 9px color-mix(in srgb, var(--c) var(--glow-k), transparent); }
 .co-head > b { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .co-head code { font: var(--fs-sm) var(--f-mono); color: var(--text-3); white-space: nowrap; }
 .co-head .co-n { margin-left: auto; font-size: var(--fs-sm); color: var(--text-3); white-space: nowrap; }
-.co-head svg { width: 14px; height: 14px; color: var(--text-3); flex: none; }
+.co-head svg { width: 14px; height: 14px; color: var(--text-3); flex: none; transition: transform var(--dur-2) var(--spring-soft), color var(--dur-1); }
+.co-head:hover svg { color: var(--text); transform: translateX(2px); }
 .co-row {
   display: grid; grid-template-columns: 10px minmax(110px, 1.2fr) minmax(130px, 1.3fr) minmax(90px, .9fr) minmax(110px, 1fr) minmax(100px, .9fr) minmax(120px, 1.1fr);
-  align-items: center; gap: var(--sp-5); width: 100%; padding: 9px 12px; border: 0; border-top: 1px solid var(--line); background: none;
-  color: var(--text-2); font-size: var(--fs-md); text-align: left; cursor: pointer;
+  align-items: center; gap: var(--sp-5); width: 100%; padding: 10px 14px; border: 0; border-top: 1px solid var(--line); background: none;
+  color: var(--text-2); font-size: var(--fs-md); text-align: left; cursor: pointer; transition: background-color var(--dur-1);
 }
-.co-row:hover { background: color-mix(in srgb, var(--text) 4%, transparent); }
 .co-row > * { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .co-row b { color: var(--text); font-weight: 600; }
 .co-row.off, .co-row.off b { color: var(--text-3); }
-.co-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--line-2); }
-.co-dot.on { background: var(--c-done); }
+.co-row > .co-dot { width: 8px; height: 8px; border-radius: 50%; overflow: visible; background: var(--line-3); }
+.co-row > .co-dot.on { background: var(--c-done); box-shadow: 0 0 8px color-mix(in srgb, var(--c-done) var(--glow-k), transparent); }
 .co-when em { margin-left: 6px; font-style: normal; font-size: var(--fs-xs); color: var(--text-3); }
-.co-to.gone, .co-last.skip { color: var(--warn); }
+.co-to.gone, .co-last.skip { color: var(--warn-text); }
 .co-next, .co-last { font-size: var(--fs-sm); color: var(--text-3); }
 /* 窄了只留开没开、名称、时间、派给谁：放到哪、下次、上次挪到第二行 */
 @media (max-width: 900px) {

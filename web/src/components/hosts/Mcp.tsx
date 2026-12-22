@@ -18,6 +18,7 @@ import type { HostInfo, McpServer, McpVar } from '../../lib/types';
 import { cx } from '../../lib/util';
 import { optimistic, useData } from '../../store/data';
 import { confirm, toast, toastError } from '../../store/ui';
+import { SecTitle } from '../agent/SecTitle';
 import { EmptyState, Tip, useNow } from '../bits';
 import { Icon } from '../Icon';
 import { AgentIcon } from './bits';
@@ -129,10 +130,10 @@ export function McpSection({ hosts }: { hosts: HostInfo[] }) {
   const startEdit = (s: McpServer) => setEdit({ s: { ...s, env: s.env.map(v => ({ ...v, value: v.secret ? '' : v.value })), headers: s.headers.map(v => ({ ...v, value: v.secret ? '' : v.value })) }, editing: true });
 
   return (
-    <section className="sc sc-mcp">
+    <section className="sc sc-mcp ag-panel lx-panel lx-beam">
       <div className="sc-head">
         <div>
-          <h2>MCP 服务器</h2>
+          <SecTitle icon="bolt">MCP 服务器</SecTitle>
           <p>
             机器选了「用服务器的」，board host 把这里的 MCP 服务器写进 Claude Code、Codex 的用户级配置（dsh 不支持）。{' '}
             <HowTip tip="agent 里已有同名的换成这里的，原来的值存进 ~/.board/host/ 下的备份文件。值可以标成密钥：只存在服务端，界面上只显示末尾 4 位，完整值只发给 board host。" />
@@ -226,7 +227,7 @@ export function McpSection({ hosts }: { hosts: HostInfo[] }) {
                       </button>
                     </Tip>
                     <Tip text="删掉">
-                      <button className={cx('icon-btn sm', busy === `rm:${s.name}` && 'is-busy')} type="button" aria-label={`删掉 ${s.name}`} data-tip-align="end" disabled={!!busy} onClick={() => void remove(s)}>
+                      <button className={cx('icon-btn sm rm', busy === `rm:${s.name}` && 'is-busy')} type="button" aria-label={`删掉 ${s.name}`} data-tip-align="end" disabled={!!busy} onClick={() => void remove(s)}>
                         <Icon name="trash" />
                       </button>
                     </Tip>

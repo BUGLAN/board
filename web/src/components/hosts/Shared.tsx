@@ -15,6 +15,7 @@ import type { HostInfo, SkillInfo } from '../../lib/types';
 import { cx } from '../../lib/util';
 import { optimistic, useData } from '../../store/data';
 import { confirm, toastError } from '../../store/ui';
+import { SecTitle } from '../agent/SecTitle';
 import { Tip, useNow } from '../bits';
 import { Icon } from '../Icon';
 import { SkillImportModal } from './SkillImport';
@@ -52,10 +53,10 @@ export function SharedConfig({ hosts }: { hosts: HostInfo[] }) {
   const old = hosts.filter(h => !h.sync?.able);
 
   return (
-    <section className="sc">
+    <section className="sc ag-panel lx-panel lx-beam">
       <div className="sc-head">
         <div>
-          <h2>skills</h2>
+          <SecTitle icon="file">skills</SecTitle>
           <p>
             机器选了「用服务器的」，board host 把这里的 skill 装到它找到的每个 agent 的 skill 目录；board-skills 不管选哪个都装。{' '}
             <HowTip tip="装到 ~/.agents/skills、~/.claude/skills、$CODEX_HOME/skills，WSL 里的也装。本机有同名的、不是 Board 装的，换成库里的，旧的挪进 ~/.board/host/skills-backup/；软链接（开发中的 skill）不碰。命令行：board skills push <目录>" />
@@ -91,7 +92,7 @@ export function SharedConfig({ hosts }: { hosts: HostInfo[] }) {
                     {!s.builtin && (
                       <Tip text="从库里删掉">
                         <button
-                          className={cx('icon-btn sm', busy === `rm:${s.name}` && 'is-busy')}
+                          className={cx('icon-btn sm rm', busy === `rm:${s.name}` && 'is-busy')}
                           type="button"
                           aria-label={`删掉 ${s.name}`}
                           data-tip-align="end"

@@ -14,6 +14,7 @@ import type { EnvVar, SkillInfo } from '../../lib/types';
 import { cx } from '../../lib/util';
 import { optimistic, useData } from '../../store/data';
 import { confirm, toast, toastError } from '../../store/ui';
+import { SecTitle } from '../agent/SecTitle';
 import { EmptyState, Tip, useNow } from '../bits';
 import { Icon } from '../Icon';
 import { FormField, FormFoot, FormModal, FormSec } from './FormModal';
@@ -85,10 +86,10 @@ export function EnvVarsSection() {
   const groups = list ? groupEnv(list) : [];
 
   return (
-    <section className="sc">
+    <section className="sc ag-panel lx-panel lx-beam">
       <div className="sc-head">
         <div>
-          <h2>环境变量</h2>
+          <SecTitle icon="braces">环境变量</SecTitle>
           <p>
             派发时带给 agent 和它执行的命令；项目里的同名变量覆盖全局的。 <HowTip tip={HOW} />
           </p>

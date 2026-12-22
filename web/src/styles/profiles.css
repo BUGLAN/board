@@ -1,33 +1,33 @@
-
-
 /* ---------- 共用零件 ---------- */
 .pf-dim { font-size: var(--fs-sm); font-style: normal; color: var(--text-3); }
 
-.pf-mark { flex: none; display: inline-grid; place-items: center; width: 28px; height: 28px; border-radius: 9px; background: var(--surface-2); box-shadow: inset 0 0 0 1px var(--line); font-size: var(--fs-sm); font-weight: 700; color: var(--text-3); }
+.pf-mark { flex: none; display: inline-grid; place-items: center; width: 28px; height: 28px; border-radius: var(--r-sm); background: linear-gradient(180deg, var(--panel-a), var(--panel-b)); box-shadow: inset 0 0 0 1px var(--panel-line), inset 0 1px 0 var(--panel-edge); font-size: var(--fs-sm); font-weight: 700; color: var(--text-3); }
 .pf-mark .hp-logo, .pf-mark > b { width: 18px; height: 18px; }
 
 /* 一台机器对一个角色的状态 */
-.pf-hw { display: inline-flex; align-items: center; gap: var(--sp-3); min-height: 26px; padding: 2px 10px 2px 8px; border-radius: 999px; font-size: var(--fs-sm); color: var(--text-2); background: var(--surface-2); box-shadow: inset 0 0 0 1px var(--line); white-space: nowrap; }
-.pf-hw > i { flex: none; width: 7px; height: 7px; border-radius: 50%; background: var(--text-4); }
+.pf-hw { --led: var(--text-4); display: inline-flex; align-items: center; gap: var(--sp-3); min-height: 26px; padding: 2px 10px 2px 8px; border-radius: 999px; font-size: var(--fs-sm); color: var(--text-2); background: linear-gradient(180deg, var(--panel-a), var(--panel-b)); box-shadow: inset 0 0 0 1px var(--panel-line), inset 0 1px 0 var(--panel-edge); white-space: nowrap; transition: box-shadow var(--dur-1); }
 .pf-hw b { font-weight: 600; color: var(--text); }
 .pf-hw small { font-size: var(--fs-sm); color: var(--text-3); white-space: normal; text-align: left; }
-.pf-hw.t-ok > i { background: var(--ok); }
-.pf-hw.t-busy > i { background: var(--warn); }
-.pf-hw.t-off > i { background: none; box-shadow: inset 0 0 0 1.5px var(--text-3); }
 .pf-hw.t-bad { background: color-mix(in srgb, var(--danger) 6%, transparent); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--danger) 22%, transparent); }
-.pf-hw.t-bad > i { background: var(--danger); }
 .pf-hw.t-bad small { color: var(--danger-text); }
 button.pf-hw:hover { box-shadow: inset 0 0 0 1px var(--line-3); }
+/* 状态灯（胶囊里、详情里的机器）：亮着的带一圈光晕，离线的是空心圈 */
+:is(.pf-hw, .pfq-host) > i { flex: none; width: 7px; height: 7px; border-radius: 50%; background: var(--led); box-shadow: 0 0 7px color-mix(in srgb, var(--led) var(--glow-k), transparent); }
+:is(.pf-hw, .pfq-host).t-ok { --led: var(--ok); }
+:is(.pf-hw, .pfq-host).t-busy { --led: var(--warn); }
+:is(.pf-hw, .pfq-host).t-bad { --led: var(--danger); }
+:is(.pf-hw, .pfq-host).t-off > i { background: none; box-shadow: inset 0 0 0 1.5px var(--text-3); }
 
-/* 机器的会话位 */
-@keyframes pf-pulse { 50% { opacity: .35; } }
-
+/* 机器的会话位：一排指示灯，在跑的亮着那个 agent 的颜色，空位是灭的灯座，离线的整排没电 */
 /* 会话位多、机器名长时先压窄会话位（最窄 4px），再截机器名；右边的状态文字不截 */
 /* --n 是会话位个数（bits.tsx 的 Slots）：一个 4–10px，间隔 4px。从最窄往宽长，机器名先拿够自己的宽度 */
 .pf-slots { flex: 1 1 0; min-width: calc(var(--n) * 8px - 4px); max-width: calc(var(--n) * 14px - 4px); display: inline-flex; gap: var(--sp-2); }
-.pf-slots i { flex: 0 1 auto; width: 10px; min-width: 4px; height: 10px; border-radius: 3px; box-shadow: inset 0 0 0 1.5px var(--line-3); }
-.pf-slots i.on { background: var(--c); box-shadow: none; }
-.pf-slots.off i { background: repeating-linear-gradient(-45deg, var(--line-2) 0 2px, transparent 2px 4px); box-shadow: inset 0 0 0 1px var(--line-2); }
+.pf-slots i { flex: 0 1 auto; width: 10px; min-width: 4px; height: 10px; border-radius: 3px; background: var(--well); box-shadow: inset 0 0 0 1px var(--line-3), inset 0 1px 2px var(--line-2); }
+.pf-slots i.on {
+  background: radial-gradient(circle at 35% 25%, color-mix(in srgb, var(--c) 60%, var(--white)), var(--c) 70%);
+  box-shadow: inset 0 1px 0 var(--gloss), 0 0 9px color-mix(in srgb, var(--c) var(--glow-k), transparent);
+}
+.pf-slots.off i { background: none; box-shadow: inset 0 0 0 1px var(--line-2); }
 
 .pf-ra { display: inline-flex; gap: 0; margin-left: auto; opacity: 0; transition: opacity var(--dur-1); }
 *:hover > .pf-ra, *:focus-within > .pf-ra { opacity: 1; }
@@ -39,11 +39,15 @@ button.pf-hw:hover { box-shadow: inset 0 0 0 1px var(--line-3); }
 .pf-f > span { font-size: var(--fs-sm); font-weight: 600; color: var(--text-2); }
 .pf-f textarea { resize: vertical; min-height: 54px; padding: 8px 10px; line-height: 1.5; }
 .pf-agents { display: flex; flex-wrap: wrap; gap: var(--sp-3); }
-.pf-agent { display: inline-flex; align-items: center; gap: var(--sp-4); height: 34px; padding: 0 12px 0 8px; border-radius: var(--r-sm); font-size: var(--fs-md); color: var(--text-2); box-shadow: inset 0 0 0 1px var(--line-2); }
+.pf-agent { display: inline-flex; align-items: center; gap: var(--sp-4); height: 34px; padding: 0 12px 0 8px; border-radius: var(--r-sm); font-size: var(--fs-md); color: var(--text-2); box-shadow: inset 0 0 0 1px var(--line-2); transition: background-color var(--dur-1), box-shadow var(--dur-1), color var(--dur-1), transform var(--dur-1) var(--ease-out); }
+.pf-agent:hover:not(.on) { color: var(--text); background: color-mix(in srgb, var(--text) 5%, transparent); }
+:is(.pf-agent, .pf-only-h):active:not(:disabled) { transform: scale(.97); }
+.pf-agent:not(.on) .hp-logo { opacity: .7; }
 .pf-agent .hp-logo, .pf-agent > b { width: 18px; height: 18px; }
-.pf-agent.on { color: var(--text); font-weight: 600; background: var(--surface-2); box-shadow: inset 0 0 0 1.5px var(--text-2); }
+.pf-agent.on { color: var(--text); font-weight: 600; background: linear-gradient(180deg, var(--panel-a), var(--panel-b)); box-shadow: inset 0 0 0 1.5px var(--text-2), inset 0 2px 0 var(--panel-edge), var(--shadow-1); }
 .pf-only { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-3); }
-.pf-only-h { display: inline-flex; align-items: center; gap: var(--sp-2); height: 26px; padding: 0 10px; border-radius: 999px; font-size: var(--fs-sm); color: var(--text-3); box-shadow: inset 0 0 0 1px var(--line-2); }
+.pf-only-h { display: inline-flex; align-items: center; gap: var(--sp-2); height: 26px; padding: 0 10px; border-radius: 999px; font-size: var(--fs-sm); color: var(--text-3); box-shadow: inset 0 0 0 1px var(--line-2); transition: background-color var(--dur-1), box-shadow var(--dur-1), color var(--dur-1), transform var(--dur-1) var(--ease-out); }
+.pf-only-h:hover:not(:disabled) { color: var(--text); box-shadow: inset 0 0 0 1px var(--line-3); }
 .pf-only-h svg { width: 12px; height: 12px; }
 .pf-only-h.on { color: var(--text); background: var(--surface-2); box-shadow: inset 0 0 0 1px var(--line-3); }
 .pf-only-h:disabled { opacity: .5; cursor: not-allowed; }
@@ -51,37 +55,110 @@ button.pf-hw:hover { box-shadow: inset 0 0 0 1px var(--line-3); }
 .pf-only small { font-size: var(--fs-sm); color: var(--text-3); }
 .pf-form-acts { display: flex; align-items: center; }
 
-/* ---------- A 流向图 ---------- */
-.pfa.sc { max-width: 1120px; }
-.pfa-map { position: relative; display: grid; grid-template-columns: minmax(0, 1.05fr) minmax(0, 1fr) minmax(0, .95fr); column-gap: 72px; align-items: start; padding: 14px 16px 16px; border-radius: var(--r-md); background: var(--surface); box-shadow: inset 0 0 0 1px var(--line); }
+/* ---------- A 流向图：压进面板的一块线路板，节点是插在上面的实体，线是通着电的线 ----------
+   颜色只有一种来源：角色的 agent 色（--c）。选中（或悬停）的角色连着的线、接线口、机器亮起来，别的暗着 */
+.pfa-map {
+  position: relative; display: grid; grid-template-columns: minmax(0, 1.05fr) minmax(0, 1fr) minmax(0, .95fr); column-gap: 72px; align-items: start;
+  margin: 0 -8px; padding: 12px 16px 18px; border-radius: var(--r-md); background: var(--well); box-shadow: var(--well-shadow);
+}
+/* 板上的孔位：平时几乎看不见，鼠标那束光照到哪、哪里的孔亮起来（位置同 .lx-beam，lib/beam.ts 写的） */
+.pfa-map.lx-beam::before, .pfa-map.lx-beam::after {
+  inset: 1px; padding: 0; z-index: 0;
+  background: radial-gradient(circle at 1px 1px, var(--grid-lit) 1px, transparent 1.5px) 7px 7px / 14px 14px;
+}
+/* 分工页的板子上边有三个栏名：孔从栏名下面开始，不穿过字 */
+.pfa-map:not(.pfz-map)::before, .pfa-map:not(.pfz-map)::after { clip-path: inset(38px 0 0 round 0 0 var(--r-md) var(--r-md)); }
+.pfa-map.lx-beam::before { opacity: .55; -webkit-mask: none; mask: none; }
+.pfa-map.lx-beam::after {
+  --dot: color-mix(in srgb, var(--beam-c) 55%, transparent);
+  background-image: radial-gradient(circle at 1px 1px, var(--dot) 1px, transparent 1.5px);
+  -webkit-mask: radial-gradient(190px circle at var(--bx, 50%) var(--by, 0), var(--black), transparent); mask: radial-gradient(190px circle at var(--bx, 50%) var(--by, 0), var(--black), transparent);
+}
 .pfa-lines { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; overflow: visible; }
-.pfa-lines path { fill: none; stroke: var(--c); stroke-width: 1.6; transition: opacity var(--dur-2), stroke-width var(--dur-2); }
-.pfa-lines path.dash { stroke-dasharray: 4 4; }
-.pfa-lines path.dim { opacity: .16; }
-.pfa-lines path.lit { opacity: .95; stroke-width: 2.2; }
+.pfa-lines path { fill: none; stroke: var(--c); stroke-linecap: round; transition: opacity var(--dur-2), stroke-width var(--dur-2); }
+.pfa-lines path.dash { stroke-dasharray: 3 6; }
+.pfa-lines .wire { stroke-width: 1.5; }
+.pfa-lines .wire.dim { opacity: .24; }
+.pfa-lines .wire.lit { stroke-width: 2; }
+/* 线底下的光晕：一条宽而淡的线，不用滤镜 */
+.pfa-lines .glow { stroke-width: 9; opacity: 0; }
+.pfa-lines .glow.lit { opacity: calc(var(--glow-k) / 3.4); }
+.pfa-lines .glow.dash { stroke-dasharray: none; }
+.pfa-lines .glow.dash.lit { opacity: calc(var(--glow-k) / 6); }
+/* 通电：亮的角色换了就有一束光从左扫到右跑一次（Wires，bits.tsx）。外层是一扇平移的窗，里层反着平移 */
+.pfa-pulse {
+  position: absolute; inset: 0 auto 0 0; width: 30%; overflow: hidden; pointer-events: none; opacity: 0; animation: pfa-run 1s linear both;
+  -webkit-mask: linear-gradient(90deg, transparent, var(--black) 70%, transparent); mask: linear-gradient(90deg, transparent, var(--black) 70%, transparent);
+}
+.pfa-pulse > .pfa-lines { width: calc(100% / .3); animation: pfa-hold 1s linear both; }
+.pfa-lines .spark { stroke: color-mix(in oklab, var(--c) 28%, var(--text)); stroke-width: 3; }
+@keyframes pfa-run { from { opacity: 1; transform: translateX(-100%); } 90% { opacity: 1; } to { opacity: 0; transform: translateX(calc(100% / .3)); } }
+@keyframes pfa-hold { from { transform: translateX(30%); } to { transform: translateX(-100%); } }
+@media (prefers-reduced-motion: reduce) { .pfa-pulse, .pfa-pulse > .pfa-lines { animation: none; } }
+:root[data-motion="reduced"] :is(.pfa-pulse, .pfa-pulse > .pfa-lines) { animation: none; }
+
 .pfa-col { position: relative; z-index: 1; display: flex; flex-direction: column; gap: var(--sp-4); min-width: 0; }
 .pfa-h { display: flex; align-items: baseline; gap: var(--sp-4); height: 22px; font-size: var(--fs-sm); font-weight: 700; color: var(--text-2); }
 .pfa-h small { font-weight: 400; color: var(--text-3); }
-.pfa-rule { display: flex; align-items: center; gap: var(--sp-4); min-height: 36px; padding: 4px 6px 4px 8px; border-radius: var(--r-sm); font-size: var(--fs-md); background: var(--surface); box-shadow: inset 0 0 0 1px var(--line-2); transition: box-shadow var(--dur-1); }
-.pfa-rule.hover { box-shadow: inset 0 0 0 1.5px var(--line-3), var(--shadow-1); }
-.pfa-rule { position: relative; }
-.pfa-rule .pf-ra { position: absolute; right: 4px; top: 50%; transform: translateY(-50%); padding: 2px; border-radius: 8px; background: var(--surface); box-shadow: var(--shadow-2), inset 0 0 0 1px var(--line-2); }
-.pfa-no { flex: none; display: grid; place-items: center; min-width: 20px; height: 20px; padding: 0 5px; border-radius: 999px; font-size: var(--fs-xs); font-weight: 600; color: var(--text-2); background: var(--surface-3); }
+/* 节点：--node 在深色主题比面板亮一档，浅色主题是白的 */
+.pfa-map { --node: color-mix(in srgb, var(--white) 6%, var(--panel-a)); }
+:is(.pfa-rule, .pfa-prof, .pfa-host, .pfz-card, .pfz-prof, .pfz-host) {
+  position: relative; border-radius: var(--r-sm); background: linear-gradient(180deg, var(--node), var(--panel-a)); box-shadow: inset 0 0 0 1px var(--line-2), var(--shadow-1);
+  transition: box-shadow var(--dur-2) var(--ease-out), background-color var(--dur-2), opacity var(--dur-1), transform var(--dur-1) var(--ease-out);
+}
+/* 接线口：线从这里进出。只在画了线的时候有（窄屏排成一栏、没有线） */
+.wired :is(.pfa-rule, .pfa-prof)::after, .wired :is(.pfa-prof.fed, .pfa-host)::before {
+  content: ""; position: absolute; top: 50%; width: 9px; height: 9px; margin-top: -4.5px; border-radius: 50%;
+  background: var(--panel-b); box-shadow: inset 0 0 0 1.5px var(--line-3), 0 0 0 2px var(--panel-b);
+  transition: background-color var(--dur-2), box-shadow var(--dur-2);
+}
+.wired :is(.pfa-rule, .pfa-prof)::after { right: -4.5px; }
+.wired :is(.pfa-prof, .pfa-host)::before { left: -4.5px; }
+.wired :is(.pfa-rule, .pfa-prof).lit::after, .wired :is(.pfa-prof, .pfa-host).lit::before { background: var(--c); box-shadow: 0 0 0 2px var(--panel-b), 0 0 10px 2px color-mix(in srgb, var(--c) var(--glow-k), transparent); }
+.wired .pfa-host.lit.dash::before { background: var(--panel-b); box-shadow: inset 0 0 0 1.5px var(--c), 0 0 0 2px var(--panel-b); }
+
+.pfa-rule { display: flex; align-items: center; gap: var(--sp-4); min-height: 38px; padding: 4px 10px 4px 8px; font-size: var(--fs-md); }
+.pfa-rule.lit { box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--c) 38%, var(--line-2)), var(--shadow-1); }
+.pfa-rule.hover { box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--c) 65%, var(--line-2)), var(--shadow-2); }
+.pfa-rule .pf-ra { position: absolute; right: 8px; top: 50%; transform: translateY(-50%); padding: 2px; border-radius: var(--r-sm); background: var(--surface); box-shadow: var(--shadow-2), inset 0 0 0 1px var(--line-2); }
+.pfa-no { flex: none; display: grid; place-items: center; min-width: 20px; height: 20px; padding: 0 5px; border-radius: var(--r-xs); font: 600 var(--fs-xs) var(--f-mono); color: var(--text-2); background: var(--well); box-shadow: var(--well-shadow); transition: color var(--dur-2), background-color var(--dur-2); }
+.pfa-rule.lit .pfa-no { color: color-mix(in srgb, color-mix(in oklab, var(--c), var(--ink)) 70%, var(--text)); background: color-mix(in srgb, var(--c) 16%, transparent); box-shadow: none; }
 .pfa-rt { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.pfa-n { flex: none; font-size: var(--fs-xs); color: var(--text-3); }
-.pfa-prof { display: flex; align-items: center; gap: 10px; min-height: 52px; padding: 6px 10px 6px 8px; border-radius: var(--r-sm); text-align: left; background: var(--surface); box-shadow: inset 0 0 0 1px var(--line-2); transition: box-shadow var(--dur-1), background-color var(--dur-1); }
-.pfa-prof:hover, .pfa-prof.lit { box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--c) 60%, var(--line-2)); }
-.pfa-prof.on { background: color-mix(in srgb, var(--c) 7%, var(--surface)); box-shadow: inset 0 0 0 2px var(--c), var(--shadow-1); }
+.pfa-n { flex: none; font-size: var(--fs-xs); color: var(--text-3); font-variant-numeric: tabular-nums; }
+
+.pfa-prof { display: flex; align-items: center; gap: 10px; min-height: 54px; padding: 6px 12px 6px 10px; text-align: left; }
+.pfa-prof:active { transform: scale(.985); }
+/* 图标牌：底色是这个 agent 的颜色；没亮的角色收着 */
+.pfa-prof .pf-mark, .pfq-head .pf-mark {
+  width: 32px; height: 32px; background: linear-gradient(180deg, color-mix(in srgb, var(--c) 22%, var(--panel-a)), color-mix(in srgb, var(--c) 9%, var(--panel-b)));
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--c) 28%, transparent), inset 0 1px 0 var(--panel-edge);
+}
+.pfa-prof:not(.on) .pf-mark { transition: opacity var(--dur-2); }
+.pfa-prof:not(.on, .lit) .pf-mark { opacity: .8; }
+.pfa-prof:hover, .pfa-prof.lit { box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--c) 55%, var(--line-2)), var(--shadow-2); }
+/* 选中：整块染上角色的颜色、外面一圈光，下面的详情（.pfq）用同一个颜色接着 */
+.pfa-prof.on {
+  background: linear-gradient(100deg, color-mix(in srgb, var(--c) 20%, var(--node)), color-mix(in srgb, var(--c) 7%, var(--panel-a)) 75%);
+  box-shadow: inset 0 0 0 1.5px var(--c), inset 0 2px 0 var(--panel-edge), 0 0 0 4px color-mix(in srgb, var(--c) 13%, transparent), 0 10px 30px -10px color-mix(in srgb, var(--c) var(--glow-k), transparent);
+}
 .pfa-pt { display: flex; flex-direction: column; flex: 1; min-width: 0; }
 .pfa-pt b { font-size: var(--fs-base); font-weight: 600; }
 .pfa-pt small { font-size: var(--fs-sm); color: var(--text-3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pfa-prof.on .pfa-pt small, .pfz-prof.on small { color: color-mix(in srgb, var(--text) 80%, transparent); }
 .pfa-load { display: flex; flex-direction: column; align-items: flex-end; gap: var(--sp-1); }
-.pfa-load em { font-size: var(--fs-xs); font-style: normal; color: color-mix(in oklab, var(--ok), var(--ink)); white-space: nowrap; }
+.pfa-load em { display: inline-flex; align-items: center; gap: var(--sp-3); font-size: var(--fs-xs); font-style: normal; font-variant-numeric: tabular-nums; color: color-mix(in oklab, var(--ok), var(--ink)); white-space: nowrap; }
+.pfa-load em::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: var(--ok); box-shadow: 0 0 7px color-mix(in srgb, var(--ok) var(--glow-k), transparent); }
 .pfa-load em.wait { color: var(--warn-text); }
-.pfa-host { display: flex; align-items: center; gap: var(--sp-4); min-height: 40px; padding: 4px 10px; border-radius: var(--r-sm); font-size: var(--fs-md); background: var(--surface); box-shadow: inset 0 0 0 1px var(--line-2); }
+.pfa-load em.wait::before { background: var(--warn); box-shadow: 0 0 7px color-mix(in srgb, var(--warn) var(--glow-k), transparent); }
+
+.pfa-host { display: flex; align-items: center; gap: var(--sp-4); min-height: 40px; padding: 4px 10px; font-size: var(--fs-md); }
+.pfa-host .hp-os { background: var(--well); box-shadow: var(--well-shadow); }
+.pfa-host.lit { box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--c) 38%, var(--line-2)), var(--shadow-1); }
 .pfa-host b { min-width: 0; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .pfa-host small { flex: none; margin-left: auto; font-size: var(--fs-sm); color: var(--text-3); white-space: nowrap; }
-.pfa-host.off { background: var(--surface-2); color: var(--text-3); }
+/* 离线：不再是实体，只剩一个框 */
+.pfa-host.off { background: none; box-shadow: inset 0 0 0 1px var(--line); color: var(--text-3); }
+.pfa-host.off .hp-os { opacity: .6; }
 .t-ok { color: color-mix(in oklab, var(--ok), var(--ink)); }
 .t-wait { color: var(--warn-text); }
 .t-none { color: var(--text-3); }
@@ -92,20 +169,24 @@ button.pf-hw:hover { box-shadow: inset 0 0 0 1px var(--line-3); }
 /* Z：分工页 A 的三栏，收成一行一个节点 */
 .pfd.flow h3 { display: flex; align-items: baseline; gap: 10px; min-width: 0; margin-bottom: 10px; white-space: nowrap; }
 .pfz-title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: inherit; font-size: var(--fs-md); font-weight: 400; color: var(--text-3); }
-.pfz-map { grid-template-columns: auto minmax(0, 1fr) minmax(0, 1fr); column-gap: 40px; padding: 8px; align-items: center; }
+.pfz-map { grid-template-columns: auto minmax(0, 1fr) minmax(0, 1fr); column-gap: 40px; margin: 0; padding: 10px; align-items: center; }
 .pfz-col { gap: var(--sp-2); }
-.pfz-card { display: flex; align-items: center; gap: var(--sp-4); min-height: 32px; padding: 0 10px; border-radius: var(--r-sm); color: var(--text-2); white-space: nowrap; background: var(--surface); box-shadow: inset 0 0 0 1px var(--line-2); }
+.pfz-card { display: flex; align-items: center; gap: var(--sp-4); min-height: 32px; padding: 0 10px; color: var(--text-2); white-space: nowrap; }
 .pfz-card > svg { flex: none; width: 14px; height: 14px; color: var(--text-3); }
 .pfz-card b { font-size: var(--fs-md); font-weight: 600; }
 /* 批量派送：每组规则后面写几张；标题下一行写能派几张、跳过哪些 */
 .pfz-card small { font-family: var(--f-mono); font-size: var(--fs-xs); color: var(--text-3); }
 .pfd.flow .dp-plan { margin: -4px 0 6px; }
-.pfz-prof, .pfz-host { display: flex; align-items: center; gap: var(--sp-4); height: 32px; padding: 0 8px; border-radius: var(--r-sm); font-size: var(--fs-md); text-align: left; background: var(--surface); box-shadow: inset 0 0 0 1px var(--line-2); transition: box-shadow var(--dur-1), background-color var(--dur-1), opacity var(--dur-1); }
+.pfz-prof, .pfz-host { display: flex; align-items: center; gap: var(--sp-4); height: 32px; padding: 0 8px; font-size: var(--fs-md); text-align: left; }
+:is(.pfz-prof, .pfz-host):not(:disabled):active { transform: scale(.985); }
 .pfz-prof b, .pfz-host b { flex: none; font-weight: 600; }
 .pfz-prof small, .pfz-host small { min-width: 0; margin-left: auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--fs-xs); color: var(--text-3); }
 .pfz-prof .pfx-tag { flex: none; }
 .pfz-prof:not(:disabled):hover, .pfz-prof.lit { box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--c) 60%, var(--line-2)); }
-.pfz-prof.on { background: color-mix(in srgb, var(--c) 8%, var(--surface)); box-shadow: inset 0 0 0 1.5px var(--c); }
+.pfz-prof.on, .pfz-host.on {
+  background: linear-gradient(100deg, color-mix(in srgb, var(--c) 22%, var(--node)), color-mix(in srgb, var(--c) 7%, var(--panel-a)) 75%);
+  box-shadow: inset 0 0 0 1.5px var(--c), 0 0 0 3px color-mix(in srgb, var(--c) 12%, transparent), 0 6px 20px -8px color-mix(in srgb, var(--c) var(--glow-k), transparent);
+}
 .pfz-prof:disabled { opacity: .45; cursor: not-allowed; }
 .pfz-host:not(.pfz-any) b { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .pfz-host:not(.pfz-any) small { flex: none; max-width: 50%; }
@@ -117,23 +198,21 @@ button.pf-hw:hover { box-shadow: inset 0 0 0 1px var(--line-3); }
 .pfz-dice { flex: none; width: 16px; height: 16px; color: var(--text-2); }
 .pfz-any.on .pfz-dice { color: var(--c); }
 .pfz-any small { color: var(--text-2); }
-.pfz-host.off { background: var(--surface-2); color: var(--text-3); }
+.pfz-host.off { background: none; box-shadow: inset 0 0 0 1px var(--line); color: var(--text-3); }
 .pfz-host.cant { opacity: .45; }
 .pfz-host.t-busy small { color: var(--warn-text); }
 .pfz-host:not(:disabled):hover { box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--c) 55%, var(--line-2)); }
 .pfz-host.on small { color: color-mix(in oklab, var(--ok), var(--ink)); font-weight: 600; }
-.pfz-host.on { background: color-mix(in srgb, var(--c) 8%, var(--surface)); box-shadow: inset 0 0 0 1.5px var(--c); }
 .pfz-host:disabled { cursor: default; }
 /* 克隆失败等接不了的机器：这一行本来就不能选，就地给一个「重新克隆」（不再整个变淡，按钮要看得见） */
-.pfz-host.blocked { background: var(--surface-2); color: var(--text-3); }
+.pfz-host.blocked { background: none; color: var(--text-3); }
 .pfz-host.blocked small { color: var(--danger-text); }
 .pfz-host .pfz-reclone { flex: none; height: 22px; padding: 0 8px; border-radius: var(--r-sm); font-size: var(--fs-xs); font-weight: 600; color: var(--danger-text); background: var(--surface); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--danger-text) 40%, var(--line-2)); cursor: pointer; white-space: nowrap; }
 .pfz-host .pfz-reclone:hover:not(:disabled) { background: color-mix(in srgb, var(--danger-text) 8%, var(--surface)); }
 .pfz-host .pfz-reclone:disabled, .pfz-host .pfz-reclone.is-busy { opacity: .5; cursor: default; }
 .pfz-foot { display: flex; align-items: center; gap: var(--sp-4); margin-top: 10px; }
 .pfz-foot .pfd-say { flex: 1; min-width: 0; margin: 0 4px 0 0; padding: 0; background: none; font-size: var(--fs-md); color: var(--text-2); }
-.pfz-foot .pfd-say.t-ok { color: color-mix(in oklab, var(--ok), var(--ink)); }
-.pfz-foot .pfd-say.t-wait { color: var(--warn-text); }
+.pfz-foot .pfd-say:is(.t-ok, .t-wait) { background: none; }
 @media (max-width: 640px) {
   .pfz-map { grid-template-columns: minmax(0, 1fr); row-gap: 10px; }
   .pfz-card { width: 100%; }
@@ -143,7 +222,7 @@ button.pf-hw:hover { box-shadow: inset 0 0 0 1px var(--line-3); }
 }
 
 /* 「已就绪 / 等待」：字色跟着状态（default/main#757：以前被 !important 盖成了正文色） */
-.pfd-say { margin-top: 12px; padding: 10px 12px; border-radius: var(--r-sm); background: var(--surface-2); color: var(--text); }
+.pfd-say { margin-top: 12px; padding: 10px 12px; border-radius: var(--r-sm); background: var(--well); color: var(--text); }
 .pfd-say.t-ok { color: color-mix(in oklab, var(--ok), var(--ink)); background: color-mix(in srgb, var(--ok) 9%, var(--surface)); }
 .pfd-say.t-wait { color: var(--warn-text); background: color-mix(in srgb, var(--warn) 9%, var(--surface)); }
 @media (max-width: 900px) {
@@ -158,43 +237,47 @@ button.pf-hw:hover { box-shadow: inset 0 0 0 1px var(--line-3); }
 }
 
 
-/* A 下面选中的角色：紧凑、左对齐，颜色只在状态点 */
-.pfq { margin-top: 12px; padding: 12px 14px; border-radius: var(--r-md); background: var(--surface); box-shadow: inset 0 0 0 1px var(--line); }
-.pfq-head { display: flex; align-items: center; gap: var(--sp-4); min-width: 0; }
-.pfq-head .pf-mark:not(.me) { width: 20px; height: 20px; background: none; box-shadow: none; border-radius: 0; }
-.pfq-head .pf-mark:not(.me) .hp-logo, .pfq-head .pf-mark:not(.me) > b { width: 20px; height: 20px; }
-.pfq-name { flex: none; font-family: var(--f-display); font-size: var(--fs-lg); font-weight: 700; }
+/* A 下面选中的角色：和图上选中的那个节点同一个颜色——左上角透出它的光、顶边一道它的线；正文左对齐，别处不上色 */
+.pfq {
+  margin: 12px -8px 0; padding: 14px 16px; border-radius: var(--r-md);
+  background: radial-gradient(460px 150px at 30px 0, color-mix(in srgb, var(--c) 15%, transparent), transparent 78%), linear-gradient(180deg, color-mix(in srgb, var(--white) 3%, var(--panel-a)), var(--panel-b));
+  box-shadow: inset 0 0 0 1px var(--line-2), inset 0 1px 0 var(--panel-edge), var(--shadow-1);
+  --beam-c: color-mix(in srgb, var(--c) 45%, var(--beam-c0));
+  animation: pfq-in var(--dur-3) var(--ease-out);
+}
+@keyframes pfq-in { from { opacity: .2; transform: translateY(-4px); } }
+.pfq-head { position: relative; display: flex; align-items: center; gap: var(--sp-5); min-width: 0; }
+.pfq-head::before { content: ""; position: absolute; left: -2px; top: -14px; width: min(320px, 60%); height: 1.5px; background: linear-gradient(90deg, var(--c), transparent); }
+.pfq-name { flex: none; font-family: var(--f-display); font-size: var(--fs-xl); font-weight: 700; letter-spacing: -.01em; }
 .pfq-recipe { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--fs-sm); color: var(--text-3); }
 .pfq-edit { margin-left: auto; flex: none; }
-.pfq-note { margin: 6px 0 0 28px; font-size: var(--fs-sm); line-height: 1.5; color: var(--text-2); }
-.pfq-dl { display: grid; grid-template-columns: 56px minmax(0, 1fr); gap: var(--sp-4) var(--sp-5); margin: 10px 0 0 28px; padding-top: 10px; border-top: 1px solid var(--line); }
+.pfq-note { margin: 6px 0 0 44px; font-size: var(--fs-sm); line-height: 1.5; color: var(--text-2); }
+.pfq-dl { display: grid; grid-template-columns: 56px minmax(0, 1fr); gap: var(--sp-4) var(--sp-5); margin: 12px 0 0 44px; padding-top: 12px; border-top: 1px solid var(--line); }
 .pfq-dl dt { font-size: var(--fs-sm); line-height: 22px; color: var(--text-3); }
 .pfq-dl dd { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2) 14px; min-width: 0; margin: 0; font-size: var(--fs-md); line-height: 22px; }
 .pfq-dl em { font-style: normal; color: var(--text-3); }
 .pfq-rule { display: inline-flex; align-items: center; gap: var(--sp-3); color: var(--text-2); }
-.pfq-rule i { display: grid; place-items: center; min-width: 16px; height: 16px; padding: 0 4px; border-radius: 999px; font-size: var(--fs-xs); font-style: normal; font-weight: 600; color: var(--text-2); background: var(--surface-3); }
-.pfq-host { display: inline-flex; align-items: center; gap: var(--sp-3); color: var(--text-3); white-space: nowrap; }
+.pfq-rule i { display: grid; place-items: center; min-width: 18px; height: 18px; padding: 0 4px; border-radius: var(--r-xs); font: 600 var(--fs-xs) var(--f-mono); color: color-mix(in srgb, color-mix(in oklab, var(--c), var(--ink)) 70%, var(--text)); background: color-mix(in srgb, var(--c) 16%, transparent); }
+.pfq-host { --led: var(--text-4); display: inline-flex; align-items: center; gap: var(--sp-3); color: var(--text-3); white-space: nowrap; }
 .pfq-host b { font-weight: 600; color: var(--text); }
-.pfq-host > i { width: 6px; height: 6px; border-radius: 50%; background: var(--text-4); }
-.pfq-host.t-ok > i { background: var(--ok); }
-.pfq-host.t-busy > i { background: var(--warn); }
-.pfq-host.t-off > i { background: none; box-shadow: inset 0 0 0 1.25px var(--text-3); }
-.pfq-host.t-bad > i { background: var(--danger); }
 .pfq-host.cant b { color: var(--text-3); text-decoration: line-through; text-decoration-color: var(--text-4); }
 .pfq-dl dd.pfq-now { flex-direction: column; align-items: stretch; gap: 0; }
-.pfq-row { display: grid; grid-template-columns: 64px minmax(0, 1fr) auto; align-items: center; gap: 10px; min-height: 26px; margin: 0 -6px; padding: 0 6px; border-radius: 6px; text-align: left; color: var(--text-2); }
-button.pfq-row:hover { background: var(--surface-2); }
-.pfq-tag { display: inline-flex; align-items: center; gap: var(--sp-3); font-size: var(--fs-sm); color: var(--text-3); white-space: nowrap; }
+.pfq-row { display: grid; grid-template-columns: 64px minmax(0, 1fr) auto; align-items: center; gap: 10px; min-height: 28px; margin: 0 -8px; padding: 0 8px; border-radius: var(--r-xs); text-align: left; color: var(--text-2); transition: background-color var(--dur-1); }
+.pfq-row:first-child { margin-top: -3px; }
+button.pfq-row:hover { background: color-mix(in srgb, var(--text) 6%, transparent); }
+.pfq-tag { display: inline-flex; align-items: center; gap: var(--sp-4); font-size: var(--fs-sm); color: var(--text-3); white-space: nowrap; }
 .pfq-row.run .pfq-tag { color: var(--text-2); }
-.pfq-row.run .pfq-tag i { width: 6px; height: 6px; border-radius: 50%; background: var(--c); animation: pf-pulse 1.6s var(--ease-in-out) infinite; }
+/* 在跑：灯用角色的颜色（.lx-led 自己定了 --c，这里从外层拿回来） */
+.pfq-row.run { --run: var(--c); }
+.pfq-row.run .lx-led { --c: var(--run); width: 7px; height: 7px; margin-left: 3px; }
 .pfq-row.k-start .pfq-tag { color: color-mix(in oklab, var(--ok), var(--ink)); }
 .pfq-row.k-wait .pfq-tag { color: var(--warn-text); }
 .pfq-t { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .pfq-t b { font-weight: 600; color: var(--text); }
 .pfq-row small { font-size: var(--fs-sm); color: var(--text-3); white-space: nowrap; }
-.pfq-score { display: inline-flex; flex-wrap: wrap; gap: var(--sp-2) 14px; color: var(--text-3); }
-.pfq-score b { font-weight: 600; color: var(--text); font-variant-numeric: tabular-nums; }
-.pfq-score .bad b { color: var(--danger-text, var(--danger)); }
+.pfq-score { display: inline-flex; flex-wrap: wrap; align-items: baseline; gap: var(--sp-2) var(--sp-6); font-size: var(--fs-sm); color: var(--text-3); }
+.pfq-score b { font-size: var(--fs-base); font-weight: 650; color: var(--text); font-variant-numeric: tabular-nums; }
+.pfq-score .bad b { color: var(--danger-text); }
 @media (max-width: 640px) {
   .pfq-dl { grid-template-columns: minmax(0, 1fr); gap: var(--sp-1); margin-left: 0; }
   .pfq-note { margin-left: 0; }
@@ -203,6 +286,12 @@ button.pfq-row:hover { background: var(--surface-2); }
   .pfq-row small { grid-column: 2; margin-top: -4px; }
 }
 
+
+/* 触屏：节点、胶囊、行至少 36px 高 */
+@media (pointer: coarse) {
+  .pf-agent, .pf-only-h, .pfz-prof, .pfz-host { height: 36px; }
+  .pfq-row { min-height: 40px; }
+}
 
 /* 规则：条件词 + 标签胶囊（LabelChip），胶囊比卡片上的小一号 */
 .pf-rv { display: inline-flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); min-width: 0; }
@@ -249,7 +338,8 @@ button.pfq-row:hover { background: var(--surface-2); }
 .pf-f3 label > span { font-size: var(--fs-sm); font-weight: 600; color: var(--text-2); }
 .pf-f3 .input.sel, .pf-f3 .input { width: 100%; }
 .pfa-rule.off .pfa-rt { opacity: .55; }
-.pfa-none { margin: 4px 2px; }
+/* 空着的一栏：板上的一个空插位 */
+.pfa-none { padding: 9px 12px; border: 1px dashed var(--line-2); border-radius: var(--r-sm); }
 .pf-fc-rule { display: inline-flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); }
 .pf-fc-rule .lb { height: 20px; padding: 0 7px; font-size: var(--fs-sm); }
 .pfq.is-saving { opacity: .7; }

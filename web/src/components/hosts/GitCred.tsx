@@ -18,6 +18,7 @@ import type { GitCred, HostInfo } from '../../lib/types';
 import { cx } from '../../lib/util';
 import { optimistic, useData } from '../../store/data';
 import { confirm, openHost, toast, toastError } from '../../store/ui';
+import { SecTitle } from '../agent/SecTitle';
 import { EmptyState, Segmented, Sync, Tip, useNow } from '../bits';
 import { Icon } from '../Icon';
 import { OsGlyph } from './bits';
@@ -77,10 +78,10 @@ export function GitCredSection({ hosts }: { hosts: HostInfo[] }) {
   const old = hosts.filter(h => !h.sync?.able || syncOld(GIT, h));
 
   return (
-    <section className="sc sc-git">
+    <section className="sc sc-git ag-panel lx-panel lx-beam">
       <div className="sc-head">
         <div>
-          <h2>Git 凭据</h2>
+          <SecTitle icon="lock">Git 凭据</SecTitle>
           <p>
             设一份 https 远端的令牌，board host 把它写进各台机器的用户级 git 配置：之后新建、克隆的仓库只要远端是同一个 https 主机就能直接用，拉代码、agent 推集成分支不用每台机器手动配。新连上的机器默认不同步，需要的话在卡片上逐台打开。{' '}
             <HowTip tip="只改用户级 git 配置里的 credential.https://<主机>.helper，以及填了提交身份时的 user.name / user.email（新克隆的仓库自动生效），不碰别的主机、别的 helper，也不整份覆盖 ~/.gitconfig；令牌放在 ~/.board/host/board-git-credentials，只有本人能读，不进日志和上报。一台机器关掉同步、或这里删掉后，Board 写的项会去掉；提交身份只恢复 Board 覆盖前的值，用户后来自己改的保留。SSH 地址（git@…）的仓库不管，照旧用本机的 key。" />
@@ -118,7 +119,7 @@ export function GitCredSection({ hosts }: { hosts: HostInfo[] }) {
 
 function GitCard({ cred, hosts, now, busy, editing, onEdit, onRemove }: { cred: GitCred; hosts: HostInfo[]; now: number; busy: string | null; editing: boolean; onEdit: () => void; onRemove: () => void }) {
   return (
-    <article className="pv-card gc-card">
+    <article className="pv-card gc-card lx-beam">
       <header className="pv-head">
         <Icon name="key" />
         <b className="pv-name" title={cred.host}>{cred.host}</b>
@@ -130,7 +131,7 @@ function GitCard({ cred, hosts, now, busy, editing, onEdit, onRemove }: { cred: 
           </button>
         </Tip>
         <Tip text="删掉">
-          <button className={cx('icon-btn sm', busy === 'rm' && 'is-busy')} type="button" aria-label="删掉 Git 凭据" data-tip-align="end" disabled={!!busy} onClick={onRemove}>
+          <button className={cx('icon-btn sm rm', busy === 'rm' && 'is-busy')} type="button" aria-label="删掉 Git 凭据" data-tip-align="end" disabled={!!busy} onClick={onRemove}>
             <Icon name="trash" />
           </button>
         </Tip>

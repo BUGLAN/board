@@ -24,6 +24,7 @@ import type { CardCron, CardCronInput, HostInfo, Label, Profile, Workspace } fro
 import { cx, isImeKey } from '../lib/util';
 import { cardCronKey, cardCronPatch, optimistic, saveSetting, useBusy, useCurrent, useData } from '../store/data';
 import { closePicker, confirm, openCardCrons, openPicker, setTab, toast, toastError, useUI } from '../store/ui';
+import { SecTitle } from './agent/SecTitle';
 import { DescTabs, DialogHead, InfoTip, LabelChip, Markdown, Segmented, Sync, Tip, useNow, useSync } from './bits';
 import { Dot } from './hosts/bits';
 import { PMark } from './profiles/bits';
@@ -674,10 +675,10 @@ export function CronOverview() {
   const groups = (ws?.projects ?? []).flatMap(p => p.boards.map(b => ({ p, b, list: b.cardCrons ?? NONE }))).filter(x => x.list.length > 0);
   const all = groups.flatMap(x => x.list);
   return (
-    <section className="sc co">
+    <section className="sc co ag-panel lx-panel lx-beam">
       <div className="sc-head">
         <div>
-          <h2>定时建卡</h2>
+          <SecTitle icon="renew">定时建卡</SecTitle>
           <p>所有白板到点会建什么卡、放到哪、派给哪台机器。这里只看；新建、修改在各块白板自己的「定时建卡」里（白板页工作流条右边），点一行过去。</p>
         </div>
         <div className="sc-acts">
@@ -693,9 +694,9 @@ export function CronOverview() {
           // 「放到哪」写具体的状态名：工作区里每块白板带着自己的工作流
           const home = flowOf(b.statuses).home?.name ?? '首个可领取状态';
           return (
-            <div key={b.path} className="co-board">
+            <div key={b.path} className="co-board lx-beam">
               <button type="button" className="co-head" onClick={() => goCrons(b.path)} title="回到这块白板，打开它的定时建卡">
-                <i style={{ background: p.color }} />
+                <i style={{ ['--c' as string]: p.color }} />
                 <b>
                   {p.name} / {b.name}
                 </b>

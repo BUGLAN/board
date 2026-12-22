@@ -15,6 +15,7 @@ import { cx } from '../../lib/util';
 import { optimistic, useData } from '../../store/data';
 import { openHost, setTab, toastError } from '../../store/ui';
 import { goSec } from '../agent/AgentNav';
+import { SecTitle } from '../agent/SecTitle';
 import { EmptyState, Tip, useNow } from '../bits';
 import { Icon } from '../Icon';
 import { AgentIcon } from './bits';
@@ -149,7 +150,7 @@ function Paused({ a, now }: { a: SubAccount; now: number }) {
 
 function Card({ a, now }: { a: SubAccount; now: number }) {
   return (
-    <article className={cx('pv-card sq-card', !!a.pausedUntil && 'is-paused')}>
+    <article className={cx('pv-card sq-card lx-beam', !!a.pausedUntil && 'is-paused')}>
       <header className="pv-head sq-head">
         <span className="sq-who">
           <AgentIcon id={a.agent} />
@@ -203,10 +204,10 @@ export function SubscriptionsSection() {
   const now = useNow(30000);
   const list = accountsOf(hostsOf(ws), now);
   return (
-    <section className="sc sq">
+    <section className="sc sq ag-panel lx-panel lx-beam">
       <div className="sc-head">
         <div>
-          <h2>官方订阅</h2>
+          <SecTitle icon="user">官方订阅</SecTitle>
         </div>
       </div>
       {list.length ? (

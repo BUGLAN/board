@@ -20,6 +20,7 @@ import { cx } from '../../lib/util';
 import { optimistic, useData } from '../../store/data';
 import { confirm, setTab, toast, toastError } from '../../store/ui';
 import { goSec } from '../agent/AgentNav';
+import { SecTitle } from '../agent/SecTitle';
 import { EmptyState, Tip, useNow } from '../bits';
 import { Icon } from '../Icon';
 import { AgentIcon } from './bits';
@@ -77,10 +78,10 @@ export function ProvidersSection() {
     }
   };
   return (
-    <section className="sc sc-providers">
+    <section className="sc sc-providers ag-panel lx-panel lx-beam">
       <div className="sc-head">
         <div>
-          <h2>模型供应商</h2>
+          <SecTitle icon="dispatch">模型供应商</SecTitle>
         </div>
         <div className="sc-acts">
           <button className="btn sm" type="button" disabled={!!busy || !!edit} onClick={() => setEdit({ p: blankProvider(), editing: false })}>
@@ -155,7 +156,7 @@ function ProviderCard({
   // 用它的角色（Agent → 分工）
   const roles = (useData(s => s.ws?.sched?.profiles) ?? []).filter(r => r.provider === p.name);
   return (
-    <article className="pv-card">
+    <article className="pv-card lx-beam">
       <header className="pv-head">
         <b className="pv-name" title={p.name}>{p.name}</b>
         <span className="sc-fixed">{p.tail ? maskKey(p) : '没填 key'}</span>
@@ -166,7 +167,7 @@ function ProviderCard({
           </button>
         </Tip>
         <Tip text="删掉">
-          <button className={cx('icon-btn sm', busy === `rm:${p.name}` && 'is-busy')} type="button" aria-label={`删掉 ${p.name}`} data-tip-align="end" disabled={!!busy} onClick={onRemove}>
+          <button className={cx('icon-btn sm rm', busy === `rm:${p.name}` && 'is-busy')} type="button" aria-label={`删掉 ${p.name}`} data-tip-align="end" disabled={!!busy} onClick={onRemove}>
             <Icon name="trash" />
           </button>
         </Tip>

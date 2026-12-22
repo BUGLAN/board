@@ -3,6 +3,7 @@
    - PMark：角色的标记，直接画 agent 的 logo（不加底框）
    - RuleView：一条规则 = 条件词 + 标签胶囊（和卡片上的 LabelChip 同一个）
    - Slots：机器的会话位，在跑的用角色的 agent 颜色填上
+   - Wires：流向图的线
    - ProfileForm：新建 / 改一个角色（弹出框，高度固定：用不上的字段留着、变灰，没有随选项变的说明）
    - useProviderList：共用配置里的供应商（打码的列表），角色表单和派发说明用；顺带把 agent 的说明换成服务端的
    ========================================================================== */
@@ -44,7 +45,7 @@ export function useAllLabels(): Label[] {
   }, [projects]);
 }
 
-const chip = (all: Label[], n: string) => all.find(l => l.name.toLowerCase() === n.toLowerCase()) ?? { id: -1, name: n, color: 'var(--text-4)' };
+const chip = (all: Label[], n: string) => all.find(l => l.name.toLowerCase() === n.toLowerCase()) ?? { id: -1, name: n, color: 'var(--text-3)' };
 
 /** 一条规则：条件词 + 标签胶囊 */
 export function RuleView({ r }: { r: Pick<ClaimRule, 'op' | 'labels'> }) {
@@ -80,6 +81,30 @@ export function Slots({ h, ws }: { h: HostInfo; ws: Workspace | null }) {
         return <i key={i} className={cx(d && 'on')} style={d ? { ['--c' as string]: metaColor(d.agent) ?? 'var(--text-3)' } : undefined} title={d ? `${d.profileName || d.agentLabel} · #${d.card} ${d.title}` : '空位'} />;
       })}
     </span>
+  );
+}
+
+/** 流向图的一条线：lit 是亮着的（选中或悬停的角色），dash 是能跑但现在接不了 */
+export type Wire = { k: string; d: string; dash: boolean; lit: boolean; color: string };
+
+/** 流向图的线（分工页、派发对话框共用）：每条线底下垫一条宽的光晕，亮着的那几条上再有一束光从左扫到右跑一次。
+    光是一扇平移的窗，窗里的亮线往反方向平移、看上去不动：动画只有 transform，不用每帧重画线。
+    key 是亮着的那几条线：换一个角色、悬停另一条规则就重跑一次，数据刷新时不跑 */
+export function Wires({ paths }: { paths: Wire[] }) {
+  const lit = paths.filter(x => x.lit);
+  const line = (x: Wire, cls: string) => <path key={cls + x.k} d={x.d} className={cx(cls, x.dash && 'dash', x.lit ? 'lit' : 'dim')} style={{ ['--c' as string]: x.color }} />;
+  return (
+    <>
+      <svg className="pfa-lines" aria-hidden="true">
+        {paths.map(x => line(x, 'glow'))}
+        {paths.map(x => line(x, 'wire'))}
+      </svg>
+      {lit.length > 0 && (
+        <span key={lit.map(x => x.k).join()} className="pfa-pulse" aria-hidden="true">
+          <svg className="pfa-lines">{lit.map(x => line(x, 'spark'))}</svg>
+        </span>
+      )}
+    </>
   );
 }
 

@@ -15,6 +15,7 @@ import { optimistic, useCurrent, useData } from '../../store/data';
 import { confirm, toast, toastError } from '../../store/ui';
 import { Select, SetRow as Row } from '../bits';
 import { Icon } from '../Icon';
+import { SecTitle } from './SecTitle';
 
 function Code({ cmd, note, plain, ps }: { cmd: string; note?: string; plain?: boolean; ps?: boolean }) {
   return (
@@ -297,11 +298,8 @@ export function AccessCard() {
   const board = useData(s => s.board);
   const flow = boardFlow(board);
   return (
-    <section className="set-card" id="ag-access">
-      <h2>
-        <Icon name="terminal" />
-        接入 agent
-      </h2>
+    <section className="set-card ag-panel lx-panel lx-beam" id="ag-access">
+      <SecTitle icon="terminal">接入 agent</SecTitle>
       <p className="set-p">
         给 agent 装上 <code>board-skills</code>，之后只需要发一句话：领取、按描述干活、记进度、交审、规则和错误码都写在 skill 里，agent 自己用{' '}
         <code>board</code> 命令行读取卡片。卡片详情里点「复制为提示词」（或按 <kbd>C</kbd>）得到的就是这一句。
@@ -389,11 +387,8 @@ export function AccessCard() {
 /** 访问令牌：原来设置页的「访问令牌」 */
 export function TokensCard() {
   return (
-    <section className="set-card" id="ag-tokens">
-      <h2>
-        <Icon name="key" />
-        访问令牌
-      </h2>
+    <section className="set-card ag-panel lx-panel lx-beam" id="ag-tokens">
+      <SecTitle icon="key">访问令牌</SecTitle>
       <p className="set-p">
         agent 用 <code>board</code> 命令行连接这个服务端时，用访问令牌认证；<code>--as</code> / <code>BOARD_AS</code> 是 agent 的名字，会话开始时用{' '}
         <code>board check</code> 占用，同一时间一个名字只属于一个在线会话。不用的令牌随时吊销。这里新建的令牌不能登记新机器：机器用「机器 → 添加机器」生成的命令连上来。
