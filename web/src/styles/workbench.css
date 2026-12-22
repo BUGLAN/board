@@ -169,22 +169,26 @@
 .recent-foot button:hover { color: var(--brand-fg); background: var(--brand); }
 
 /* ---------------- 侧栏：项目树（项目 Tab；点项目 / 白板选时间轴的范围） ---------------- */
-.pt-proj + .pt-proj { margin-top: 2px; }
+.pt-proj + .pt-proj { margin-top: 4px; }
 .pt-row {
   position: relative; display: flex; align-items: center; gap: var(--sp-4); width: calc(100% - 16px); min-height: 32px; margin: 0 8px; padding: 4px 8px;
   font-size: var(--fs-md); color: var(--text-2); text-align: left; cursor: pointer; border-radius: var(--r-sm); outline-offset: -2px;
-  transition: background-color var(--dur-1), color var(--dur-1);
+  transition: background-color var(--dur-1), color var(--dur-1), box-shadow var(--dur-2) var(--ease-out);
 }
 .pt-row:hover { background: color-mix(in srgb, var(--text) 5%, transparent); color: var(--text); }
+.pt-row:active { background: color-mix(in srgb, var(--text) 8%, transparent); }
 .pt-row .chev { width: 14px; height: 14px; color: var(--text-3); transition: transform var(--dur-3) var(--spring-soft); flex: none; }
 .pt-proj.closed .pt-row.proj .chev { transform: rotate(-90deg); }
-.pt-row.proj .nm { font-weight: 600; color: var(--text); }
+/* 当前项目的名字最亮，别的项目退一档 */
+.pt-row.proj .nm { font-weight: 600; }
+.pt-row.proj:is(.in-current, .current) .nm { color: var(--text); }
 .pt-row .nm { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .pt-row .key { font-size: var(--fs-xs); color: var(--text-3); }
-.pt-row .n { font-family: var(--f-mono); font-size: var(--fs-xs); color: var(--text-3); min-width: 14px; text-align: right; }
-.pt-live { display: inline-flex; align-items: center; gap: var(--sp-2); font-family: var(--f-mono); font-size: var(--fs-xs); color: color-mix(in oklab, var(--c-doing), var(--ink)); }
-.pt-live i { width: 6px; height: 6px; border-radius: 50%; background: currentColor; animation: breathe 2.4s var(--ease-in-out) infinite; }
-.pt-more { width: 22px; height: 22px; border-radius: var(--r-xs); display: grid; place-items: center; color: var(--text-3); opacity: 0; flex: none; transition: opacity var(--dur-1), background-color var(--dur-1); }
+.pt-row .n { font-family: var(--f-mono); font-size: var(--fs-xs); font-variant-numeric: tabular-nums; color: var(--text-3); min-width: 14px; text-align: right; }
+/* 在跑的数字：灯是 .lx-led.live（styles/lit.css），这里只换颜色、小一号 */
+.pt-live { display: inline-flex; align-items: center; gap: var(--sp-3); font-family: var(--f-mono); font-size: var(--fs-xs); font-weight: 600; color: color-mix(in oklab, var(--c-doing), var(--ink)); }
+.pt-live i { --c: var(--c-doing); width: 6px; height: 6px; }
+.pt-more { width: 22px; height: 22px; border-radius: var(--r-xs); display: grid; place-items: center; color: var(--text-3); opacity: 0; flex: none; transition: opacity var(--dur-1), background-color var(--dur-1), color var(--dur-1); }
 .pt-more svg { width: 15px; height: 15px; }
 .pt-row:hover .pt-more, .pt-row:focus-within .pt-more { opacity: 1; }
 .pt-more:hover { background: var(--surface-3); color: var(--text); }
@@ -192,12 +196,19 @@
 .pt-children > div { overflow: hidden; min-height: 0; }
 .pt-proj.closed .pt-children { grid-template-rows: 0fr; }
 .pt-row.brd { padding-left: 32px; }
-.pt-row.brd::before { content: ""; position: absolute; left: 17px; top: 0; bottom: 0; width: 1px; background: var(--line-2); }
-.pt-bic { width: 18px; height: 18px; display: grid; place-items: center; color: var(--pc); flex: none; }
+/* 连线：竖线从项目的箭头下来，每块白板拐一个弯接到图标上，最后一块到弯为止 */
+.pt-row.brd::before, .pt-row.brd:not(:last-child)::after { content: ""; position: absolute; left: 15px; pointer-events: none; border-left: 1px solid var(--line-2); }
+.pt-row.brd::before { top: 0; height: 50%; width: 12px; border-bottom: 1px solid var(--line-2); border-bottom-left-radius: var(--r-xs); }
+.pt-row.brd:not(:last-child)::after { top: 0; bottom: 0; }
+/* 选中的白板：接到它的这一段线是项目色 */
+.pt-row.brd.current::before { z-index: 1; border-color: var(--pc); }
+.pt-bic { width: 18px; height: 18px; display: grid; place-items: center; color: color-mix(in oklab, var(--pc) 70%, var(--text-3)); flex: none; transition: color var(--dur-2); }
 .pt-bic svg { width: 15px; height: 15px; }
+.pt-row.brd:is(:hover, .current) .pt-bic { color: var(--pc); }
+.pt-row.brd.current .pt-bic svg { filter: drop-shadow(0 0 5px color-mix(in srgb, var(--pc) var(--glow-k), transparent)); }
 .pt-row.brd.current .nm { font-weight: 600; }
 /* 收起 / 展开只在箭头上：点整行是选范围 */
-.pt-chev { flex: none; display: grid; place-items: center; width: 18px; height: 18px; margin: 0 -2px; border-radius: var(--r-xs); color: var(--text-3); }
+.pt-chev { flex: none; display: grid; place-items: center; width: 18px; height: 18px; margin: 0 -2px; border-radius: var(--r-xs); color: var(--text-3); transition: background-color var(--dur-1), color var(--dur-1); }
 .pt-chev:hover { background: var(--surface-3); color: var(--text); }
 
 /* ---------------- 未整理：空状态的插图（「未整理」页） ---------------- */

@@ -115,6 +115,8 @@ export function TimelinePage() {
           if (s.getBoundingClientRect().top <= top) cur = s.dataset.seg ?? null;
           else break;
         }
+        // 有段头吸在顶上时才画它的底（styles/timeline.css 的 .gt-vh::before）
+        el.toggleAttribute('data-stuck', cur != null);
         setActive(cur ?? segs[0]?.key ?? null);
       });
     };
@@ -145,7 +147,7 @@ export function TimelinePage() {
   const sum = summary(segs);
 
   return (
-    <div className="page page-tl lx-page">
+    <div className="page page-tl lx-page" style={project && { ['--aura' as string]: project.color }}>
       <div className="gt-scroll" ref={scroll}>
         <div className="gt-wrap">
           {/* 页头和里程碑页同一套（default/main#751）：项目 › 白板，最后一段用标题字号；右边是总数 */}
@@ -165,17 +167,25 @@ export function TimelinePage() {
           </header>
           <div className="gt-main">
             {!data ? (
-              error ? <div className="gt-empty">{error}</div> : <TimelineSkeleton />
+              error ? (
+                <div className="gt-empty is-error">
+                  <EmptyArt />
+                  {error}
+                </div>
+              ) : (
+                <TimelineSkeleton />
+              )
             ) : segs.length === 0 ? (
               <div className="gt-empty">
+                <EmptyArt />
                 <b>{scope.board ? '这块白板还没有发版记录' : '还没有发版记录'}</b>
                 <span>
                   在仓库里打 tag 后运行 <code>board versions sync</code>
                 </span>
               </div>
             ) : (
-              takeRows(segs, limit).map(({ seg, take }) =>
-                take > 0 ? <Segment key={seg.key} seg={seg} take={take} cards={cards} statusOf={statusOf} labels={project?.labels ?? []} boardName={boardName} /> : null,
+              takeRows(segs, limit).map(({ seg, take }, i) =>
+                take > 0 ? <Segment key={seg.key} seg={seg} next={segs[i + 1]?.color} on={seg.key === active} take={take} cards={cards} statusOf={statusOf} labels={project?.labels ?? []} boardName={boardName} /> : null,
               )
             )}
             {data && more && <div className="gt-more" ref={sentinel} />}
@@ -192,6 +202,8 @@ export function TimelinePage() {
 
 function Segment({
   seg,
+  next,
+  on,
   take,
   cards,
   statusOf,
@@ -199,6 +211,10 @@ function Segment({
   boardName,
 }: {
   seg: Seg;
+  /** 下一段的颜色：轨道快到头时往它过渡；最后一段没有 */
+  next?: string;
+  /** 正在看的这一段 */
+  on: boolean;
   take: number;
   cards: Map<string, MilestoneCard>;
   statusOf: (c: MilestoneCard) => Status | undefined;
@@ -215,7 +231,7 @@ function Segment({
   const solo = seg.cards.slice(0, take);
   const commits = seg.commits.slice(0, Math.max(0, take - seg.cards.length));
   return (
-    <section className={cx('gt-seg', seg.kind === 'next' && 'is-next')} data-seg={seg.key} style={{ ['--vc' as string]: seg.color }}>
+    <section className={cx('gt-seg', seg.kind === 'next' && 'is-next', on && 'on')} data-seg={seg.key} style={{ ['--vc' as string]: seg.color, ['--vn' as string]: next }}>
       <header className="gt-vh">
         <i className="gt-vdot" />
         <div className="gt-vbody">
@@ -317,7 +333,8 @@ function CardTile({ c, s, labels, boardName }: { c: MilestoneCard; s: Status | u
   const role = roleOf(s);
   const others = labels.filter(l => c.labels.includes(l.id) && !/^v\d/i.test(l.name));
   return (
-    <button type="button" className={cx('gt-card', role === 'done' && 'is-done')} onClick={() => void openCardAt(c.board, c.id)}>
+    <button type="button" className={cx('gt-card lx-panel lx-beam', role === 'done' && 'is-done')} onClick={() => void openCardAt(c.board, c.id)}>
+      <i className="gt-wire" />
       <span className="gt-id mono">#{c.id}</span>
       <span className="gt-title">
         <Title text={c.title} />
@@ -355,6 +372,15 @@ function VersionIndex({ segs, active, onJump }: { segs: Seg[]; active: string | 
         </button>
       ))}
     </nav>
+  );
+}
+
+/** 空、出错时的插图：一截轨道和它的灯座 */
+function EmptyArt() {
+  return (
+    <span className="gt-empty-art" aria-hidden="true">
+      <i className="gt-vdot" />
+    </span>
   );
 }
 

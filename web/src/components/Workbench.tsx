@@ -1019,7 +1019,7 @@ export function ProjectsSide() {
                   <span className="nm">{p.name}</span>
                   {working > 0 && (
                     <span className="pt-live" title={`${working} 个 agent 在工作`}>
-                      <i />
+                      <i className="lx-led live" />
                       {working}
                     </span>
                   )}
@@ -1049,7 +1049,7 @@ export function ProjectsSide() {
                         <span className="key mono">{b.key}</span>
                         {b.holders.length > 0 && (
                           <span className="pt-live" title={`${[...new Set(b.holders)].join('、')} 正在工作`}>
-                            <i />
+                            <i className="lx-led live" />
                             {b.holders.length}
                           </span>
                         )}
