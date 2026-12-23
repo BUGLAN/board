@@ -13,7 +13,7 @@
 //! 回收站里的卡片（`deleted_at` 非空）不出现在结果里，恢复后重新可以被搜到。
 
 use crate::error::{BoardError, Result};
-use crate::model::{INBOX, INBOX_NAME};
+use crate::model::{inbox_group_name, INBOX, INBOX_NAME};
 use crate::store::R;
 use rusqlite::{params_from_iter, ToSql};
 use serde::{Deserialize, Serialize};
@@ -35,7 +35,7 @@ pub struct SearchHit {
     pub title: String,
     /// 状态标识；「未整理」是 `inbox`
     pub column: String,
-    /// 状态名称（「未整理」是「未整理」）
+    /// 状态名称（「未整理」是「未整理」；收进分组的条目写分组的名称「稍后再做」「已拆分」，不算未整理，default/main#789）
     pub status: String,
     /// 匹配到哪里：title | body | comment | any（只命中了其中一部分词）| ref（`#ID`、`项目/白板#ID`）| label（`label:<标签>`）
     pub matched: String,
@@ -60,9 +60,11 @@ struct Base {
     updated_at: i64,
 }
 
-/// 公共列（`c` 是 cards、`b` 是 boards、`s` 是状态表）
+/// 公共列（`c` 是 cards、`b` 是 boards、`s` 是状态表）。「未整理」里收进分组的条目，状态名称的位置放分组的标识，
+/// 口径同 [`crate::model::Card::inbox_group`]
 const COLS: &str = "b.project || '/' || b.key, c.id, c.title, c.col, \
-     COALESCE((SELECT s.name FROM statuses s WHERE s.board = c.board AND s.key = c.col), ''), \
+     CASE WHEN c.col = 'inbox' AND c.later_at IS NOT NULL THEN 'later' WHEN c.col = 'inbox' AND c.split_at IS NOT NULL THEN 'split' \
+       ELSE COALESCE((SELECT s.name FROM statuses s WHERE s.board = c.board AND s.key = c.col), '') END, \
      COALESCE((SELECT GROUP_CONCAT(l.name, char(31)) FROM card_labels cl JOIN labels l ON l.id = cl.label \
                WHERE cl.board = c.board AND cl.card = c.id), ''), \
      c.updated_at";
@@ -225,7 +227,7 @@ fn base(r: &rusqlite::Row<'_>) -> rusqlite::Result<Base> {
         id: r.get(1)?,
         title: r.get(2)?,
         status: if column == INBOX {
-            INBOX_NAME.to_string()
+            if name.is_empty() { INBOX_NAME } else { inbox_group_name(&name) }.to_string()
         } else if name.is_empty() {
             column.clone()
         } else {

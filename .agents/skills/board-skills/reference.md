@@ -35,7 +35,7 @@ board new "<标题>" --body "<描述>" [--inbox] [--label <标签>]… [--from <
                                           # 多行或含双引号的描述用 --body-file <文件>（Windows 上必须，见 work.md「会话开始」第 3 步）；edit 同样
                                           # --image <图片>、--file <文件> 可以写多次：附件随卡片一起建，按顺序接在描述后面（图片直接显示）
 board show <ID> --json                    # 全部字段和动态；split_from 拆自哪张，split_into 拆出了哪几张
-board ls [--column todo] [--label bug] [--search <文字>] [--all]  # 「未整理」只列界面上直接显示的；收在「稍后再做」「已拆分」里的不列，--all 才列（标出分组，--json 里是 group）
+board ls [--column todo] [--label bug] [--search <文字>]  # 「未整理」和界面上直接显示的一样：人收到「稍后再做」的、已经拆分的、回收站里的都不列，也不用去找它们
 board comment <ID> "<内容>"               # 多行或含双引号的内容：board comment <ID> --comment-file <文件>
 board check --agent <标识> && board heartbeat start   # 不领卡的会话（只建卡、拆解、整理）开始时：占用名字、启动后台心跳（check 单独执行、看结果）
 board heartbeat stop                      # 会话结束：停掉后台心跳，名字立刻离线

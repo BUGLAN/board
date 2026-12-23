@@ -71,7 +71,7 @@ const COMMANDS: [(&str, &str, &str); 35] = [
         ("beat", "[<ID>] [--final] [--force]", "不带 ID：agent 级心跳，维持名字在线和持有的卡片；--final 名字立刻离线（带着 check 时拿到的会话标识，名字属于别的会话时 NAME_TAKEN）。带 ID：这张卡片的心跳；--final 结束这一次计时。一般用 board heartbeat"),
         ("boards", "", "列出所有白板"),
         ("flow", "", "列出白板的工作流：状态的顺序、标识、名称、规则，以及每个状态能去哪里"),
-        ("ls", "[--column <状态>] [--search <文字>] [--label <标签>] [--all]", "列出卡片；「未整理」里只列界面上直接显示的条目，收到「稍后再做」「已拆分」里的不列，--all 一起列出并标出分组"),
+        ("ls", "[--column <状态>] [--search <文字>] [--label <标签>]", "列出卡片；「未整理」和界面上直接显示的一样，不含人收到「稍后再做」的、已经拆分的和回收站里的"),
         ("search", "\"<文字>\" [--limit <条数>]", "跨所有白板搜卡片（不用 --board）：文字搜标题、描述、评论，也认 #ID、项目/白板#ID、label:标签；输出白板路径、ID、状态、标题"),
         ("show", "<ID>", "显示卡片的全部字段和动态"),
         ("new", "\"<标题>\" [--body \"<描述>\" | --body-file <文件>] [--image <图片>]… [--file <文件>]… [--top] [--inbox] [--label <标签>]… [--from <ID>]", "在首个可领取状态新建卡片；--inbox 记到「未整理」最下面；--label 可以写多次，带上项目里已有的标签（仅人可打的也能带，只在人要求时带）；多行描述用 --body-file（- 读标准输入）；--image、--file 可以写多次，按顺序附在描述后面（图片直接显示，文件是下载链接）；--from 记下拆自同一块白板上的哪张卡（回收站里的也行，不存在时 NOT_FOUND）"),
@@ -441,14 +441,7 @@ fn run(tokens: &[String], p: &Paint) -> Result<Output> {
         let mut s = String::new();
         for (pr, b) in boards {
             let n = |k: &str| b.counts.get(k).copied().unwrap_or(0);
-            let extra: Vec<String> =
-                [LATER, SPLIT].into_iter().filter(|k| n(k) > 0).map(|k| format!("{} {}", inbox_group_name(k), n(k))).collect();
-            let inbox = if extra.is_empty() {
-                format!("{INBOX_NAME} {}", n(INBOX))
-            } else {
-                format!("{INBOX_NAME} {}（{}）", n(INBOX), extra.join(" · "))
-            };
-            let mut parts = vec![inbox];
+            let mut parts = vec![format!("{INBOX_NAME} {}", n(INBOX))];
             parts.extend(b.statuses.iter().map(|st| format!("{} {}", st.name, n(&st.key))));
             s += &format!("{}{}{}\n", p.cyan(&pad(&b.path, w)), pad(&format!("{} / {}", pr.name, b.name), nw), p.dim(&parts.join(" · ")));
         }
@@ -648,24 +641,19 @@ fn run(tokens: &[String], p: &Paint) -> Result<Output> {
             if column.as_ref().is_some_and(|col| omitted.get(col).copied().unwrap_or(0) > 0) {
                 all = be.board(&raw, Want::Full, false)?.cards;
             }
-            // 「未整理」的口径和界面、board boards 一致（default/main#773）：收到「稍后再做」「已拆分」里的条目不列，--all 才列
-            let (cards, hidden): (Vec<Card>, Vec<Card>) = all
+            // 「未整理」的口径和界面、board boards 一致（default/main#773、#789）：收到「稍后再做」「已拆分」里的条目不列。
+            // 新服务端给 agent 的快照里已经没有它们，这里再筛一次是给旧服务端的
+            let cards: Vec<Card> = all
                 .into_iter()
+                .filter(|c| c.inbox_group().is_none())
                 .filter(|c| column.as_ref().is_none_or(|col| &c.column == col))
                 .filter(|c| label.is_none_or(|l| c.labels.contains(&l)))
                 .filter(|c| q.as_ref().is_none_or(|q| format!("{}\n{}", c.title, c.body).to_lowercase().contains(q)))
-                .partition(|c| a.flag("--all") || c.inbox_group().is_none());
+                .collect();
             if json {
                 Output::Json(Value::Array(cards.iter().map(|c| fmt.card(c)).collect()))
             } else {
-                let mut s = fmt.list(&cards);
-                let n = |k: &str| hidden.iter().filter(|c| c.inbox_group() == Some(k)).count();
-                let groups: Vec<String> =
-                    [LATER, SPLIT].into_iter().filter(|k| n(k) > 0).map(|k| format!("{} {}", inbox_group_name(k), n(k))).collect();
-                if !groups.is_empty() {
-                    s += &format!("{}\n", p.dim(&format!("另有{INBOX_NAME}里的 {} 没有列出，加 --all 一起列出", groups.join(" · "))));
-                }
-                Output::Text(s)
+                Output::Text(fmt.list(&cards))
             }
         }
         "new" => {

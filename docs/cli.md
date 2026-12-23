@@ -233,7 +233,7 @@
 
 ### `board boards`
 
-`counts` 按状态标识统计：`inbox` 和界面「未整理」列表一致，不含收到「稍后再做」的 `later`、也不含已经拆出卡片后隐藏的原条目 `split`；这三项相加等于 `board flow` 里的未整理张数。`flow` 是这块白板的工作流顺序：
+`counts` 按状态标识统计：`inbox` 和界面「未整理」列表、`board flow` 里的未整理张数一致，不含收到「稍后再做」的、已经拆出卡片后隐藏的原条目。`flow` 是这块白板的工作流顺序：
 
 ```json
 [
@@ -244,10 +244,8 @@
       "doing": 1,
       "done": 1,
       "inbox": 4,
-      "later": 0,
       "review": 2,
       "rework": 0,
-      "split": 0,
       "todo": 3
     },
     "flow": [
@@ -345,7 +343,7 @@
 
 ### `board ls`
 
-按「未整理」、工作流顺序、状态内顺序排列。`holder` 是当前持有者，`labels` 是标签名，`priority_labels` 是其中的优先标签：
+按「未整理」、工作流顺序、状态内顺序排列；「未整理」只含界面上直接显示的条目。`holder` 是当前持有者，`labels` 是标签名，`priority_labels` 是其中的优先标签：
 
 ```json
 [
@@ -378,7 +376,7 @@
 
 ### `board search`
 
-跨白板搜索，不用 `--board`。`matched` 说明命中的位置（`id`、`label`、`title`、`body`、`comment`），`status` 是状态名称：
+跨白板搜索，不用 `--board`。`matched` 说明命中的位置（`id`、`label`、`title`、`body`、`comment`），`status` 是状态名称（「未整理」里收到「稍后再做」的、已经拆分的条目写「稍后再做」「已拆分」）：
 
 ```json
 [

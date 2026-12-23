@@ -60,3 +60,47 @@ fn labels_come_with_the_snapshot_only_when_asked() {
         assert_eq!(r.body["labels"], want, "{q}");
     }
 }
+
+/// 带令牌的（agent）拿到的「未整理」和界面上直接显示的一样（default/main#789）：不含「稍后再做」「已拆分」的条目；
+/// 界面要画那两个分组，拿到的照旧是全部。直接看接口的返回：没升级的命令行不会自己筛
+#[test]
+fn agents_do_not_get_grouped_inbox_cards() {
+    let s = Server::start(Auth::Local);
+    let cmd = |v: serde_json::Value| {
+        let r = send("POST", &format!("{}/api/cmd", s.url), &[common::UI], Some(v));
+        assert_eq!(r.status, 200, "{}", r.text);
+        r.body["id"].as_i64().expect("card.id")
+    };
+    let new = |title: &str, from: Option<i64>| cmd(json!({ "board": "default/main", "op": "new", "title": title, "column": "inbox", "from": from }));
+    let raw = new("原始需求", None);
+    let part = new("拆出的", Some(raw));
+    let later = new("以后再看", None);
+    cmd(json!({ "board": "default/main", "op": "later", "id": later, "on": true }));
+
+    let t = send("POST", &format!("{}/api/tokens", s.url), &[common::UI], Some(json!({ "name": "旧命令行" })));
+    assert_eq!(t.status, 200, "{}", t.text);
+    let bearer = format!("Bearer {}", t.body["token"].as_str().expect("token"));
+    let agent = [("authorization", bearer.as_str())];
+
+    for q in ["", "&full=1", "&brief=1"] {
+        let url = format!("{}/api/board?path=default/main{q}", s.url);
+        let a = send("GET", &url, &agent, None);
+        assert_eq!(a.body["cols"]["inbox"], json!([part]), "{q}: {}", a.text);
+        let h = send("GET", &url, &[], None);
+        assert_eq!(h.body["cols"]["inbox"], json!([raw, part, later]), "{q}: {}", h.text);
+        if q != "&brief=1" {
+            assert_eq!(a.body["cards"].as_object().unwrap().keys().collect::<Vec<_>>(), vec![&part.to_string()], "{q}");
+            assert_eq!(h.body["cards"].as_object().unwrap().len(), 3, "{q}");
+        }
+    }
+
+    let counts = |h: &[(&str, &str)]| send("GET", &format!("{}/api/workspace", s.url), h, None).body["projects"][0]["boards"][0]["counts"].clone();
+    let a = counts(&agent);
+    assert_eq!(a["inbox"], 1, "{a}");
+    assert!(a.get("later").is_none() && a.get("split").is_none(), "{a}");
+    let h = counts(&[]);
+    assert_eq!((&h["inbox"], &h["later"], &h["split"]), (&json!(1), &json!(1), &json!(1)), "{h}");
+
+    // 点名看某一条照样能看
+    assert_eq!(send("GET", &format!("{}/api/card?path=default/main&id={later}", s.url), &agent, None).status, 200);
+}

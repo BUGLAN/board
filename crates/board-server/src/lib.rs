@@ -619,9 +619,14 @@ async fn health(State(s): State<AppState>) -> Json<Value> {
 
 async fn workspace(State(s): State<AppState>, Extension(caller): Extension<Caller>) -> ApiResult<Workspace> {
     let mut ws = s.db(|st| st.read(|r| r.workspace(now_ms()))).await?;
-    // 机器对话只给登录后的界面看（消息里可能有不想给 agent 看的东西）
     if matches!(caller, Caller::Agent { .. }) {
+        // 机器对话只给登录后的界面看（消息里可能有不想给 agent 看的东西）
         ws.chats.clear();
+        // 「稍后再做」「已拆分」是人收起来的，不给 agent 看（default/main#789）
+        for b in ws.projects.iter_mut().flat_map(|p| &mut p.boards) {
+            b.counts.remove(LATER);
+            b.counts.remove(SPLIT);
+        }
     }
     Ok(Json(ws))
 }
@@ -643,13 +648,18 @@ struct BoardQuery {
     labels: Option<String>,
 }
 
-async fn board(State(s): State<AppState>, Query(q): Query<BoardQuery>) -> ApiResult<BoardSnapshot> {
+/// `GET /api/board`：白板快照。带令牌的（agent）拿到的不含「未整理」里收进「稍后再做」「已拆分」的条目（default/main#789）：
+/// 在服务端去掉，各台机器上还没升级的命令行也不会再列出来
+async fn board(State(s): State<AppState>, Extension(caller): Extension<Caller>, Query(q): Query<BoardQuery>) -> ApiResult<BoardSnapshot> {
     Ok(Json(
         s.db(move |st| {
             st.read(|r| {
                 let b = r.resolve(&q.path)?;
                 let full = matches!(q.full.as_deref(), Some("1" | "true"));
                 let mut snap = r.board_snapshot(&b, now_ms(), full)?;
+                if matches!(caller, Caller::Agent { .. }) {
+                    snap.hide_grouped_inbox();
+                }
                 if matches!(q.brief.as_deref(), Some("1" | "true")) {
                     snap.cards.clear();
                     snap.log.clear();

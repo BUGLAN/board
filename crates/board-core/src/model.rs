@@ -742,6 +742,20 @@ impl Card {
     }
 }
 
+impl BoardSnapshot {
+    /// 去掉「未整理」里收进分组的条目（「稍后再做」「已拆分」，见 [`Card::inbox_group`]），`cols` 和 `cards` 都去掉。
+    /// 给 agent 的快照用（default/main#789）：agent 看到的「未整理」和界面上直接显示的一样。要在清空 `cards` 之前调
+    pub fn hide_grouped_inbox(&mut self) {
+        let hidden: Vec<i64> = self.cards.values().filter(|c| c.inbox_group().is_some()).map(|c| c.id).collect();
+        for id in &hidden {
+            self.cards.remove(id);
+        }
+        if let Some(ids) = self.cols.get_mut(INBOX) {
+            ids.retain(|id| !hidden.contains(id));
+        }
+    }
+}
+
 /// 「未整理」里分组的名称：[`LATER`]「稍后再做」、[`SPLIT`]「已拆分」
 pub fn inbox_group_name(key: &str) -> &'static str {
     if key == LATER { "稍后再做" } else { "已拆分" }

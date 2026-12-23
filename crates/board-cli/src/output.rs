@@ -100,7 +100,6 @@ impl Fmt<'_> {
             "holder": c.holder,
             "labels": self.labels(c),
             "priority_labels": self.priority_labels(c),
-            "group": c.inbox_group(),
         })
     }
 
@@ -158,14 +157,11 @@ impl Fmt<'_> {
         let tw = cards.iter().map(|c| width(&c.title)).max().unwrap_or(0).min(56) + 2;
         let tags: Vec<String> = cards.iter().map(|c| self.tags(c)).collect();
         let lw = tags.iter().map(|t| width(t)).max().unwrap_or(0) + 2;
-        // 「未整理」里收进分组的条目（board ls --all 才列出）在状态后面写上分组，例如「inbox 已拆分」
-        let cols: Vec<String> =
-            cards.iter().map(|c| c.inbox_group().map_or(c.column.clone(), |g| format!("{} {}", c.column, inbox_group_name(g)))).collect();
-        let cw = cols.iter().map(|c| width(c)).max().unwrap_or(0).max(6) + 2;
+        let cw = cards.iter().map(|c| width(&c.column)).max().unwrap_or(0).max(6) + 2;
         let mut s = String::new();
-        for ((c, tags), col) in cards.iter().zip(&tags).zip(&cols) {
+        for (c, tags) in cards.iter().zip(&tags) {
             let holder = c.holder.as_deref().unwrap_or("");
-            let mut line = format!("{}{}", p.cyan(&pad(&format!("#{}", c.id), 6)), self.col(&c.column, &pad(col, cw)));
+            let mut line = format!("{}{}", p.cyan(&pad(&format!("#{}", c.id), 6)), self.col(&c.column, &pad(&c.column, cw)));
             let title = truncate(&c.title, 56);
             if tags.is_empty() && holder.is_empty() {
                 line += &title;

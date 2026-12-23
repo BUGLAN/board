@@ -112,7 +112,7 @@ fn new_from_shows_split_relation() {
     assert_eq!((r.code, r.error_code().as_str()), (1, "USAGE"));
 }
 
-/// board boards 的未整理、稍后再做、已拆分和 board flow 的未整理张数使用同一口径
+/// board boards 和 board flow 的未整理张数同一口径：都只算界面上直接显示的，不提「稍后再做」「已拆分」（default/main#789）
 #[test]
 fn boards_and_flow_count_inbox_consistently() {
     let s = start();
@@ -132,15 +132,16 @@ fn boards_and_flow_count_inbox_consistently() {
 
     let r = s.run(ALPHA, &["boards", "--json"]);
     let c = &r.json()[0]["counts"];
-    assert_eq!((c["inbox"].as_i64(), c["later"].as_i64(), c["split"].as_i64()), (Some(1), Some(1), Some(1)), "{c}");
+    assert_eq!(c["inbox"], 1, "{c}");
+    assert!(c.get("later").is_none() && c.get("split").is_none(), "{c}");
     let r = s.run(ALPHA, &["boards"]);
-    assert!(r.out.contains("未整理 1（稍后再做 1 · 已拆分 1）"), "{}", r.out);
+    assert!(r.out.contains("未整理 1 ·") && !r.out.contains("稍后再做") && !r.out.contains("已拆分"), "{}", r.out);
     let r = s.run(ALPHA, &["flow"]);
-    assert!(r.out.contains("3 张  不属于工作流"), "{}", r.out);
+    assert!(r.out.contains("1 张  不属于工作流"), "{}", r.out);
 }
 
-/// board ls 的「未整理」和界面、board boards 同一口径（default/main#773）：收到「稍后再做」「已拆分」里的条目默认不列，
-/// --all 才列并标出分组；board show 写明分组
+/// board ls 的「未整理」和界面、board boards 同一口径（default/main#773、#789）：收到「稍后再做」的、已拆分的、回收站里的都不列，
+/// 也不提它们；搜到时状态不写「未整理」；board show 写明分组
 #[test]
 fn ls_inbox_matches_ui() {
     use serde_json::json;
@@ -149,33 +150,38 @@ fn ls_inbox_matches_ui() {
     s.run(ALPHA, &["new", "拆出的", "--inbox", "--from", "1"]);
     s.run(ALPHA, &["new", "以后再看", "--inbox"]);
     s.run(ALPHA, &["new", "待办里的"]);
+    s.run(ALPHA, &["new", "删掉的", "--inbox"]);
     let mut store = board_core::Store::open(&s.db).unwrap();
     store
         .write(board_core::now_ms(), board_core::Origin::ui(None), |w| {
             let b = w.resolve("default/main")?;
             w.exec(&b, &board_core::Actor::human(), board_core::Cmd::Later { id: 3, on: true })?;
+            w.exec(&b, &board_core::Actor::human(), board_core::Cmd::Delete { id: 5 })?;
             Ok(())
         })
         .unwrap();
-    let ids = |args: &[&str]| -> Vec<(i64, serde_json::Value)> {
-        s.run(ALPHA, args).json().as_array().unwrap().iter().map(|c| (c["id"].as_i64().unwrap(), c["group"].clone())).collect()
+    let ids = |args: &[&str]| -> Vec<i64> {
+        s.run(ALPHA, args).json().as_array().unwrap().iter().map(|c| c["id"].as_i64().unwrap()).collect()
     };
 
-    // 默认只列界面上直接显示的，张数和 board boards 的「未整理」一致
-    assert_eq!(ids(&["ls", "--column", "inbox", "--json"]), vec![(2, json!(null))]);
+    // 只列界面上直接显示的，张数和 board boards 的「未整理」一致
+    assert_eq!(ids(&["ls", "--column", "inbox", "--json"]), vec![2]);
     let inbox = s.run(ALPHA, &["boards", "--json"]).json()[0]["counts"]["inbox"].as_i64();
     assert_eq!(inbox, Some(1));
-    assert_eq!(ids(&["ls", "--json"]), vec![(2, json!(null)), (4, json!(null))]);
+    assert_eq!(ids(&["ls", "--json"]), vec![2, 4]);
     let r = s.run(ALPHA, &["ls", "--column", "inbox"]);
     assert!(r.out.contains("#2") && !r.out.contains("#1 ") && !r.out.contains("#3 "), "{}", r.out);
-    assert!(r.out.contains("另有未整理里的 稍后再做 1 · 已拆分 1 没有列出，加 --all 一起列出"), "{}", r.out);
-    // 筛掉之后没有收起的条目时不提示
-    assert!(!s.run(ALPHA, &["ls", "--column", "todo"]).out.contains("另有"));
+    assert!(!r.out.contains("稍后再做") && !r.out.contains("已拆分") && !r.out.contains("--all"), "{}", r.out);
+    assert_eq!(s.run(ALPHA, &["ls", "--all", "--json"]).error_code(), "USAGE");
 
-    // --all 一起列出，每条标出分组
-    assert_eq!(ids(&["ls", "--column", "inbox", "--all", "--json"]), vec![(1, json!("split")), (2, json!(null)), (3, json!("later"))]);
-    let r = s.run(ALPHA, &["ls", "--column", "inbox", "--all"]);
-    assert!(r.out.contains("inbox 已拆分") && r.out.contains("inbox 稍后再做") && !r.out.contains("另有"), "{}", r.out);
+    // 搜索照样找得到（避免重复建卡），状态写分组的名称，不写「未整理」；回收站里的搜不到
+    let status = |q: &str| -> Vec<String> {
+        s.run(ALPHA, &["search", q, "--json"]).json().as_array().unwrap().iter().map(|h| h["status"].as_str().unwrap().to_string()).collect()
+    };
+    assert_eq!(status("原始需求"), vec!["已拆分"]);
+    assert_eq!(status("以后再看"), vec!["稍后再做"]);
+    assert_eq!(status("拆出的"), vec!["未整理"]);
+    assert!(status("删掉的").is_empty());
 
     // board show 写明在哪个分组
     assert!(s.run(ALPHA, &["show", "1"]).out.contains("未整理 (inbox) · 已拆分"));
