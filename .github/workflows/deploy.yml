@@ -158,8 +158,12 @@ jobs:
         with:
           node-version: 22
 
+      # Rust、Zig、cargo-zigbuild 三个版本一起固定、一起升。Rust 跟着 stable 走、Zig 停在旧版时出过错：rustc 1.101 起链接 aarch64 时
+      # 传 -mfix-cortex-a53-843419，Zig 0.13 不认识（0.17 链接时接受，cargo-zigbuild 0.25 起也会先滤掉）。
+      # 升任何一个之前，先用同样的三个版本在 macOS 上跑通 node scripts/build-skill-bin.mjs --zip
       - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable
         with:
+          toolchain: 1.101.0
           targets: aarch64-apple-darwin,x86_64-apple-darwin,x86_64-unknown-linux-musl,aarch64-unknown-linux-musl,x86_64-pc-windows-gnu
 
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
@@ -169,11 +173,11 @@ jobs:
 
       - uses: mlugg/setup-zig@d1434d08867e3ee9daa34448df10607b98908d29 # v2
         with:
-          version: 0.13.0
+          version: 0.17.1
 
-      - uses: taiki-e/install-action@cfdb7ed4ccc7c7dce37759eae89dc5674b469b39 # v2
+      - uses: taiki-e/install-action@22bcfa50df7492e061fabef284e558f934ac863e # v2.91.9
         with:
-          tool: cargo-zigbuild
+          tool: cargo-zigbuild@0.25.1
 
       - name: 编各平台的 board，打包 skill
         run: node scripts/build-skill-bin.mjs --zip
