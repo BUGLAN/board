@@ -1563,8 +1563,8 @@ fn attachments_upload_bind_delete_and_gc() {
     let e = s.attach(T0, &b, None, &human(), "big.txt", &big).unwrap_err();
     assert!(e.message.contains("不能超过 100 MB"), "{}", e.message);
     // 上限由服务端配置：刚好等于上限的收，多一个字节的不收，提示里写的是配置的值
-    assert!(files::check("a.txt", &big[..2 * 1024 * 1024], 2 * 1024 * 1024).is_ok());
-    let e = files::check("a.txt", &big[..2 * 1024 * 1024 + 1], 2 * 1024 * 1024).unwrap_err();
+    assert!(files::check("a.txt", 2 * 1024 * 1024, b"aaaa", 2 * 1024 * 1024).is_ok());
+    let e = files::check("a.txt", 2 * 1024 * 1024 + 1, b"aaaa", 2 * 1024 * 1024).unwrap_err();
     assert!(e.message.contains("不能超过 2 MB"), "{}", e.message);
     assert_eq!(s.attach(T0, &b, Some(99), &human(), "a.png", PNG).unwrap_err().code, ErrorCode::NotFound);
 
@@ -1807,6 +1807,62 @@ fn concurrent_puts_of_the_same_content() {
     // 预约都释放了：旧了就能清掉
     age_files(files.dir());
     assert_eq!(files.collect(&Default::default(), |_| Ok(Default::default())).unwrap(), 1);
+}
+
+/// 边收边写（卡片 #791）：分成多小的块都一样；超过上限、类型对不上时马上报错；没收完就丢掉的不留临时文件
+#[test]
+fn receive_checks_while_streaming_and_leaves_no_temp_files() {
+    let dir = tempfile::tempdir().unwrap();
+    let files = std::sync::Arc::new(files::FileStore::new(dir.path().join("files")));
+    let count = || std::fs::read_dir(files.dir()).unwrap().count();
+
+    // 一个字节一块：文件头跨了好几块也认得出
+    let mut inc = files.receive("C:\\截图.png", 1000).unwrap();
+    for b in PNG {
+        inc.write(&[*b]).unwrap();
+    }
+    assert_eq!(count(), 1, "正在写的临时文件");
+    let (put, stored) = inc.finish().unwrap();
+    assert_eq!((stored.name.as_str(), stored.mime, stored.size), ("截图.png", "image/png", PNG.len() as i64));
+    assert_eq!(std::fs::read(files.path(put.sha())).unwrap(), PNG);
+    assert_eq!(stored.sha, files.put(PNG).unwrap().sha(), "和整份存的是同一个文件");
+    assert_eq!(count(), 1, "同样的内容只有一份，临时文件清掉了");
+
+    // 刚好到上限的收，多一个字节就停
+    let mut inc = files.receive("a.log", 10).unwrap();
+    inc.write(b"0123456789").unwrap();
+    let e = inc.write(b"x").unwrap_err();
+    assert_eq!(e.code, ErrorCode::Usage);
+    assert!(e.message.contains("附件不能超过"), "{}", e.message);
+    drop(inc);
+    // 内容和扩展名对不上：收到文件头就报错；不够长的收完才知道；空文件
+    let mut inc = files.receive("a.png", 1000).unwrap();
+    assert!(inc.write(b"<html><body></body></html>").unwrap_err().message.contains("对不上"));
+    drop(inc);
+    let mut inc = files.receive("a.png", 1000).unwrap();
+    inc.write(b"<html>").unwrap();
+    assert!(inc.finish().err().unwrap().message.contains("对不上"));
+    assert!(files.receive("a.txt", 1000).unwrap().finish().err().unwrap().message.contains("空文件"));
+    // 类型不支持：不建临时文件
+    assert!(files.receive("a.svg", 1000).is_err());
+    assert_eq!(count(), 1, "失败的都不留临时文件");
+}
+
+/// 上传得再慢，清理也不删正在写的临时文件；进程中断留下的（没有预约）过了时间就清掉
+#[test]
+fn gc_keeps_temp_files_being_written() {
+    let dir = tempfile::tempdir().unwrap();
+    let files = std::sync::Arc::new(files::FileStore::new(dir.path().join("files")));
+    let mut inc = files.receive("slow.log", 1000).unwrap();
+    inc.write(b"first half,").unwrap();
+    let left = files.dir().join(".tmp-1-999");
+    std::fs::write(&left, b"crashed").unwrap();
+    age_files(files.dir());
+    assert_eq!(files.collect(&Default::default(), |_| Ok(Default::default())).unwrap(), 1);
+    assert!(!left.exists());
+    inc.write(b"second half").unwrap();
+    let (put, _) = inc.finish().unwrap();
+    assert_eq!(std::fs::read(files.path(put.sha())).unwrap(), b"first half,second half");
 }
 
 #[test]

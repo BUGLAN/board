@@ -4,6 +4,7 @@
 //! `~/.board/config.toml`（见 config.rs）。CLI 通过 HTTP API 读写白板，规则在服务端执行，
 //! 被拒绝时服务端返回同样的错误码，这里原样还原。没有配置时直接报 `NOT_LOGGED_IN`，不会去读写本机的数据库文件。
 
+use crate::attach::LocalFile;
 use crate::config::{self, Conn};
 use board_core::*;
 use serde::de::DeserializeOwned;
@@ -269,19 +270,19 @@ impl Backend {
     }
 
     /// 上传附件到卡片
-    pub fn attach(&mut self, path: &str, id: i64, actor: &Actor, name: &str, bytes: &[u8]) -> Result<Attachment> {
+    pub fn attach(&mut self, path: &str, id: i64, actor: &Actor, f: &LocalFile) -> Result<Attachment> {
         let id = id.to_string();
-        self.0.upload(&[("board", path), ("card", &id), ("name", name), ("as", &actor.name)], bytes)
+        self.0.upload(&[("board", path), ("card", &id), ("name", &f.name), ("as", &actor.name)], f)
     }
 
     /// 上传附件，先不归到卡片：新建卡片时描述里引用到它，服务端就归到这张卡片（24 小时没被引用的会被清理）
-    pub fn upload_unbound(&mut self, path: &str, actor: &Actor, name: &str, bytes: &[u8]) -> Result<Attachment> {
-        self.0.upload(&[("board", path), ("name", name), ("as", &actor.name)], bytes)
+    pub fn upload_unbound(&mut self, path: &str, actor: &Actor, f: &LocalFile) -> Result<Attachment> {
+        self.0.upload(&[("board", path), ("name", &f.name), ("as", &actor.name)], f)
     }
 
-    /// 读取附件内容
-    pub fn download(&mut self, a: &Attachment) -> Result<Vec<u8>> {
-        self.0.bytes(&a.url, a.size.max(0) as u64)
+    /// 读取附件内容，边收边写进 `to`
+    pub fn download(&mut self, a: &Attachment, to: &mut impl std::io::Write) -> Result<()> {
+        self.0.download(&a.url, a.size.max(0) as u64, to)
     }
 
     /// 连接服务端用的地址和令牌（board host 启动 agent 时放进环境变量）
@@ -474,40 +475,55 @@ impl Remote {
         self.agent.config().timeouts().global.map(|t| t + Duration::from_secs(size / FILE_RATE))
     }
 
-    /// 上传附件：请求体是文件内容
-    fn upload(&self, query: &[(&str, &str)], bytes: &[u8]) -> Result<Attachment> {
+    /// 上传附件：请求体是文件内容，从磁盘边读边发（带 Content-Length，服务端不用收就知道多大）
+    fn upload(&self, query: &[(&str, &str)], f: &LocalFile) -> Result<Attachment> {
         let mut req = self
             .agent
             .post(format!("{}/api/files", self.url))
             .config()
-            .timeout_global(self.file_timeout(bytes.len() as u64))
+            .timeout_global(self.file_timeout(f.size))
             .build()
             .header("authorization", format!("Bearer {}", self.token));
         for (k, v) in query {
             req = req.query(*k, *v);
         }
-        self.handle(req.send(bytes))
+        self.handle(req.send(&f.file))
     }
 
-    /// 读取附件内容（地址是服务端给的 /api/files/<id>，`size` 是附件记录里的大小）
-    fn bytes(&self, path: &str, size: u64) -> Result<Vec<u8>> {
+    /// 读取附件内容（地址是服务端给的 /api/files/<id>，`size` 是附件记录里的大小），边收边写进 `to`；收到的大小不对时报错
+    fn download(&self, path: &str, size: u64, to: &mut impl std::io::Write) -> Result<()> {
         let res = self
             .agent
             .get(format!("{}{path}", self.url))
             .config()
             .timeout_global(self.file_timeout(size))
             .build()
+            // 不要压缩：压过的 ZIP 再压会变大，超过下面的 limit；大小也能对着 Content-Length 核对
+            .header("accept-encoding", "identity")
             .header("authorization", format!("Bearer {}", self.token))
             .call();
         let mut res = res.map_err(|e| BoardError::new(ErrorCode::Unreachable, format!("连不上 {}：{e}", self.url)))?;
         if !res.status().is_success() {
             return self.fail(res);
         }
-        res.body_mut()
-            .with_config()
-            .limit(size + 1024)
-            .read_to_vec()
-            .map_err(|e| BoardError::new(ErrorCode::Unreachable, format!("下载 {path} 失败：{e}")))
+        let failed = |e: String| BoardError::new(ErrorCode::Unreachable, format!("下载 {path} 失败：{e}"));
+        let mut body = res.body_mut().with_config().limit(size + 1024).reader();
+        let mut buf = vec![0u8; 64 * 1024];
+        let mut got = 0u64;
+        loop {
+            let n = match std::io::Read::read(&mut body, &mut buf) {
+                Ok(0) => break,
+                Ok(n) => n,
+                Err(e) if e.kind() == std::io::ErrorKind::Interrupted => continue,
+                Err(e) => return Err(failed(e.to_string())),
+            };
+            to.write_all(&buf[..n]).map_err(|e| BoardError::usage(format!("写入 {path} 的内容失败：{e}")))?;
+            got += n as u64;
+        }
+        if got != size {
+            return Err(failed(format!("应该有 {size} 字节，只收到 {got} 字节")));
+        }
+        Ok(())
     }
 
     fn handle<T: DeserializeOwned>(&self, res: std::result::Result<ureq::http::Response<ureq::Body>, ureq::Error>) -> Result<T> {

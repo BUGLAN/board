@@ -11,6 +11,7 @@
 
 mod acp;
 mod args;
+mod attach;
 mod backend;
 mod base;
 mod card;
@@ -46,6 +47,7 @@ mod update;
 mod versions;
 
 use args::{text_arg, Args};
+use attach::LocalFile;
 use backend::{env, needs_labels, want_of, Backend, BoardData, Remote, Want};
 use board_core::*;
 use output::{agent_json, attachment_json, clock, emit, human_size, iso, rule_of, Fmt, Output, Paint};
@@ -686,8 +688,8 @@ fn run(tokens: &[String], p: &Paint) -> Result<Output> {
             let files = new_files(&a, &be, title.trim().is_empty())?;
             if !files.is_empty() {
                 let mut refs = vec![];
-                for (name, bytes) in &files {
-                    refs.push(be.upload_unbound(&path, &actor, name, bytes)?.markdown);
+                for f in &files {
+                    refs.push(be.upload_unbound(&path, &actor, f)?.markdown);
                 }
                 let text = body.take().unwrap_or_default();
                 let text = text.trim_end();
@@ -755,19 +757,13 @@ fn run(tokens: &[String], p: &Paint) -> Result<Output> {
             if paths.is_empty() {
                 return Err(BoardError::usage("用法：board attach <ID> <文件>… [--comment \"<说明>\"]"));
             }
-            // 先全部读出来、按服务端的规则检查（类型、大小、内容和扩展名对得上）：有一个不行就什么也不上传，
+            // 先全部打开、按服务端的规则检查（类型、大小、内容和扩展名对得上）：有一个不行就什么也不上传，
             // 免得前面的已经挂到卡片上、后面的才被拒绝，留下没有评论引用的附件（default/main#562）
             let max = be.max_file()?;
-            let mut blobs = vec![];
-            for f in paths {
-                let bytes = std::fs::read(f).map_err(|e| BoardError::usage(format!("读不到文件 {f}：{e}")))?;
-                let name = std::path::Path::new(f).file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_else(|| f.clone());
-                let (name, _, _) = board_core::files::check(&name, &bytes, max).map_err(|e| BoardError::usage(format!("{f}：{}", e.message)))?;
-                blobs.push((name, bytes));
-            }
+            let files = paths.iter().map(|f| LocalFile::open(f, max)).collect::<Result<Vec<_>>>()?;
             let mut done: Vec<Attachment> = vec![];
-            for (name, bytes) in &blobs {
-                done.push(be.attach(&path, id, &actor, name, bytes)?);
+            for f in &files {
+                done.push(be.attach(&path, id, &actor, f)?);
             }
             // 附件放进一条评论里，界面的动态里就能看到（图片直接显示）
             let mut text = text_arg(&a, "--comment", "--comment-file")?.map(|s| s.trim().to_string()).unwrap_or_default();
@@ -979,9 +975,9 @@ fn logout(json: bool, p: &Paint) -> Result<Output> {
 
 /* ------------------------------ board new 带附件 ------------------------------ */
 
-/// `board new` 的 `--image` / `--file`（按命令行里的顺序）：读出来并按服务端的规则检查，返回 (文件名, 内容)。
+/// `board new` 的 `--image` / `--file`（按命令行里的顺序）：打开并按服务端的规则检查。
 /// 有一个不行就报错，什么也不上传；`--image` 只收图片。标题为空时不读文件（服务端会拒绝建卡，不留没用的附件）
-fn new_files(a: &Args, be: &Backend, no_title: bool) -> Result<Vec<(String, Vec<u8>)>> {
+fn new_files(a: &Args, be: &Backend, no_title: bool) -> Result<Vec<LocalFile>> {
     let list: Vec<_> = a.many.iter().filter(|(k, _)| k == "--image" || k == "--file").collect();
     if list.is_empty() {
         return Ok(vec![]);
@@ -992,13 +988,11 @@ fn new_files(a: &Args, be: &Backend, no_title: bool) -> Result<Vec<(String, Vec<
     let max = be.max_file()?;
     let mut out = vec![];
     for (flag, f) in list {
-        let bytes = std::fs::read(f).map_err(|e| BoardError::usage(format!("{flag}：读不到文件 {f}：{e}")))?;
-        let name = std::path::Path::new(f).file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_else(|| f.clone());
-        let (name, _, image) = board_core::files::check(&name, &bytes, max).map_err(|e| BoardError::usage(format!("{flag} {f}：{}", e.message)))?;
-        if flag == "--image" && !image {
+        let file = LocalFile::open(f, max).map_err(|e| BoardError::usage(format!("{flag}：{}", e.message)))?;
+        if flag == "--image" && !file.image {
             return Err(BoardError::usage(format!("--image {f}：不是图片（PNG、JPEG、GIF、WebP）；其他文件用 --file")));
         }
-        out.push((name, bytes));
+        out.push(file);
     }
     Ok(out)
 }

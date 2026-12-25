@@ -2,6 +2,7 @@
 //! board start / submit / giveup 这三条命令
 
 use crate::args::{text_arg, Args};
+use crate::attach::{self, LocalFile};
 use crate::backend::{env, Backend, Want};
 use crate::card::{render, Ctx};
 use crate::output::{agent_json, attachment_json, human_size, saved_json, Output, Paint};
@@ -168,19 +169,13 @@ pub(crate) fn submit_cmd(c: &Ctx, be: &mut Backend) -> Result<Output> {
             )));
         }
     }
-    // 附件先全部读进来，按服务端的规则检查（类型、大小、内容和扩展名对得上）：有一个不行就什么也不上传、不评论，
+    // 附件先全部打开，按服务端的规则检查（类型、大小、内容和扩展名对得上）：有一个不行就什么也不上传、不评论，
     // 免得前面的已经挂到卡片上、后面的才被服务端拒绝（default/main#558）
-    let mut blobs = vec![];
     let max = if a.pos.len() > 2 { be.max_file()? } else { 0 };
-    for f in &a.pos[2..] {
-        let bytes = std::fs::read(f).map_err(|e| BoardError::usage(format!("读不到文件 {f}：{e}")))?;
-        let name = std::path::Path::new(f).file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_else(|| f.clone());
-        let (name, _, _) = board_core::files::check(&name, &bytes, max).map_err(|e| BoardError::usage(format!("{f}：{}", e.message)))?;
-        blobs.push((name, bytes));
-    }
+    let files = a.pos[2..].iter().map(|f| LocalFile::open(f, max)).collect::<Result<Vec<_>>>()?;
     // 上传会立刻把附件挂到卡片上：先排除交接会被拒绝的情况（和服务端 hand_over 同样的检查、同样的原因），
     // 免得留下没有评论引用的附件（default/main#540）。不带附件时不多发这个请求
-    if !blobs.is_empty() {
+    if !files.is_empty() {
         let cur = be.card(raw, id)?;
         if cur.card.holder.as_deref() != Some(name) {
             return Err(BoardError::not_holder(id, cur.card.holder.as_deref()));
@@ -193,8 +188,8 @@ pub(crate) fn submit_cmd(c: &Ctx, be: &mut Backend) -> Result<Output> {
         }
     }
     let mut done: Vec<Attachment> = vec![];
-    for (fname, bytes) in &blobs {
-        let f = be.attach(raw, id, actor, fname, bytes)?;
+    for f in &files {
+        let f = be.attach(raw, id, actor, f)?;
         text += &format!("\n\n{}", f.markdown);
         done.push(f);
     }
@@ -414,10 +409,8 @@ pub(crate) fn save_files(be: &mut Backend, d: &CardDetail, out: Option<&str>) ->
     };
     let mut saved = vec![];
     for f in &d.attachments {
-        let bytes = be.download(f)?;
         let to = dir.join(format!("{}-{}", f.id, f.name));
-        let written = if out.is_some() { std::fs::write(&to, bytes) } else { board_core::private::write_new(&to, &bytes) };
-        written.map_err(|e| BoardError::usage(format!("写入 {} 失败：{e}", to.display())))?;
+        attach::save(be, f, &to, out.is_none())?;
         saved.push((f.clone(), to));
     }
     Ok((Some(dir), saved))

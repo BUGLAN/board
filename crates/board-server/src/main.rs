@@ -72,7 +72,7 @@ struct Opts {
     rest: Vec<String>,
 }
 
-/// 附件上限：整数 MB。上传、下载时整个文件放在内存里，所以最大 1024
+/// 附件上限：整数 MB，最大 1024
 fn file_mb(from: &str, v: &str) -> usize {
     match v.parse::<usize>() {
         Ok(n) if (1..=1024).contains(&n) => n * 1024 * 1024,

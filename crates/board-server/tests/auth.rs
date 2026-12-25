@@ -1121,6 +1121,68 @@ fn attachment_limit_is_configurable() {
     assert!(r.body["error"]["message"].as_str().unwrap().contains("不能超过 2 MB"), "{}", r.text);
 }
 
+/// 卡片 #791：上传边收边写盘。没有 Content-Length 的也按上限停下；被拒绝的、中途断开的都不留记录和临时文件
+#[test]
+fn streamed_uploads_leave_nothing_behind_when_they_fail() {
+    use std::io::{Read, Write};
+    const MB: usize = 1024 * 1024;
+    let s = Server::start_max_file(Auth::Local, 2 * MB);
+    let dir = board_core::files::dir_for(&s.db);
+    let files = || std::fs::read_dir(&dir).unwrap().map(|e| e.unwrap().file_name().to_string_lossy().into_owned()).collect::<Vec<_>>();
+    let records = || {
+        let store = board_core::Store::open(&s.db).unwrap();
+        store.conn().query_row("SELECT COUNT(*) FROM attachments", [], |r| r.get::<_, i64>(0)).unwrap()
+    };
+    let url = |name: &str| format!("{}/api/files?board=default/main&name={name}", s.url);
+    // 不知道长度的请求体（chunked）
+    let chunked = |name: &str, body: &[u8]| {
+        let mut body = body;
+        let mut res = agent().post(url(name)).header(UI.0, UI.1).send(ureq::SendBody::from_reader(&mut body)).unwrap();
+        let status = res.status().as_u16();
+        (status, res.body_mut().read_to_string().unwrap())
+    };
+
+    let (st, text) = chunked("big.txt", &vec![b'a'; 2 * MB + 1]);
+    assert_eq!(st, 400, "{text}");
+    assert!(text.contains("不能超过 2 MB"), "{text}");
+    // 开头几个字节就对不上：剩下的收完丢掉，对方看得到原因
+    let (st, text) = chunked("fake.png", &vec![b'a'; 2 * MB]);
+    assert_eq!(st, 400, "{text}");
+    assert!(text.contains("对不上"), "{text}");
+    let r = upload(&url("empty.txt"), &[UI], b"");
+    assert!(r.text.contains("空文件"), "{}", r.text);
+    assert_eq!((files(), records()), (vec![], 0));
+
+    // 说好 1 MB，发到一半断开
+    let host = s.url.strip_prefix("http://").unwrap();
+    let mut c = std::net::TcpStream::connect(host).unwrap();
+    let head = format!("POST /api/files?board=default/main&name=cut.txt HTTP/1.1\r\nhost: {host}\r\n{}: {}\r\ncontent-length: {MB}\r\n\r\n", UI.0, UI.1);
+    c.write_all(head.as_bytes()).unwrap();
+    c.write_all(&vec![b'a'; MB / 2]).unwrap();
+    let wait = |what: &str, ok: &dyn Fn() -> bool| {
+        let t = std::time::Instant::now();
+        while !ok() {
+            assert!(t.elapsed() < std::time::Duration::from_secs(20), "{what}：{:?}", files());
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
+    };
+    wait("开始写临时文件", &|| files().iter().any(|f| f.starts_with(".tmp-")));
+    drop(c);
+    wait("断开后清掉临时文件", &|| files().is_empty());
+    assert_eq!(records(), 0);
+
+    // 正常的 chunked 上传照样收，下载带大小、内容一样
+    let body: Vec<u8> = (0..MB as u32 + 7).map(|i| (i % 251) as u8).collect();
+    let (st, text) = chunked("ok.zip", &[b"PK\x03\x04".as_slice(), &body].concat());
+    assert_eq!(st, 200, "{text}");
+    let link = serde_json::from_str::<Value>(&text).unwrap()["url"].as_str().unwrap().to_string();
+    let mut res = agent().get(format!("{}{link}", s.url)).header("accept-encoding", "identity").call().unwrap();
+    assert_eq!(res.headers()["content-length"], (body.len() + 4).to_string().as_str());
+    let mut got = vec![];
+    res.body_mut().as_reader().read_to_end(&mut got).unwrap();
+    assert!(got[4..] == body[..], "下载的内容和上传的一样");
+}
+
 /// 卡片 #649：只有记录或文件确实不存在才是 404；文件读不了（权限、磁盘、路径损坏）是 500
 #[test]
 fn attachment_read_errors_are_internal_not_not_found() {

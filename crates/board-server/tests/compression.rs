@@ -56,3 +56,18 @@ fn sse_stream_is_not_compressed() {
     assert!(h.contains("content-type: text/event-stream"), "{h}");
     assert!(!h.contains("content-encoding"), "{h}");
 }
+
+/// 附件（卡片 #791）：ZIP 本来就压过，不再压，带 Content-Length；日志这类文本照常压
+#[test]
+fn zip_attachments_are_not_compressed_again() {
+    let s = Server::start(Auth::Local);
+    for (name, body) in [("a.zip", [b"PK\x03\x04".as_slice(), &[7; 5000]].concat()), ("a.log", vec![b'a'; 5000])] {
+        let url = format!("{}/api/files?board=default/main&name={name}", s.url);
+        let res = common::agent().post(url).header("x-board-client", "t").send(&body).unwrap();
+        assert_eq!(res.status().as_u16(), 200, "{name}");
+    }
+    let h = head(&s, "/api/files/1", Some("gzip, br"));
+    assert!(!h.contains("content-encoding") && h.contains("content-length: 5004"), "{h}");
+    let h = head(&s, "/api/files/2", Some("gzip"));
+    assert!(h.contains("content-encoding: gzip"), "{h}");
+}

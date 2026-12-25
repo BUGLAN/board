@@ -70,7 +70,7 @@ RUST_LOG=info
 
 `board-server` 线上只接受 GitHub 登录模式：缺少 `BOARD_PUBLIC_URL`、`BOARD_GITHUB_CLIENT_ID`、`BOARD_GITHUB_CLIENT_SECRET` 或 `BOARD_GITHUB_USER` 时拒绝启动。`--local` 只用于本机，不能和 `BOARD_PUBLIC_URL` 一起使用。
 
-`BOARD_MAX_FILE_MB` 是单个附件的大小上限（MB，1–1024 的整数），不设是 100，写错时拒绝启动；改完重启 `board-server` 生效，界面和 `board` 命令行从服务端读到新的上限。上传、下载时整个文件放在内存里，调大时留够内存。前面的反向代理限制了请求体大小时（nginx 默认 1 MB，`client_max_body_size`），要调到比它大 1 MB 以上。
+`BOARD_MAX_FILE_MB` 是单个附件的大小上限（MB，1–1024 的整数），不设是 100，写错时拒绝启动；改完重启 `board-server` 生效，界面和 `board` 命令行从服务端读到新的上限。上传、下载都边收边写、边读边发，内存占用不随文件大小增长；调大时留够磁盘。前面的反向代理限制了请求体大小时（nginx 默认 1 MB，`client_max_body_size`），要调到比它大 1 MB 以上。
 
 `/etc/systemd/system/board-server.service`：
 

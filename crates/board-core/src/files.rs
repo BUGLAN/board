@@ -8,7 +8,8 @@
 //! - 删除卡片（或白板、项目）时附件记录一起删除，不再被引用的文件由清理收走
 //! - 分两层：目录里的文件归 [`FileStore`]（内容寻址、原子写、上传中的预约），记录归数据库（[`Store::write`]）。
 //!   服务端的全局 Store 锁只管数据库：上传落盘、清理扫目录和删文件都在锁外（卡片 #426）。
-//!   上传 = [`Store::attach_check`]（只读，先挡掉明显不行的）→ [`FileStore::put`]（锁外落盘，拿着预约）
+//!   上传 = [`Store::attach_check`]（只读，先挡掉明显不行的）→ [`FileStore::receive`]（锁外边收边写临时文件，
+//!   收完预约 SHA、改名，拿着预约；整个文件不进内存，#791）
 //!   → [`Store::attach_record`]（写事务里重新校验、记一条，`meta.rev` 加一）→ 记完丢掉 [`Put`]；
 //!   清理 = [`Store::gc_records`]（写事务里删过期记录，`meta.rev` 加一）→ [`FileStore::collect`]（锁外删文件）
 
@@ -30,7 +31,7 @@ pub const DEFAULT_MAX_BYTES: usize = 100 * 1024 * 1024;
 pub const ALLOWED: &str = "PNG、JPEG、GIF、WebP 图片，PDF、TXT、Markdown、日志、JSON、CSV、ZIP";
 /// 没有归到卡片的附件保留多久
 const UNBOUND_KEEP_MS: i64 = 24 * 3600 * 1000;
-/// 目录里没有记录的文件多久后清理。正在上传的文件靠预约保护（[`FileStore`]），这只是兜底
+/// 目录里没有记录的文件（包括中断留下的临时文件）多久后清理。正在上传的文件靠预约保护（[`FileStore`]），这只是兜底
 pub const ORPHAN_GRACE: std::time::Duration = std::time::Duration::from_secs(3600);
 
 pub(crate) const SCHEMA: &str = r#"
@@ -68,7 +69,10 @@ pub fn kind_of(name: &str) -> Option<(&'static str, bool)> {
     })
 }
 
-/// 文件头和扩展名对得上（图片、PDF、ZIP）；文本类不检查
+/// 核对类型要看的开头字节数（[`magic_ok`] 里最长的是 WebP 的 12 字节）
+pub const HEAD: usize = 12;
+
+/// 文件头和扩展名对得上（图片、PDF、ZIP）；文本类不检查。`b` 是开头 [`HEAD`] 个字节（文件不够长时是全部）
 fn magic_ok(mime: &str, b: &[u8]) -> bool {
     match mime {
         "image/png" => b.starts_with(b"\x89PNG\r\n\x1a\n"),
@@ -81,9 +85,8 @@ fn magic_ok(mime: &str, b: &[u8]) -> bool {
     }
 }
 
-/// 附件能不能收：文件名、类型、内容和扩展名对得上、不是空的、不超过 `max` 字节（服务端配置的上限）。
-/// 返回 (整理过的文件名, MIME, 是不是图片)。服务端收附件时检查；CLI 建卡带附件时先在本地检查一遍，有一个不行就不上传、不建卡
-pub fn check(name: &str, bytes: &[u8], max: usize) -> Result<(String, &'static str, bool)> {
+/// 按文件名看能不能收：返回 (整理过的文件名, MIME, 是不是图片)
+pub fn check_name(name: &str) -> Result<(String, &'static str, bool)> {
     let name = clean_name(name);
     if name.is_empty() {
         return Err(BoardError::usage("附件需要文件名"));
@@ -91,19 +94,34 @@ pub fn check(name: &str, bytes: &[u8], max: usize) -> Result<(String, &'static s
     let Some((mime, image)) = kind_of(&name) else {
         return Err(BoardError::usage(format!("不支持这种文件：{name}。支持 {ALLOWED}")));
     };
-    if bytes.is_empty() {
+    Ok((name, mime, image))
+}
+
+/// 不超过 `max` 字节（服务端配置的上限）
+pub fn check_size(name: &str, size: u64, max: usize) -> Result<()> {
+    if size > max as u64 {
+        return Err(BoardError::usage(format!("{name} 有 {:.1} MB，附件不能超过 {} MB", size as f64 / 1048576.0, max / 1048576)));
+    }
+    Ok(())
+}
+
+fn check_head(name: &str, mime: &str, head: &[u8]) -> Result<()> {
+    if head.is_empty() {
         return Err(BoardError::usage(format!("{name} 是空文件")));
     }
-    if bytes.len() > max {
-        return Err(BoardError::usage(format!(
-            "{name} 有 {:.1} MB，附件不能超过 {} MB",
-            bytes.len() as f64 / 1048576.0,
-            max / 1048576
-        )));
-    }
-    if !magic_ok(mime, bytes) {
+    if !magic_ok(mime, head) {
         return Err(BoardError::usage(format!("{name} 的内容和扩展名对不上")));
     }
+    Ok(())
+}
+
+/// 附件能不能收：文件名、类型、不是空的、不超过 `max` 字节、内容和扩展名对得上。只看大小和开头 [`HEAD`] 个字节，
+/// 不用读整个文件。返回 (整理过的文件名, MIME, 是不是图片)。CLI 上传前先在本地检查一遍，有一个不行就不上传、不建卡；
+/// 服务端边收边做同样的检查（[`Incoming`]）
+pub fn check(name: &str, size: u64, head: &[u8], max: usize) -> Result<(String, &'static str, bool)> {
+    let (name, mime, image) = check_name(name)?;
+    check_size(&name, size, max)?;
+    check_head(&name, mime, head)?;
     Ok((name, mime, image))
 }
 
@@ -264,8 +282,9 @@ fn reject_symlink(path: &Path) -> std::io::Result<()> {
 
 /// 附件目录里的文件，加上「正在上传」的预约。不碰数据库，也不在 Store 锁里用。
 ///
-/// - 上传：[`FileStore::put`] 先预约内容的 SHA，再原子落盘（已有就不写）；调用方拿着返回的 [`Put`]，
-///   等记录提交（或失败）之后才丢掉，预约随之释放
+/// - 上传：[`FileStore::receive`] 边收边写临时文件、算 SHA（临时文件名也有预约），收完先预约内容的 SHA，
+///   再改名成它（已有就不动）；调用方拿着返回的 [`Put`]，等记录提交（或失败）之后才丢掉，预约随之释放。
+///   没收完就丢掉（出错、连接断开）时删掉临时文件
 /// - 清理：[`FileStore::collect`] 在锁外扫目录，挑出没被引用、超过 [`ORPHAN_GRACE`] 没改过的文件；
 ///   跳过正在上传的，把剩下的标成「正在删」，再查一次数据库确认没被引用才删。标着「正在删」的 SHA，
 ///   新的上传先等它删完再预约、落盘，所以查完到删完之间不会有新记录指向这些文件
@@ -277,24 +296,108 @@ pub struct FileStore {
     freed: Condvar,
     /// 临时文件名的序号：同样的内容同时上传时各写各的临时文件
     seq: AtomicU64,
-    /// 测试用：预约之后、落盘之前调用（模拟慢盘）
+    /// 测试用：预约之后、改名之前调用（模拟慢盘）
     #[cfg(any(test, feature = "test-hooks"))]
     hook: Mutex<Option<PutHook>>,
 }
 
 #[derive(Default)]
 struct Pending {
-    /// 正在上传的 SHA（已经预约、记录还没提交）→ 几个上传在用
+    /// 正在上传的 SHA（已经预约、记录还没提交）和正在写的临时文件名 → 几个上传在用
     reserved: HashMap<String, usize>,
     /// 清理正在确认、删除的 SHA：这些内容的上传先等着
     collecting: HashSet<String>,
+}
+
+/// 正在写的临时文件：边写边算 SHA-256。[`Temp::commit`] 之前丢掉就删掉它
+struct Temp {
+    /// 临时文件名的预约：写得再慢，清理也不删它
+    held: Put,
+    path: PathBuf,
+    /// 改名或清掉之后为空
+    file: Option<std::fs::File>,
+    hash: Sha256,
+    size: u64,
+}
+
+impl Temp {
+    fn write(&mut self, bytes: &[u8]) -> Result<()> {
+        let Some(f) = &mut self.file else { return Err(BoardError::new(ErrorCode::Internal, "临时文件已经关闭")) };
+        f.write_all(bytes)?;
+        self.hash.update(bytes);
+        self.size += bytes.len() as u64;
+        Ok(())
+    }
+
+    /// 写完了：刷到磁盘，预约 SHA（清理正在删同样的内容时等它删完），再改名（已经有了就不动，内容相同）
+    fn commit(mut self) -> Result<Put> {
+        let Some(f) = &self.file else { return Err(BoardError::new(ErrorCode::Internal, "临时文件已经关闭")) };
+        f.sync_all()?;
+        let files = Arc::clone(&self.held.files);
+        let put = files.reserve(hex(&self.hash.finalize_reset()));
+        #[cfg(any(test, feature = "test-hooks"))]
+        {
+            let hook = files.hook.lock().unwrap_or_else(|e| e.into_inner()).clone();
+            if let Some(h) = hook {
+                h(&put.sha);
+            }
+        }
+        // 改名之前先关掉（Windows 上开着的文件改不了名）
+        self.file = None;
+        files.place(&self.path, &put.sha)?;
+        Ok(put)
+    }
+}
+
+impl Drop for Temp {
+    fn drop(&mut self) {
+        // 已经改名的，这里什么也删不到
+        self.file = None;
+        let _ = std::fs::remove_file(&self.path);
+    }
+}
+
+/// 正在收的一个附件（[`FileStore::receive`]）：来一块写一块，边收边检查大小和类型
+pub struct Incoming {
+    name: String,
+    mime: &'static str,
+    max: usize,
+    /// 开头最多 [`HEAD`] 个字节
+    head: Vec<u8>,
+    temp: Temp,
+}
+
+impl Incoming {
+    /// 收到一块。超过上限、内容和扩展名对不上时马上报错，不用等收完
+    pub fn write(&mut self, bytes: &[u8]) -> Result<()> {
+        if self.temp.size + bytes.len() as u64 > self.max as u64 {
+            return Err(BoardError::usage(format!("{} 太大，附件不能超过 {} MB", self.name, self.max / 1048576)));
+        }
+        if self.head.len() < HEAD {
+            self.head.extend(bytes.iter().take(HEAD - self.head.len()));
+            if self.head.len() == HEAD {
+                check_head(&self.name, self.mime, &self.head)?;
+            }
+        }
+        self.temp.write(bytes)
+    }
+
+    /// 收完了：落盘，返回预约（拿到记录提交之后再丢掉）和记录要的字段
+    pub fn finish(self) -> Result<(Put, Stored)> {
+        // 不够 HEAD 个字节的，到这里才检查
+        check_head(&self.name, self.mime, &self.head)?;
+        let size = self.temp.size as i64;
+        let put = self.temp.commit()?;
+        let stored = Stored { name: self.name, mime: self.mime, size, sha: put.sha.clone() };
+        Ok((put, stored))
+    }
 }
 
 /// 测试用的落盘钩子，参数是这次上传的 SHA
 #[cfg(any(test, feature = "test-hooks"))]
 pub type PutHook = Arc<dyn Fn(&str) + Send + Sync>;
 
-/// 一次上传的预约：[`FileStore::put`] 返回，落盘后到记录提交（或失败）之前拿着，丢掉时释放
+/// 一次上传的预约：[`Incoming::finish`]、[`FileStore::put`] 返回，落盘后到记录提交（或失败）之前拿着，丢掉时释放
 #[must_use = "要拿到记录提交之后再丢掉"]
 pub struct Put {
     files: Arc<FileStore>,
@@ -350,33 +453,46 @@ impl FileStore {
         self.pending.lock().unwrap_or_else(|e| e.into_inner())
     }
 
-    /// 测试用：每次上传预约之后、落盘之前调用 `hook`（`None` 去掉）
+    /// 测试用：每次上传预约之后、改名之前调用 `hook`（`None` 去掉）
     #[cfg(any(test, feature = "test-hooks"))]
     pub fn set_put_hook(&self, hook: Option<PutHook>) {
         *self.hook.lock().unwrap_or_else(|e| e.into_inner()) = hook;
     }
 
-    /// 存一份内容：先预约它的 SHA（清理正在删同样的内容时等它删完），再原子写进目录（已有就不再写）。
-    /// 返回的预约拿到记录提交之后再丢掉；写失败时预约已经释放
+    /// 预约一个文件名：清理不删它；清理正在删它时等它删完
+    fn reserve(self: &Arc<Self>, sha: String) -> Put {
+        let mut p = self.pending();
+        while p.collecting.contains(&sha) {
+            p = self.freed.wait(p).unwrap_or_else(|e| e.into_inner());
+        }
+        *p.reserved.entry(sha.clone()).or_default() += 1;
+        drop(p);
+        Put { files: Arc::clone(self), sha }
+    }
+
+    /// 在附件目录里新建一个临时文件，写完再改名
+    fn temp(self: &Arc<Self>) -> Result<Temp> {
+        reject_symlink(&self.dir)?;
+        crate::private::create_dir_all(&self.dir)?;
+        crate::private::set_dir(&self.dir)?;
+        let n = self.seq.fetch_add(1, Ordering::Relaxed);
+        let held = self.reserve(format!(".tmp-{}-{n}", std::process::id()));
+        let path = self.path(&held.sha);
+        let file = Some(crate::private::create_new(&path)?);
+        Ok(Temp { held, path, file, hash: Sha256::new(), size: 0 })
+    }
+
+    /// 开始收一个附件，`max` 是大小上限（字节）。文件名、类型不行时报错，不建临时文件
+    pub fn receive(self: &Arc<Self>, name: &str, max: usize) -> Result<Incoming> {
+        let (name, mime, _) = check_name(name)?;
+        Ok(Incoming { name, mime, max, head: Vec::with_capacity(HEAD), temp: self.temp()? })
+    }
+
+    /// 存一份已经在内存里的内容（测试和单线程用），不检查类型和大小。返回的预约拿到记录提交之后再丢掉
     pub fn put(self: &Arc<Self>, bytes: &[u8]) -> Result<Put> {
-        let sha = hex(&Sha256::digest(bytes));
-        {
-            let mut p = self.pending();
-            while p.collecting.contains(&sha) {
-                p = self.freed.wait(p).unwrap_or_else(|e| e.into_inner());
-            }
-            *p.reserved.entry(sha.clone()).or_default() += 1;
-        }
-        let put = Put { files: Arc::clone(self), sha };
-        #[cfg(any(test, feature = "test-hooks"))]
-        {
-            let hook = self.hook.lock().unwrap_or_else(|e| e.into_inner()).clone();
-            if let Some(h) = hook {
-                h(&put.sha);
-            }
-        }
-        self.write(&put.sha, bytes)?;
-        Ok(put)
+        let mut t = self.temp()?;
+        t.write(bytes)?;
+        t.commit()
     }
 
     fn release(&self, sha: &str) {
@@ -389,39 +505,24 @@ impl FileStore {
         }
     }
 
-    /// 原子写：先写临时文件、`sync_all`，再改名成 SHA；已经有了就不写（内容相同）
-    fn write(&self, sha: &str, bytes: &[u8]) -> Result<()> {
-        reject_symlink(&self.dir)?;
-        crate::private::create_dir_all(&self.dir)?;
-        crate::private::set_dir(&self.dir)?;
+    /// 把写好的临时文件改名成 SHA；已经有了就不动（内容相同），临时文件由 [`Temp`] 删
+    fn place(&self, tmp: &Path, sha: &str) -> Result<()> {
         let path = self.path(sha);
         match std::fs::symlink_metadata(&path) {
             Ok(m) if !m.file_type().is_file() => {
                 return Err(std::io::Error::new(std::io::ErrorKind::AlreadyExists, format!("{} 不是普通文件，拒绝覆盖", path.display())).into());
             }
-            Ok(_) => {
-                crate::private::set_file(&path)?;
-                return Ok(());
+            Ok(_) => {}
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+                if let Err(e) = std::fs::rename(tmp, &path) {
+                    // 同样的内容另一个上传先写好了（Windows 上目标被打开时改名会失败）：内容一样，算成功
+                    match std::fs::symlink_metadata(&path) {
+                        Ok(m) if m.file_type().is_file() => {}
+                        _ => return Err(e.into()),
+                    }
+                }
             }
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
             Err(e) => return Err(e.into()),
-        }
-        let n = self.seq.fetch_add(1, Ordering::Relaxed);
-        let tmp = self.dir.join(format!(".tmp-{sha}-{}-{n}", std::process::id()));
-        let out = (|| {
-            let mut f = crate::private::create_new(&tmp)?;
-            f.write_all(bytes)?;
-            f.sync_all()?;
-            drop(f);
-            std::fs::rename(&tmp, &path)
-        })();
-        if let Err(e) = out {
-            let _ = std::fs::remove_file(&tmp);
-            // 同样的内容另一个上传先写好了（Windows 上目标被打开时改名会失败）：内容一样，算成功
-            match std::fs::symlink_metadata(&path) {
-                Ok(m) if m.file_type().is_file() => {}
-                _ => return Err(e.into()),
-            }
         }
         crate::private::set_file(&path)?;
         Ok(())
@@ -556,7 +657,7 @@ impl Store {
         bytes: &[u8],
         board: impl Fn(&R) -> Result<BoardRef>,
     ) -> Result<Attachment> {
-        let (name, mime, _) = check(name, bytes, DEFAULT_MAX_BYTES)?;
+        let (name, mime, _) = check(name, bytes.len() as u64, &bytes[..bytes.len().min(HEAD)], DEFAULT_MAX_BYTES)?;
         let files = self.files()?;
         self.attach_check(card, &board)?;
         let put = files.put(bytes)?;

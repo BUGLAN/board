@@ -44,6 +44,7 @@ pub mod skills;
 
 use auth::{Auth, Caller};
 use axum::{
+    body::Body,
     extract::{DefaultBodyLimit, Path, Query, State},
     http::{header, HeaderMap, Request, StatusCode, Uri},
     response::{
@@ -65,6 +66,7 @@ use std::{
     time::Duration,
 };
 use tokio::sync::{broadcast, watch, Notify};
+use tower_http::compression::predicate::{DefaultPredicate, NotForContentType, Predicate};
 use tower_http::compression::CompressionLayer;
 use tower_http::trace::TraceLayer;
 
@@ -355,8 +357,8 @@ pub fn router(state: AppState, cfg: &Config) -> Router {
         .route("/agents/check", post(agents::check))
         .route("/agents/beat", post(agents::beat).layer(axum::middleware::map_response(quiet)))
         .route("/agents/next", post(agents::next))
-        // 附件：上限之外留一点余量，略超的文件由 board-core 给出清楚的提示
-        .route("/files", post(upload).layer(DefaultBodyLimit::max(cfg.max_file + 1024 * 1024)))
+        // 附件：请求体边收边写盘，大小在 receive 里自己数
+        .route("/files", post(upload))
         .route("/files/{id}", get(file))
         .route("/projects", post(create_project))
         .route("/projects/{key}", patch(update_project).delete(delete_project))
@@ -448,8 +450,11 @@ pub fn router(state: AppState, cfg: &Config) -> Router {
         .fallback(|| async { ApiError(BoardError::usage("未知的接口")) })
         .layer(axum::middleware::from_fn_with_state(state.clone(), auth::guard))
         // 响应压缩（gzip / br，按请求的 Accept-Encoding）：白板快照、工作区这类 JSON 几百 KB，压缩后小很多（default/main#504）。
-        // 只压 /api：界面的静态文件照原样返回。默认规则跳过 SSE（/api/stream 的推送不被缓冲）、图片和很小的响应
-        .layer(CompressionLayer::new());
+        // 只压 /api：界面的静态文件照原样返回。默认规则跳过 SSE（/api/stream 的推送不被缓冲）、图片和很小的响应；
+        // 附件里的 ZIP、PDF 本来就压过，再压只费 CPU、还会变大（#791）
+        .layer(CompressionLayer::new().compress_when(
+            DefaultPredicate::new().and(NotForContentType::const_new("application/zip")).and(NotForContentType::const_new("application/pdf")),
+        ));
 
     let mut app = Router::new()
         .nest("/api", api)
@@ -933,24 +938,74 @@ struct UploadQuery {
 }
 
 /// `POST /api/files?board=<白板>&card=<ID>&name=<文件名>`：请求体就是文件内容。
-/// 分三步，落盘不拿全局 Store 锁（卡片 #426）：只读检查名字在线、白板、卡片 → 锁外落盘（拿着预约）→
+/// 分三步，落盘不拿全局 Store 锁（卡片 #426）：只读检查名字在线、白板、卡片 → 锁外边收边写盘（#791，收完拿着预约）→
 /// 写事务里重新检查、记一条，`rev` 加一（别的窗口据此刷新），记完才释放预约（请求中途断开也一样）
 async fn upload(
     State(s): State<AppState>,
     Extension(caller): Extension<Caller>,
     h: HeaderMap,
     Query(q): Query<UploadQuery>,
-    body: axum::body::Bytes,
+    body: Body,
 ) -> ApiResult<Attachment> {
+    let size = h.get(header::CONTENT_LENGTH).and_then(|v| v.to_str().ok()).and_then(|v| v.parse::<u64>().ok());
+    let mut body = Upload { stream: body.into_data_stream(), seen: 0 };
+    let out = save_upload(&s, caller, client_of(&h), q, size, &mut body).await;
+    if out.is_err() {
+        body.discard(size, s.0.max_file as u64 + UPLOAD_SLACK).await;
+    }
+    Ok(Json(out?))
+}
+
+/// 被拒绝的上传，请求体比附件上限多出这么多以内时照样收完（丢掉不存），见 [`Upload::discard`]
+const UPLOAD_SLACK: u64 = 1024 * 1024;
+
+/// 上传的请求体，记着收了多少
+struct Upload {
+    stream: axum::body::BodyDataStream,
+    seen: u64,
+}
+
+impl Upload {
+    async fn next(&mut self) -> Result<Option<axum::body::Bytes>> {
+        match futures_util::StreamExt::next(&mut self.stream).await {
+            Some(Ok(b)) => {
+                self.seen += b.len() as u64;
+                Ok(Some(b))
+            }
+            Some(Err(e)) => Err(BoardError::usage(format!("上传中断：{e}"))),
+            None => Ok(None),
+        }
+    }
+
+    /// 拒绝之前把剩下的请求体收完丢掉：不收完就回，对方还在发，连接会被重置，看不到拒绝的原因。
+    /// 总共超过 `limit` 的不收了，直接回
+    async fn discard(&mut self, size: Option<u64>, limit: u64) {
+        if size.is_some_and(|n| n > limit) {
+            return;
+        }
+        while self.seen <= limit && matches!(self.next().await, Ok(Some(_))) {}
+    }
+}
+
+/// 阻塞的文件读写放到专门的线程里
+async fn blocking<T: Send + 'static>(f: impl FnOnce() -> Result<T> + Send + 'static) -> Result<T> {
+    tokio::task::spawn_blocking(f).await.map_err(|e| BoardError::new(ErrorCode::Internal, e.to_string()))?
+}
+
+async fn save_upload(s: &AppState, caller: Caller, client: Option<String>, q: UploadQuery, size: Option<u64>, body: &mut Upload) -> Result<Attachment> {
     let (actor, origin) = match caller {
-        Caller::Human { .. } => (Actor::human(), Origin::ui(client_of(&h))),
+        Caller::Human { .. } => (Actor::human(), Origin::ui(client)),
         Caller::Agent { token } => {
-            let name = agent_name(q.agent.as_deref())?;
+            let name = agent_name(q.agent.as_deref()).map_err(|e| e.0)?;
             tracing::Span::current().record("who", format!("{name}（令牌#{token}）"));
             (Actor::agent(name), Origin::cli())
         }
     };
-    let (name, mime, _) = board_core::files::check(&q.name, &body, s.0.max_file)?;
+    let max = s.0.max_file;
+    let (name, _, _) = board_core::files::check_name(&q.name)?;
+    if let Some(n) = size {
+        board_core::files::check_size(&name, n, max)?;
+    }
     let files = s.0.files.clone().ok_or_else(|| BoardError::usage("这个数据库不支持附件"))?;
     // 1. 只读、很快：名字不在线、白板或卡片不在的上传不落盘
     let (board, card, who) = (q.board.clone(), q.card, actor.clone());
@@ -964,26 +1019,24 @@ async fn upload(
         })
     })
     .await?;
-    // 2. 锁外落盘：慢盘、大文件只挡这一个请求，不挡心跳和别的写
-    let size = body.len() as i64;
-    let put = tokio::task::spawn_blocking(move || files.put(&body))
-        .await
-        .map_err(|e| BoardError::new(ErrorCode::Internal, e.to_string()))??;
+    // 2. 锁外边收边写盘：慢盘、大文件只挡这一个请求，不挡心跳和别的写。中途出错、连接断开时 inc 丢掉，临时文件跟着删
+    let mut inc = blocking(move || files.receive(&name, max)).await?;
+    while let Some(chunk) = body.next().await? {
+        inc = blocking(move || inc.write(&chunk).map(|()| inc)).await?;
+    }
+    let (put, stored) = blocking(move || inc.finish()).await?;
     // 3. 写事务里重新检查（期间卡片可能被删、名字可能掉线），记一条；预约跟着进来，记完才释放
-    let stored = board_core::files::Stored { name, mime, size, sha: put.sha().to_string() };
-    let out = s
-        .db(move |st| {
-            let out = st.attach_record(now_ms(), origin, q.card, &actor, &stored, |w| {
-                if actor.is_agent() {
-                    w.read().require_online(&actor.name, w.now())?;
-                }
-                w.resolve(&q.board)
-            });
-            drop(put);
-            out
-        })
-        .await?;
-    Ok(Json(out))
+    s.db(move |st| {
+        let out = st.attach_record(now_ms(), origin, q.card, &actor, &stored, |w| {
+            if actor.is_agent() {
+                w.read().require_online(&actor.name, w.now())?;
+            }
+            w.resolve(&q.board)
+        });
+        drop(put);
+        out
+    })
+    .await
 }
 
 /// RFC 5987：Content-Disposition 里的 UTF-8 文件名
@@ -998,7 +1051,10 @@ fn pct(s: &str) -> String {
         .collect()
 }
 
-/// `GET /api/files/{id}`：图片直接显示，其他文件下载。内容不会变，可以长期缓存；
+/// 下载时一次读这么多
+const FILE_CHUNK: u64 = 256 * 1024;
+
+/// `GET /api/files/{id}`：图片直接显示，其他文件下载。内容不会变，可以长期缓存；边读边发，不把整个文件读进内存（#791）。
 /// nosniff + sandbox，任何附件都不会被当成网页执行
 async fn file(State(s): State<AppState>, Path(id): Path<i64>) -> std::result::Result<Response, ApiError> {
     let not_found = || BoardError::new(ErrorCode::NotFound, format!("附件 {id} 不存在"));
@@ -1006,8 +1062,16 @@ async fn file(State(s): State<AppState>, Path(id): Path<i64>) -> std::result::Re
     // 只有记录或文件确实不存在才是 404：读不了（权限、磁盘、路径损坏）、读取线程异常都是 500，
     // 否则真实故障会被当成「附件不存在」掩盖
     let tried = path.clone();
-    let bytes = match tokio::task::spawn_blocking(move || std::fs::read(path)).await {
-        Ok(Ok(bytes)) => bytes,
+    let open = move || {
+        let f = std::fs::File::open(path)?;
+        let m = f.metadata()?;
+        if !m.is_file() {
+            return Err(std::io::Error::other("不是普通文件"));
+        }
+        Ok((f, m.len()))
+    };
+    let (f, len) = match tokio::task::spawn_blocking(open).await {
+        Ok(Ok(x)) => x,
         Ok(Err(e)) if e.kind() == std::io::ErrorKind::NotFound => return Err(ApiError(not_found())),
         Ok(Err(e)) => {
             tracing::error!(attachment = id, path = %tried.display(), error = %e, "读取附件失败");
@@ -1018,16 +1082,30 @@ async fn file(State(s): State<AppState>, Path(id): Path<i64>) -> std::result::Re
             return Err(ApiError(BoardError::new(ErrorCode::Internal, format!("读取附件 {id} 失败：{e}"))));
         }
     };
+    // 已经开始发了才读失败：状态码改不了，记日志、断开连接，对方按 Content-Length 知道没收完
+    let body = Body::from_stream(futures_util::stream::try_unfold(f, move |f| async move {
+        let read = move || {
+            use std::io::Read;
+            let mut buf = Vec::with_capacity(FILE_CHUNK as usize);
+            (&f).take(FILE_CHUNK).read_to_end(&mut buf)?;
+            Ok((!buf.is_empty()).then(|| (axum::body::Bytes::from(buf), f)))
+        };
+        tokio::task::spawn_blocking(read)
+            .await
+            .unwrap_or_else(|e| Err(std::io::Error::other(e)))
+            .inspect_err(|e| tracing::error!(attachment = id, error = %e, "读取附件中途失败"))
+    }));
     let disposition = format!("{}; filename*=UTF-8''{}", if a.image { "inline" } else { "attachment" }, pct(&a.name));
     Ok((
         [
             (header::CONTENT_TYPE, a.mime),
+            (header::CONTENT_LENGTH, len.to_string()),
             (header::CONTENT_DISPOSITION, disposition),
             (header::CACHE_CONTROL, "private, max-age=31536000, immutable".into()),
             (header::X_CONTENT_TYPE_OPTIONS, "nosniff".into()),
             (header::CONTENT_SECURITY_POLICY, "default-src 'none'; img-src 'self'; style-src 'unsafe-inline'; sandbox".into()),
         ],
-        bytes,
+        body,
     )
         .into_response())
 }

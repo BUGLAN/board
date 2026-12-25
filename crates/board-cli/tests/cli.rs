@@ -508,6 +508,58 @@ fn attachment_limit_comes_from_the_server() {
     assert_eq!(n, 0, "失败的都没有上传附件");
 }
 
+/// 卡片 #791：压不动的大 ZIP 也能原样下载（以前服务端再 gzip 一遍，反而变大、超过接收上限）
+#[test]
+fn incompressible_zip_round_trips() {
+    let s = start();
+    let dir = tempfile::tempdir().unwrap();
+    let zip = dir.path().join("big.zip");
+    let mut x = 0x9E37_79B9_7F4A_7C15u64;
+    let noise = (0..12 * 1024 * 1024 / 8).flat_map(|_| {
+        x ^= x << 13;
+        x ^= x >> 7;
+        x ^= x << 17;
+        x.to_le_bytes()
+    });
+    let body: Vec<u8> = b"PK\x03\x04".iter().copied().chain(noise).collect();
+    std::fs::write(&zip, &body).unwrap();
+    s.run(ALPHA, &["new", "大 ZIP", "--json"]);
+    let r = s.run(ALPHA, &["attach", "1", zip.to_str().unwrap(), "--json"]);
+    assert_eq!(r.code, 0, "{}{}", r.out, r.err);
+    let out = dir.path().join("out");
+    let r = s.run(ALPHA, &["files", "1", "--out", out.to_str().unwrap(), "--json"]);
+    assert_eq!(r.code, 0, "{}{}", r.out, r.err);
+    assert!(std::fs::read(out.join("1-big.zip")).unwrap() == body);
+}
+
+/// 卡片 #791：下载边收边写。没收完整时报错，不留半截文件，也不动目录里已有的同名文件
+#[test]
+fn failed_download_keeps_the_existing_file() {
+    let s = start();
+    let dir = tempfile::tempdir().unwrap();
+    let log = dir.path().join("run.log");
+    let body: Vec<u8> = (0..300_000u32).flat_map(|i| i.to_le_bytes()).collect();
+    std::fs::write(&log, &body).unwrap();
+    s.run(ALPHA, &["new", "下载", "--json"]);
+    let r = s.run(ALPHA, &["attach", "1", log.to_str().unwrap(), "--json"]);
+    assert_eq!(r.code, 0, "{}{}", r.out, r.err);
+    let out = dir.path().join("out");
+    let get = || s.run(ALPHA, &["files", "1", "--out", out.to_str().unwrap(), "--json"]);
+    assert_eq!(get().code, 0);
+    let saved = out.join("1-run.log");
+    assert!(std::fs::read(&saved).unwrap() == body, "内容和上传的一样");
+
+    // 服务端磁盘上的文件少了一截
+    let store = board_core::Store::open(&s.db).unwrap();
+    let path = store.attachment(1).unwrap().unwrap().2;
+    std::fs::File::options().write(true).open(&path).unwrap().set_len(1000).unwrap();
+    let r = get();
+    assert_eq!((r.code, r.error_code().as_str()), (1, "UNREACHABLE"), "{}{}", r.out, r.err);
+    assert!(r.out.contains("只收到 1000 字节"), "{}", r.out);
+    assert!(std::fs::read(&saved).unwrap() == body, "原来下载好的没有动");
+    assert_eq!(std::fs::read_dir(&out).unwrap().count(), 1, "没有留下半截文件");
+}
+
 /// board new 带图片、文件（卡片 default/main#148）：按参数顺序接在描述后面，建卡时归到这张卡片；有一个不行就什么都不做
 #[test]
 fn new_with_images_and_files() {
