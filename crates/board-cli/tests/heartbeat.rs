@@ -5,25 +5,11 @@
 mod common;
 use common::*;
 use std::path::{Path, PathBuf};
-use std::process::{Child, Command, Stdio};
+use std::process::Child;
 use std::time::{Duration, Instant};
 use sysinfo::{Pid, ProcessRefreshKind, ProcessStatus, ProcessesToUpdate, System};
 
 const ME: &str = "claude/heartbeat";
-
-/// 模拟 agent：一个跑两分钟的进程
-fn fake_agent() -> Child {
-    let mut c = if cfg!(windows) {
-        let mut c = Command::new("ping");
-        c.args(["-n", "120", "127.0.0.1"]);
-        c
-    } else {
-        let mut c = Command::new("sleep");
-        c.arg("120");
-        c
-    };
-    c.stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).spawn().unwrap()
-}
 
 struct Env {
     vars: Vec<(&'static str, String)>,

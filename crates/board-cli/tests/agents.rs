@@ -3,25 +3,11 @@
 
 mod common;
 
-use common::{board, start, Run, Server};
-use std::process::{Child, Command, Stdio};
+use common::{board, fake_agent, start, Run, Server};
 use std::time::{Duration, Instant};
 use sysinfo::{Pid, ProcessRefreshKind, ProcessStatus, ProcessesToUpdate, System};
 
 const ME: &str = "test/alpha";
-
-fn fake_agent() -> Child {
-    let mut cmd = if cfg!(windows) {
-        let mut cmd = Command::new("ping");
-        cmd.args(["-n", "120", "127.0.0.1"]);
-        cmd
-    } else {
-        let mut cmd = Command::new("sleep");
-        cmd.arg("120");
-        cmd
-    };
-    cmd.stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).spawn().unwrap()
-}
 
 fn alive(pid: u32) -> bool {
     let mut sys = System::new().unwrap();

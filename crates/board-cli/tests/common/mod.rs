@@ -9,7 +9,8 @@ use serde_json::Value;
 use std::cell::RefCell;
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::{Child, Command, Stdio};
+use std::sync::Mutex;
 
 /// 配置路径文案：Windows 是 %USERPROFILE%\\.board\\config.toml，其他系统是 ~/.board/config.toml
 pub fn config_shown() -> &'static str {
@@ -236,6 +237,54 @@ pub fn standalone_board(dir: &Path) -> PathBuf {
     exe
 }
 
+/// 起子进程，同一个测试进程里一次只起一个。macOS 没有 `pipe2`，标准库建管道是先 `pipe()` 再设 CLOEXEC：别的线程正好在这两步
+/// 之间起了进程，那个进程就会继承管道的写端，读输出的一方要等到它退出才读得完。假 agent 要跑两分钟，撞上时测试就卡满
+/// 120 秒，自己的假 agent 也到点退出、会话跟着没了（default/main#792）。
+/// 会和假 agent 同时跑的测试，起进程都走这里
+pub fn spawn(cmd: &mut Command) -> Child {
+    static ONE: Mutex<()> = Mutex::new(());
+    let _one = ONE.lock().unwrap();
+    cmd.spawn().unwrap()
+}
+
+/// 模拟的 agent 进程，离开作用域（包括断言失败）时结束，不留到它自己退出
+pub struct FakeAgent(Child);
+
+impl std::ops::Deref for FakeAgent {
+    type Target = Child;
+    fn deref(&self) -> &Child {
+        &self.0
+    }
+}
+
+impl std::ops::DerefMut for FakeAgent {
+    fn deref_mut(&mut self) -> &mut Child {
+        &mut self.0
+    }
+}
+
+impl Drop for FakeAgent {
+    fn drop(&mut self) {
+        // 测试自己已经 kill、wait 过时这里什么也不做
+        self.0.kill().unwrap();
+        self.0.wait().unwrap();
+    }
+}
+
+/// 模拟 agent：一个跑两分钟的进程
+pub fn fake_agent() -> FakeAgent {
+    let mut c = if cfg!(windows) {
+        let mut c = Command::new("ping");
+        c.args(["-n", "120", "127.0.0.1"]);
+        c
+    } else {
+        let mut c = Command::new("sleep");
+        c.arg("120");
+        c
+    };
+    FakeAgent(spawn(c.stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null())))
+}
+
 /// 同 [`board_stdin`]，执行给定路径的 board
 pub fn board_at(exe: &Path, home: &Path, env: &[(&str, String)], args: &[&str], input: Option<&str>) -> Run {
     let mut cmd = Command::new(exe);
@@ -243,15 +292,13 @@ pub fn board_at(exe: &Path, home: &Path, env: &[(&str, String)], args: &[&str], 
     for (k, v) in env {
         cmd.env(k, v);
     }
-    let o = match input {
-        None => cmd.stdin(Stdio::null()).output().unwrap(),
-        Some(text) => {
-            use std::io::Write;
-            let mut child = cmd.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().unwrap();
-            child.stdin.take().unwrap().write_all(text.as_bytes()).unwrap();
-            child.wait_with_output().unwrap()
-        }
-    };
+    cmd.stdin(if input.is_some() { Stdio::piped() } else { Stdio::null() }).stdout(Stdio::piped()).stderr(Stdio::piped());
+    let mut child = spawn(&mut cmd);
+    if let Some(text) = input {
+        use std::io::Write;
+        child.stdin.take().unwrap().write_all(text.as_bytes()).unwrap();
+    }
+    let o = child.wait_with_output().unwrap();
     Run {
         code: o.status.code().unwrap_or(-1),
         out: String::from_utf8_lossy(&o.stdout).into(),
