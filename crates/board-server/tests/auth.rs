@@ -1085,14 +1085,40 @@ fn attachments_need_login_and_work_for_agents() {
     // 类型、大小、卡片不存在
     let r = upload(&format!("{}/api/files?board=default&name=x.svg", s.url), &[("cookie", &cookie), UI], b"<svg/>");
     assert_eq!(r.code().as_str(), "USAGE");
-    let big = vec![b'a'; 10 * 1024 * 1024 + 1];
+    let big = vec![b'a'; board_core::files::DEFAULT_MAX_BYTES + 1];
     let r = upload(&format!("{}/api/files?board=default&name=big.txt", s.url), &[("cookie", &cookie), UI], &big);
     assert_eq!(r.code().as_str(), "USAGE", "{:?}", r.body);
-    assert!(r.body["error"]["message"].as_str().unwrap().contains("10 MB"));
+    assert!(r.body["error"]["message"].as_str().unwrap().contains("不能超过 100 MB"));
     let r = upload(&format!("{}/api/files?board=default&card=999&name=a.png", s.url), &[("cookie", &cookie), UI], PNG);
     assert_eq!(r.code().as_str(), "NOT_FOUND");
     let (st, _, _) = download(&format!("{}/api/files/999", s.url), &[("cookie", &cookie)]);
     assert_eq!(st, 404);
+}
+
+/// 卡片 #790：附件上限由服务端配置，默认 100 MB；界面从工作区、命令行从 /api/health 读到它
+#[test]
+fn attachment_limit_is_configurable() {
+    const MB: usize = 1024 * 1024;
+    let limits = |s: &Server| {
+        let ws = send("GET", &format!("{}/api/workspace", s.url), &[], None);
+        let health = send("GET", &format!("{}/api/health", s.url), &[], None);
+        (ws.body["maxFileBytes"].as_u64(), health.body["maxFileBytes"].as_u64())
+    };
+    let put = |s: &Server, n: usize| upload(&format!("{}/api/files?board=default/main&name=a.txt", s.url), &[UI], &vec![b'a'; n]);
+
+    // 默认 100 MB：以前 10 MB 装不下的也收
+    let s = local_mode();
+    assert_eq!(limits(&s), (Some(100 * MB as u64), Some(100 * MB as u64)));
+    let r = put(&s, 12 * MB);
+    assert_eq!((r.status, r.body["size"].as_u64()), (200, Some(12 * MB as u64)), "{}", r.text);
+
+    // 改成 2 MB：刚好 2 MB 的收，多一个字节的不收，提示里是配置的值
+    let s = Server::start_max_file(Auth::Local, 2 * MB);
+    assert_eq!(limits(&s), (Some(2 * MB as u64), Some(2 * MB as u64)));
+    assert_eq!(put(&s, 2 * MB).status, 200);
+    let r = put(&s, 2 * MB + 1);
+    assert_eq!((r.status, r.code().as_str()), (400, "USAGE"), "{}", r.text);
+    assert!(r.body["error"]["message"].as_str().unwrap().contains("不能超过 2 MB"), "{}", r.text);
 }
 
 /// 卡片 #649：只有记录或文件确实不存在才是 404；文件读不了（权限、磁盘、路径损坏）是 500

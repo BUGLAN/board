@@ -470,10 +470,48 @@ fn slow_upload_does_not_block_heartbeat_or_writes() {
     files.set_put_hook(None);
 }
 
+/// 卡片 #790：附件上限按服务端配置的来，上传前就在本地拒绝；默认 100 MB，能传、能原样下载 10 MB 以上的
+#[test]
+fn attachment_limit_comes_from_the_server() {
+    const MB: usize = 1024 * 1024;
+    let dir = tempfile::tempdir().unwrap();
+    let put = |name: &str, n: usize| {
+        let p = dir.path().join(name);
+        std::fs::write(&p, vec![b'a'; n]).unwrap();
+        p.to_string_lossy().into_owned()
+    };
+    let (small, big) = (put("small.log", 10), put("big.log", 12 * MB));
+
+    let s = start();
+    s.run(ALPHA, &["new", "大附件", "--json"]);
+    let r = s.run(ALPHA, &["attach", "1", &big, "--json"]);
+    assert_eq!(r.code, 0, "{}{}", r.out, r.err);
+    let out = dir.path().join("out");
+    let r = s.run(ALPHA, &["files", "1", "--out", out.to_str().unwrap(), "--json"]);
+    assert_eq!(r.code, 0, "{}{}", r.out, r.err);
+    assert_eq!(std::fs::metadata(out.join("1-big.log")).unwrap().len(), 12 * MB as u64);
+
+    // 服务端改成 2 MB：有一个超过就一个也不传
+    let s = common::start_max_file(2 * MB);
+    s.run(ALPHA, &["new", "小上限", "--json"]);
+    for args in [
+        vec!["attach", "1", &small, &big, "--json"],
+        vec!["new", "x", "--file", &small, "--file", &big, "--json"],
+        vec!["giveup", "1", "--comment", "做不下去", &small, &big, "--json"],
+    ] {
+        let r = s.run(ALPHA, &args);
+        assert_eq!((r.code, r.error_code().as_str()), (1, "USAGE"), "{args:?}：{}{}", r.out, r.err);
+        assert!(r.out.contains("不能超过 2 MB"), "{args:?}：{}", r.out);
+    }
+    let store = board_core::Store::open(&s.db).unwrap();
+    let n: i64 = store.conn().query_row("SELECT COUNT(*) FROM attachments", [], |r| r.get(0)).unwrap();
+    assert_eq!(n, 0, "失败的都没有上传附件");
+}
+
 /// board new 带图片、文件（卡片 default/main#148）：按参数顺序接在描述后面，建卡时归到这张卡片；有一个不行就什么都不做
 #[test]
 fn new_with_images_and_files() {
-    let s = start();
+    let s = common::start_max_file(10 * 1024 * 1024);
     s.create_label("功能");
     let dir = tempfile::tempdir().unwrap();
     let put = |name: &str, bytes: &[u8]| {

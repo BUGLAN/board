@@ -23,11 +23,20 @@ impl Server {
         Server::start_with(auth, |_| {})
     }
 
+    /// 同 [`Server::start`]，附件上限用 `max_file` 字节
+    pub fn start_max_file(auth: Auth, max_file: usize) -> Server {
+        Server::start_cfg(auth, max_file, |_| {})
+    }
+
     /// 同 [`Server::start`]，起服务之前先调整一下状态（例如缩短实时推送检查登录态的间隔）
     pub fn start_with(auth: Auth, tweak: impl FnOnce(&AppState)) -> Server {
+        Server::start_cfg(auth, board_core::files::DEFAULT_MAX_BYTES, tweak)
+    }
+
+    fn start_cfg(auth: Auth, max_file: usize, tweak: impl FnOnce(&AppState)) -> Server {
         let dir = tempfile::tempdir().unwrap();
         let db = dir.path().join("b.db");
-        let cfg = Config { db: db.clone(), demo: false, serve_web: false, auth };
+        let cfg = Config { db: db.clone(), demo: false, serve_web: false, auth, max_file };
         let state = AppState::open(&cfg).unwrap();
         tweak(&state);
         let l = bind(([127, 0, 0, 1], 0).into()).unwrap();

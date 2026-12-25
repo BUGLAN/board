@@ -58,6 +58,7 @@ fn start() -> Server {
             oauth_url: "http://127.0.0.1:9".into(),
             api_url: "http://127.0.0.1:9".into(),
         }),
+        max_file: board_core::files::DEFAULT_MAX_BYTES,
     };
     let state = AppState::open(&cfg).unwrap();
     let l = bind(([127, 0, 0, 1], 0).into()).unwrap();

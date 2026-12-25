@@ -84,7 +84,7 @@ fn open_after_downtime_keeps_claims_and_running_dispatch() {
     let old = board_core::now_ms() - 10 * 60 * 1000;
     seed(&db, old);
     // 模拟停机 10 分钟后启动服务：AppState::open 做启动顺延
-    let cfg = Config { db: db.clone(), demo: false, serve_web: false, auth: Auth::Local };
+    let cfg = Config { db: db.clone(), demo: false, serve_web: false, auth: Auth::Local, max_file: board_core::files::DEFAULT_MAX_BYTES };
     let state = AppState::open(&cfg).unwrap();
     drop(state);
     let s = Store::open(&db).unwrap();

@@ -1,15 +1,15 @@
 /* ==========================================================================
    附件上传（PRD §5）：描述、评论的输入框里粘贴截图、拖入文件、点按钮选文件
    - 上传时先在光标处插入占位文字，完成后换成 Markdown（图片 ![名](地址)，文件 [名](地址)）
-   - 失败时去掉占位并提示；类型、大小先在本地检查，服务端会再检查一次
+   - 失败时去掉占位并提示；类型、大小先在本地检查，服务端会再检查一次。大小上限是服务端配置的（工作区的 maxFileBytes）
    - 新建弹窗里还没有卡片：先上传，新建时服务端按描述里的引用把附件归到这张卡片
    ========================================================================== */
 import { useRef, useState, type ClipboardEvent, type Dispatch, type DragEvent, type RefObject, type SetStateAction } from 'react';
+import { useData } from '../store/state';
 import { toast, toastError } from '../store/ui';
 import { api } from './api';
 import { autosize } from './util';
 
-export const MAX_FILE = 10 * 1024 * 1024;
 export const ACCEPT = '.png,.jpg,.jpeg,.gif,.webp,.pdf,.txt,.log,.md,.markdown,.json,.csv,.zip';
 const EXT = /\.(png|jpe?g|gif|webp|pdf|txt|log|md|markdown|json|csv|zip)$/i;
 const IMAGE_EXT: Record<string, string> = { 'image/png': 'png', 'image/jpeg': 'jpg', 'image/gif': 'gif', 'image/webp': 'webp' };
@@ -19,6 +19,9 @@ export function fileSize(n: number) {
   if (n < 1024 * 1024) return `${Math.round(n / 1024)} KB`;
   return `${(n / 1048576).toFixed(1)} MB`;
 }
+
+/** 附件上限写成整数 MB（服务端按整数 MB 配置） */
+const limitText = (max: number) => `${Math.floor(max / 1048576)} MB`;
 
 /** 把上传占位换成附件链接；失败（md 为空）时连同占位所在的换行一起去掉。
     用回调当替换值：文件名、地址里的 `$'`、`$&`、`$$` 不会被当成 String.replace 的替换模式 */
@@ -57,6 +60,7 @@ export function useAttach(o: Opts) {
   const [busy, setBusy] = useState(0);
   const [over, setOver] = useState(false);
   const input = useRef<HTMLInputElement>(null);
+  const max = useData(s => s.ws?.maxFileBytes);
   const bump = (delta: number) => {
     setBusy(b => Math.max(0, b + delta));
     latest.current.onBusyDelta?.(delta);
@@ -101,9 +105,10 @@ export function useAttach(o: Opts) {
         title: '不支持这种文件',
         text: `${bad.map(f => f.name || '（没有名字）').join('、')}。支持 PNG、JPEG、GIF、WebP 图片，PDF、TXT、Markdown、日志、JSON、CSV、ZIP。`,
       });
-    const big = files.filter(f => EXT.test(f.name) && f.size > MAX_FILE);
-    if (big.length) toast({ type: 'error', title: '附件不能超过 10 MB', text: big.map(f => `${f.name}（${fileSize(f.size)}）`).join('、') });
-    const ok = files.filter(f => EXT.test(f.name) && f.size > 0 && f.size <= MAX_FILE);
+    const max = useData.getState().ws?.maxFileBytes;
+    const big = max == null ? [] : files.filter(f => EXT.test(f.name) && f.size > max);
+    if (max != null && big.length) toast({ type: 'error', title: `附件不能超过 ${limitText(max)}`, text: big.map(f => `${f.name}（${fileSize(f.size)}）`).join('、') });
+    const ok = files.filter(f => EXT.test(f.name) && f.size > 0 && !big.includes(f));
     if (!ok.length) return;
     const marks = ok.map(f => `![上传中：${f.name.replace(/[[\]]/g, ' ')}…](#upload-${++seq})`);
     insert(marks.join('\n'));
@@ -159,7 +164,10 @@ export function useAttach(o: Opts) {
     />
   );
 
-  return { busy, over, handlers, fileInput, pick: () => input.current?.click() };
+  /** 按钮悬停提示里的大小上限；不知道时（旧服务端）为空 */
+  const limit = max == null ? '' : `（≤ ${limitText(max)}）`;
+
+  return { busy, over, handlers, fileInput, limit, pick: () => input.current?.click() };
 }
 
 /** 还在上传时不能提交：提示一下 */

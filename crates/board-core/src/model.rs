@@ -622,6 +622,9 @@ pub struct Workspace {
     /// 调度的全局设置：领取规则、兜底、服务端现在的时间（`sched.rs`）
     #[serde(default)]
     pub sched: crate::sched::Sched,
+    /// 单个附件的大小上限（字节）：服务端启动时的配置，由 board-server 填（库里没有）。界面上传前按它检查；旧版服务端没有
+    #[serde(default, rename = "maxFileBytes", skip_serializing_if = "Option::is_none")]
+    pub max_file_bytes: Option<u64>,
 }
 
 /// 一个在线的 agent（PRD §3）：名字最近一次心跳在 50 秒以内

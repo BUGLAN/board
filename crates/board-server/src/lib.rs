@@ -88,6 +88,8 @@ pub struct Config {
     pub serve_web: bool,
     /// 登录方式：GitHub，或本机模式（不需要登录）
     pub auth: Auth,
+    /// 单个附件的大小上限（字节）
+    pub max_file: usize,
 }
 
 struct Inner {
@@ -97,6 +99,8 @@ struct Inner {
     tx: broadcast::Sender<Arc<str>>,
     poke: Notify,
     auth: Auth,
+    /// 单个附件的大小上限（字节，[`Config::max_file`]）
+    max_file: usize,
     /// 有会话被删除（退出登录）或令牌被吊销时加一：实时推送据此检查自己的登录态还在不在
     sessions: watch::Sender<u64>,
     /// 实时推送多久查一次自己的会话 / 令牌还在不在（毫秒，#510）：会话自然过期、另一个进程（`board-server token revoke`）
@@ -151,6 +155,7 @@ impl AppState {
             tx,
             poke: Notify::new(),
             auth: cfg.auth.clone(),
+            max_file: cfg.max_file,
             sessions: watch::channel(0).0,
             stream_check: std::sync::atomic::AtomicU64::new(STREAM_CHECK.as_millis() as u64),
             ls: std::sync::Mutex::new(LsState::default()),
@@ -351,7 +356,7 @@ pub fn router(state: AppState, cfg: &Config) -> Router {
         .route("/agents/beat", post(agents::beat).layer(axum::middleware::map_response(quiet)))
         .route("/agents/next", post(agents::next))
         // 附件：上限之外留一点余量，略超的文件由 board-core 给出清楚的提示
-        .route("/files", post(upload).layer(DefaultBodyLimit::max(files::MAX_BYTES + 1024 * 1024)))
+        .route("/files", post(upload).layer(DefaultBodyLimit::max(cfg.max_file + 1024 * 1024)))
         .route("/files/{id}", get(file))
         .route("/projects", post(create_project))
         .route("/projects/{key}", patch(update_project).delete(delete_project))
@@ -609,16 +614,18 @@ async fn info() -> Json<Value> {
 
 /// `GET /api/health`：不需要登录。带上版本、提交号、登录模式和界面是否已经编译进来，
 /// 部署后用来核对线上是不是这次的版本、有没有错误地跑成本机模式（`--local`）。
+/// `maxFileBytes` 是单个附件的大小上限：命令行上传前按它在本地检查。
 async fn health(State(s): State<AppState>) -> Json<Value> {
     let mode = match s.auth() {
         Auth::Local => "local",
         Auth::GitHub(_) => "github",
     };
-    Json(json!({ "ok": true, "version": VERSION, "commit": COMMIT, "mode": mode, "ui": web_embedded() }))
+    Json(json!({ "ok": true, "version": VERSION, "commit": COMMIT, "mode": mode, "ui": web_embedded(), "maxFileBytes": s.0.max_file }))
 }
 
 async fn workspace(State(s): State<AppState>, Extension(caller): Extension<Caller>) -> ApiResult<Workspace> {
     let mut ws = s.db(|st| st.read(|r| r.workspace(now_ms()))).await?;
+    ws.max_file_bytes = Some(s.0.max_file as u64);
     if matches!(caller, Caller::Agent { .. }) {
         // 机器对话只给登录后的界面看（消息里可能有不想给 agent 看的东西）
         ws.chats.clear();
@@ -943,7 +950,7 @@ async fn upload(
             (Actor::agent(name), Origin::cli())
         }
     };
-    let (name, mime, _) = board_core::files::check(&q.name, &body)?;
+    let (name, mime, _) = board_core::files::check(&q.name, &body, s.0.max_file)?;
     let files = s.0.files.clone().ok_or_else(|| BoardError::usage("这个数据库不支持附件"))?;
     // 1. 只读、很快：名字不在线、白板或卡片不在的上传不落盘
     let (board, card, who) = (q.board.clone(), q.card, actor.clone());

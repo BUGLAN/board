@@ -2,7 +2,7 @@
 //!
 //! - 文件内容放在数据库旁边的 `files/` 目录，以 SHA-256 命名（内容相同只存一份，写入后不再改动）；
 //!   `attachments` 表记录所属白板、卡片、文件名、类型、大小、上传者
-//! - 单个文件不超过 [`MAX_BYTES`]；只接受 [`kind_of`] 里的类型，图片会核对文件头
+//! - 单个文件不超过服务端配置的上限（`BOARD_MAX_FILE_MB`，默认 [`DEFAULT_MAX_BYTES`]）；只接受 [`kind_of`] 里的类型，图片会核对文件头
 //! - 界面新建卡片时先上传、后建卡片：这时附件还没有卡片（`card` 为空），新建、编辑描述、评论时
 //!   文字里引用到的 `/api/files/<id>` 归到这张卡片；24 小时后仍没有卡片、也没被白板说明引用的附件被清理
 //! - 删除卡片（或白板、项目）时附件记录一起删除，不再被引用的文件由清理收走
@@ -24,8 +24,8 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 
-/// 单个附件的大小上限：10 MB
-pub const MAX_BYTES: usize = 10 * 1024 * 1024;
+/// 单个附件的大小上限的默认值：100 MB。服务端用 `--max-file-mb` / `BOARD_MAX_FILE_MB` 改
+pub const DEFAULT_MAX_BYTES: usize = 100 * 1024 * 1024;
 /// 允许的类型（错误提示里用）
 pub const ALLOWED: &str = "PNG、JPEG、GIF、WebP 图片，PDF、TXT、Markdown、日志、JSON、CSV、ZIP";
 /// 没有归到卡片的附件保留多久
@@ -81,9 +81,9 @@ fn magic_ok(mime: &str, b: &[u8]) -> bool {
     }
 }
 
-/// 附件能不能收：文件名、类型、内容和扩展名对得上、不是空的、不超过 [`MAX_BYTES`]。
+/// 附件能不能收：文件名、类型、内容和扩展名对得上、不是空的、不超过 `max` 字节（服务端配置的上限）。
 /// 返回 (整理过的文件名, MIME, 是不是图片)。服务端收附件时检查；CLI 建卡带附件时先在本地检查一遍，有一个不行就不上传、不建卡
-pub fn check(name: &str, bytes: &[u8]) -> Result<(String, &'static str, bool)> {
+pub fn check(name: &str, bytes: &[u8], max: usize) -> Result<(String, &'static str, bool)> {
     let name = clean_name(name);
     if name.is_empty() {
         return Err(BoardError::usage("附件需要文件名"));
@@ -94,11 +94,11 @@ pub fn check(name: &str, bytes: &[u8]) -> Result<(String, &'static str, bool)> {
     if bytes.is_empty() {
         return Err(BoardError::usage(format!("{name} 是空文件")));
     }
-    if bytes.len() > MAX_BYTES {
+    if bytes.len() > max {
         return Err(BoardError::usage(format!(
             "{name} 有 {:.1} MB，附件不能超过 {} MB",
             bytes.len() as f64 / 1048576.0,
-            MAX_BYTES / 1048576
+            max / 1048576
         )));
     }
     if !magic_ok(mime, bytes) {
@@ -544,7 +544,7 @@ impl Store {
 
     /// 上传附件，一次做完：[`Store::attach_check`] → [`FileStore::put`] → [`Store::attach_record`]。
     /// `board` 定位白板（调用方要的检查也放在这里，例如 agent 名字在线），检查和记录时各调一次。
-    /// 服务端不用它：落盘要在 Store 锁外（见 board-server 的上传接口）
+    /// 服务端不用它：落盘要在 Store 锁外（见 board-server 的上传接口）；大小按默认上限检查
     #[allow(clippy::too_many_arguments)]
     pub fn attach_with(
         &mut self,
@@ -556,7 +556,7 @@ impl Store {
         bytes: &[u8],
         board: impl Fn(&R) -> Result<BoardRef>,
     ) -> Result<Attachment> {
-        let (name, mime, _) = check(name, bytes)?;
+        let (name, mime, _) = check(name, bytes, DEFAULT_MAX_BYTES)?;
         let files = self.files()?;
         self.attach_check(card, &board)?;
         let put = files.put(bytes)?;

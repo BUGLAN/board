@@ -1559,9 +1559,13 @@ fn attachments_upload_bind_delete_and_gc() {
     assert!(e.message.contains("不支持"), "{}", e.message);
     let e = s.attach(T0, &b, None, &human(), "x.png", b"<html>").unwrap_err();
     assert!(e.message.contains("对不上"), "{}", e.message);
-    let big = vec![b'a'; files::MAX_BYTES + 1];
+    let big = vec![b'a'; files::DEFAULT_MAX_BYTES + 1];
     let e = s.attach(T0, &b, None, &human(), "big.txt", &big).unwrap_err();
-    assert!(e.message.contains("不能超过 10 MB"), "{}", e.message);
+    assert!(e.message.contains("不能超过 100 MB"), "{}", e.message);
+    // 上限由服务端配置：刚好等于上限的收，多一个字节的不收，提示里写的是配置的值
+    assert!(files::check("a.txt", &big[..2 * 1024 * 1024], 2 * 1024 * 1024).is_ok());
+    let e = files::check("a.txt", &big[..2 * 1024 * 1024 + 1], 2 * 1024 * 1024).unwrap_err();
+    assert!(e.message.contains("不能超过 2 MB"), "{}", e.message);
     assert_eq!(s.attach(T0, &b, Some(99), &human(), "a.png", PNG).unwrap_err().code, ErrorCode::NotFound);
 
     // 新建弹窗：先上传（没有卡片），新建时描述里引用到就归到这张卡片

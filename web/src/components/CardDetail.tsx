@@ -814,7 +814,7 @@ export function DescEditor({ card: c, locked, busy }: { card: Card; locked: bool
             />
             <div className="row">
               <span className="hint">Markdown · 可粘贴截图 · {accel('↵')} 保存 · esc 取消</span>
-              <button className="btn sm ghost" type="button" title="附件（≤ 10 MB）" onClick={attach.pick}>
+              <button className="btn sm ghost" type="button" title={`附件${attach.limit}`} onClick={attach.pick}>
                 <Icon name="clip" />
                 {attach.busy ? '上传中…' : '附件'}
               </button>
@@ -1195,7 +1195,7 @@ function ActivityPart({ card: c, on, loading, error }: { card: Detail; on: boole
       </div>
       <div className="d-comment">
         <div className={cx('comment-box', multi && 'multi', text.trim() && 'has-text', attach.over && 'drop-on')}>
-          <button className="comment-attach" type="button" aria-label="添加附件" title="附件：也可以直接粘贴截图（≤ 10 MB）" onClick={attach.pick}>
+          <button className="comment-attach" type="button" aria-label="添加附件" title={`附件：也可以直接粘贴截图${attach.limit}`} onClick={attach.pick}>
             <Icon name="clip" />
           </button>
           {attach.fileInput}

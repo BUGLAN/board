@@ -51,7 +51,7 @@ board label <ID> +<标签> -<标签>         # 标签必须已在项目里存在
 board labels
 board boards                              # 列出所有白板
 board files <ID> [--out <目录>]           # 下载卡片的附件到本地，列出路径
-board attach <ID> <文件>… [--comment "<说明>" | --comment-file <文件>]   # 上传附件（图片、日志等，≤ 10 MB），作为一条评论
+board attach <ID> <文件>… [--comment "<说明>" | --comment-file <文件>]   # 上传附件（图片、日志等，单个大小上限由服务端配置，默认 100 MB），作为一条评论
 ```
 
 ## 错误码

@@ -377,7 +377,7 @@ function DeskBox({
         }}
         {...attach.handlers}
       />
-      <button className="comment-attach rv-attach" type="button" aria-label="添加附件" title="附件：也可以直接粘贴截图（≤ 10 MB）" onClick={attach.pick}>
+      <button className="comment-attach rv-attach" type="button" aria-label="添加附件" title={`附件：也可以直接粘贴截图${attach.limit}`} onClick={attach.pick}>
         <Icon name="clip" />
       </button>
       {attach.fileInput}

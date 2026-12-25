@@ -83,6 +83,25 @@ describe('请求', () => {
     await api.hostLs('mbp', '~');
     expect(seen[0]).toBeGreaterThanOrEqual(20000);
   });
+
+  it('上传的超时随文件大小加长：小文件 2 分钟，100 MB 再加 400 秒', async () => {
+    const seen: number[] = [];
+    vi.spyOn(AbortSignal, 'timeout').mockImplementation(ms => {
+      seen.push(ms);
+      return new AbortController().signal;
+    });
+    vi.stubGlobal('fetch', respond('{"id":1}'));
+    const big = new File(['a'], 'big.zip');
+    Object.defineProperty(big, 'size', { value: 100 * 1024 * 1024 });
+    await api.upload('p/a', 1, new File(['a'], 'a.txt'));
+    await api.upload('p/a', 1, big);
+    expect(seen).toEqual([120000, 520000]);
+  });
+
+  it('413（例如反向代理拦下的）：说清楚是大小限制', async () => {
+    vi.stubGlobal('fetch', respond('<html>413</html>', 413));
+    await expect(api.upload('p/a', 1, new File(['a'], 'a.txt'))).rejects.toMatchObject({ code: 'USAGE', message: expect.stringContaining('反向代理') });
+  });
 });
 
 describe('推送', () => {

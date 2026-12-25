@@ -11,7 +11,7 @@ fi
 
 # 线上配置以这个 .env 为准。board host 给 agent 的环境里也有 BOARD_HOST（机器名），
 # 不能让它被 board-server 当成监听地址；否则从 board host 会话里启动会变成 --host mac。
-unset BOARD_PUBLIC_URL BOARD_GITHUB_CLIENT_ID BOARD_GITHUB_CLIENT_SECRET BOARD_GITHUB_USER BOARD_HOST BOARD_PORT
+unset BOARD_PUBLIC_URL BOARD_GITHUB_CLIENT_ID BOARD_GITHUB_CLIENT_SECRET BOARD_GITHUB_USER BOARD_HOST BOARD_PORT BOARD_MAX_FILE_MB
 set -a
 . ./.env
 set +a

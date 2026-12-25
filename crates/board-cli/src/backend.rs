@@ -21,6 +21,11 @@ const COMMAND_TIMEOUT: Duration = Duration::from_secs(30);
 /// board host 的请求超时：主循环上的上报、开始派发、日志上传最多等 10 秒，不能被一个慢请求卡住 30 秒
 const HOST_TIMEOUT: Duration = Duration::from_secs(10);
 
+/// 传附件（上传、下载）按这个速度（字节/秒）在请求超时之外再加时间：100 MB 加 400 秒
+const FILE_RATE: u64 = 256 * 1024;
+/// 旧服务端（`GET /api/health` 里没有 `maxFileBytes`）写死的附件上限
+const OLD_SERVER_MAX_FILE: usize = 10 * 1024 * 1024;
+
 /// 一条命令要白板快照里的多少：每条命令都先取一次快照，取多了就慢——
 /// 终点状态攒了几百张卡的白板，全量快照有几百 KB，而大多数命令只用得到工作流
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -256,6 +261,13 @@ impl Backend {
         self.0.get("/api/search", &[("q", q), ("limit", &limit.to_string())])
     }
 
+    /// 单个附件的大小上限（字节）：服务端配置的，上传前在本地按它检查（`GET /api/health`，不需要登录）。
+    /// 旧服务端的返回里没有这一项：它的上限写死是 10 MB
+    pub fn max_file(&self) -> Result<usize> {
+        let v: Value = self.0.get("/api/health", &[])?;
+        Ok(v["maxFileBytes"].as_u64().map_or(OLD_SERVER_MAX_FILE, |n| n as usize))
+    }
+
     /// 上传附件到卡片
     pub fn attach(&mut self, path: &str, id: i64, actor: &Actor, name: &str, bytes: &[u8]) -> Result<Attachment> {
         let id = id.to_string();
@@ -269,7 +281,7 @@ impl Backend {
 
     /// 读取附件内容
     pub fn download(&mut self, a: &Attachment) -> Result<Vec<u8>> {
-        self.0.bytes(&a.url)
+        self.0.bytes(&a.url, a.size.max(0) as u64)
     }
 
     /// 连接服务端用的地址和令牌（board host 启动 agent 时放进环境变量）
@@ -457,25 +469,43 @@ impl Remote {
         self.handle(req.send_json(body))
     }
 
+    /// 传这么大的附件最多等多久：请求超时之外，按每秒 [`FILE_RATE`] 字节再加时间；没有请求超时的照旧不限
+    fn file_timeout(&self, size: u64) -> Option<Duration> {
+        self.agent.config().timeouts().global.map(|t| t + Duration::from_secs(size / FILE_RATE))
+    }
+
     /// 上传附件：请求体是文件内容
     fn upload(&self, query: &[(&str, &str)], bytes: &[u8]) -> Result<Attachment> {
-        let mut req = self.agent.post(format!("{}/api/files", self.url)).header("authorization", format!("Bearer {}", self.token));
+        let mut req = self
+            .agent
+            .post(format!("{}/api/files", self.url))
+            .config()
+            .timeout_global(self.file_timeout(bytes.len() as u64))
+            .build()
+            .header("authorization", format!("Bearer {}", self.token));
         for (k, v) in query {
             req = req.query(*k, *v);
         }
         self.handle(req.send(bytes))
     }
 
-    /// 读取附件内容（地址是服务端给的 /api/files/<id>）
-    fn bytes(&self, path: &str) -> Result<Vec<u8>> {
-        let res = self.agent.get(format!("{}{path}", self.url)).header("authorization", format!("Bearer {}", self.token)).call();
+    /// 读取附件内容（地址是服务端给的 /api/files/<id>，`size` 是附件记录里的大小）
+    fn bytes(&self, path: &str, size: u64) -> Result<Vec<u8>> {
+        let res = self
+            .agent
+            .get(format!("{}{path}", self.url))
+            .config()
+            .timeout_global(self.file_timeout(size))
+            .build()
+            .header("authorization", format!("Bearer {}", self.token))
+            .call();
         let mut res = res.map_err(|e| BoardError::new(ErrorCode::Unreachable, format!("连不上 {}：{e}", self.url)))?;
         if !res.status().is_success() {
             return self.fail(res);
         }
         res.body_mut()
             .with_config()
-            .limit(files::MAX_BYTES as u64 + 1024)
+            .limit(size + 1024)
             .read_to_vec()
             .map_err(|e| BoardError::new(ErrorCode::Unreachable, format!("下载 {path} 失败：{e}")))
     }
@@ -507,6 +537,11 @@ impl Remote {
                 }
                 Err(err)
             }
+            // 请求体超过上限，多半是反向代理拦下的（附件大小上传前已经按服务端的上限检查过）：重试没有用
+            None if status.as_u16() == 413 => Err(BoardError::usage(format!(
+                "{} 返回 HTTP 413：请求太大，前面的反向代理可能限制了请求体大小，要调到不小于附件上限",
+                self.url
+            ))),
             // 不是 Board 的响应（例如反向代理返回 502）
             None => Err(BoardError::new(ErrorCode::Unreachable, format!("{} 返回 HTTP {status}", self.url))),
         }
@@ -558,6 +593,14 @@ mod tests {
     }
 
     // 0 秒在 ureq 里是「不限」：不能把「没给超时」变成「立刻超时」
+    #[test]
+    fn file_timeout_grows_with_size() {
+        let r = Remote::with_timeout("http://127.0.0.1:1", "token", COMMAND_TIMEOUT).unwrap();
+        assert_eq!(r.file_timeout(1000), Some(COMMAND_TIMEOUT), "小文件和普通命令一样");
+        assert_eq!(r.file_timeout(100 * 1024 * 1024), Some(COMMAND_TIMEOUT + Duration::from_secs(400)));
+        assert_eq!(Remote::with_timeout("http://127.0.0.1:1", "token", Duration::ZERO).unwrap().file_timeout(1000), None);
+    }
+
     #[test]
     fn zero_timeout_means_no_limit() {
         assert_eq!(timeout_of(Remote::with_timeout, Duration::ZERO), None);

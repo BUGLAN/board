@@ -681,9 +681,9 @@ fn run(tokens: &[String], p: &Paint) -> Result<Output> {
                 None => None,
             };
             let mut body = text_arg(&a, "--body", "--body-file")?;
-            // --image / --file：先在本地全部检查一遍（不存在、类型不支持、超过 10 MB 都在上传前拒绝，不建卡），
+            // --image / --file：先在本地全部检查一遍（不存在、类型不支持、超过服务端的附件上限都在上传前拒绝，不建卡），
             // 再逐个上传成还没归属的附件，按参数顺序把它们的 Markdown 接在描述后面；建卡时服务端按引用把附件归到这张卡片
-            let files = new_files(&a, title.trim().is_empty())?;
+            let files = new_files(&a, &be, title.trim().is_empty())?;
             if !files.is_empty() {
                 let mut refs = vec![];
                 for (name, bytes) in &files {
@@ -757,11 +757,12 @@ fn run(tokens: &[String], p: &Paint) -> Result<Output> {
             }
             // 先全部读出来、按服务端的规则检查（类型、大小、内容和扩展名对得上）：有一个不行就什么也不上传，
             // 免得前面的已经挂到卡片上、后面的才被拒绝，留下没有评论引用的附件（default/main#562）
+            let max = be.max_file()?;
             let mut blobs = vec![];
             for f in paths {
                 let bytes = std::fs::read(f).map_err(|e| BoardError::usage(format!("读不到文件 {f}：{e}")))?;
                 let name = std::path::Path::new(f).file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_else(|| f.clone());
-                let (name, _, _) = board_core::files::check(&name, &bytes).map_err(|e| BoardError::usage(format!("{f}：{}", e.message)))?;
+                let (name, _, _) = board_core::files::check(&name, &bytes, max).map_err(|e| BoardError::usage(format!("{f}：{}", e.message)))?;
                 blobs.push((name, bytes));
             }
             let mut done: Vec<Attachment> = vec![];
@@ -980,15 +981,20 @@ fn logout(json: bool, p: &Paint) -> Result<Output> {
 
 /// `board new` 的 `--image` / `--file`（按命令行里的顺序）：读出来并按服务端的规则检查，返回 (文件名, 内容)。
 /// 有一个不行就报错，什么也不上传；`--image` 只收图片。标题为空时不读文件（服务端会拒绝建卡，不留没用的附件）
-fn new_files(a: &Args, no_title: bool) -> Result<Vec<(String, Vec<u8>)>> {
+fn new_files(a: &Args, be: &Backend, no_title: bool) -> Result<Vec<(String, Vec<u8>)>> {
+    let list: Vec<_> = a.many.iter().filter(|(k, _)| k == "--image" || k == "--file").collect();
+    if list.is_empty() {
+        return Ok(vec![]);
+    }
+    if no_title {
+        return Err(BoardError::new(ErrorCode::EmptyTitle, "标题不能为空"));
+    }
+    let max = be.max_file()?;
     let mut out = vec![];
-    for (flag, f) in a.many.iter().filter(|(k, _)| k == "--image" || k == "--file") {
-        if no_title {
-            return Err(BoardError::new(ErrorCode::EmptyTitle, "标题不能为空"));
-        }
+    for (flag, f) in list {
         let bytes = std::fs::read(f).map_err(|e| BoardError::usage(format!("{flag}：读不到文件 {f}：{e}")))?;
         let name = std::path::Path::new(f).file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_else(|| f.clone());
-        let (name, _, image) = board_core::files::check(&name, &bytes).map_err(|e| BoardError::usage(format!("{flag} {f}：{}", e.message)))?;
+        let (name, _, image) = board_core::files::check(&name, &bytes, max).map_err(|e| BoardError::usage(format!("{flag} {f}：{}", e.message)))?;
         if flag == "--image" && !image {
             return Err(BoardError::usage(format!("--image {f}：不是图片（PNG、JPEG、GIF、WebP）；其他文件用 --file")));
         }

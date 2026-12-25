@@ -647,7 +647,7 @@ export function Creator() {
                 <button
                   className="btn sm ghost"
                   type="button"
-                  title="附件：也可以直接粘贴截图、拖入文件（≤ 10 MB）"
+                  title={`附件：也可以直接粘贴截图、拖入文件${attach.limit}`}
                   onClick={() => {
                     setMode('edit');
                     attach.pick();

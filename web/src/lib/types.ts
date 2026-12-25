@@ -172,6 +172,8 @@ export interface Workspace {
   sched?: Sched;
   /** 每块白板「跑第一张卡」还差什么（服务端 firstrun.rs 算好）：界面照着画清单；旧服务端没有这个字段，没有时不显示 */
   checklist?: Checklist[];
+  /** 单个附件的大小上限（字节），服务端启动时配置；旧服务端没有这个字段，没有时只由服务端检查 */
+  maxFileBytes?: number;
 }
 
 /** 一块白板「跑第一张卡」的清单 */

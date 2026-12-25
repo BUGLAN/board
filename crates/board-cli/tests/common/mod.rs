@@ -52,6 +52,11 @@ pub struct Server {
 }
 
 pub fn start() -> Server {
+    start_max_file(board_core::files::DEFAULT_MAX_BYTES)
+}
+
+/// 同 [`start`]，附件上限用 `max_file` 字节
+pub fn start_max_file(max_file: usize) -> Server {
     let dir = tempfile::tempdir().unwrap();
     let db = dir.path().join("server.db");
     let home = dir.path().join("home");
@@ -69,6 +74,7 @@ pub fn start() -> Server {
             oauth_url: "http://127.0.0.1:9".into(),
             api_url: "http://127.0.0.1:9".into(),
         }),
+        max_file,
     };
     let state = AppState::open(&cfg).unwrap();
     let l = bind(([127, 0, 0, 1], 0).into()).unwrap();

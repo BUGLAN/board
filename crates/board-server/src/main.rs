@@ -1,7 +1,7 @@
 //! `board-server` —— Board 服务端：HTTP API + 实时推送，并托管界面。
 //!
 //! ```text
-//! board-server [--host 127.0.0.1] [--port 7420] [--db <路径>] [--demo] [--local]
+//! board-server [--host 127.0.0.1] [--port 7420] [--db <路径>] [--max-file-mb 100] [--demo] [--local]
 //! board-server token new <名字> [--machine <机器名>] | token ls | token revoke <ID>
 //! board-server backup <目标文件>
 //! board-server healthcheck [--url <地址>] [--expect-mode local|github]
@@ -17,7 +17,7 @@ use std::net::{IpAddr, SocketAddr};
 use std::path::PathBuf;
 
 const USAGE: &str = "用法：
-  board-server [--host 127.0.0.1] [--port 7420] [--db <路径>] [--demo] [--local]
+  board-server [--host 127.0.0.1] [--port 7420] [--db <路径>] [--max-file-mb 100] [--demo] [--local]
   board-server token new <名字> [--machine <机器名>]
                                       新建 agent 访问令牌（原文只显示这一次）；--machine 是机器令牌：
                                       只有它能让那台机器的 board host 第一次连上来（登记新机器）
@@ -32,6 +32,8 @@ const USAGE: &str = "用法：
   --host   监听地址，默认 $BOARD_HOST 或 127.0.0.1
   --port   端口，默认 $BOARD_PORT 或 7420
   --db     数据库文件，默认 $BOARD_DB 或 ~/.board/board.db（只有服务端读写它）
+  --max-file-mb  单个附件的大小上限（MB，1–1024 的整数），默认 $BOARD_MAX_FILE_MB 或 100；
+           前面有反向代理时，它的请求体上限要比这个大 1 MB 以上
   --demo   数据库为空时写入示例项目
   --local  本机模式：只能监听 127.0.0.1 / ::1，不需要登录
 
@@ -55,6 +57,8 @@ struct Opts {
     host: Option<IpAddr>,
     port: u16,
     db: PathBuf,
+    /// 单个附件的大小上限（字节）
+    max_file: usize,
     demo: bool,
     local: bool,
     /// `token new --machine <机器名>`：机器令牌绑定的机器名（#507）
@@ -68,11 +72,20 @@ struct Opts {
     rest: Vec<String>,
 }
 
+/// 附件上限：整数 MB。上传、下载时整个文件放在内存里，所以最大 1024
+fn file_mb(from: &str, v: &str) -> usize {
+    match v.parse::<usize>() {
+        Ok(n) if (1..=1024).contains(&n) => n * 1024 * 1024,
+        _ => fail(&format!("{from} 需要 1–1024 的整数（单位 MB）")),
+    }
+}
+
 fn parse(args: &[String]) -> Opts {
     let mut o = Opts {
         host: None,
         port: env("BOARD_PORT").map(|p| p.parse().unwrap_or_else(|_| fail("BOARD_PORT 需要一个端口号"))).unwrap_or(7420),
         db: Store::default_path(),
+        max_file: env("BOARD_MAX_FILE_MB").map(|v| file_mb("BOARD_MAX_FILE_MB", &v)).unwrap_or(board_core::files::DEFAULT_MAX_BYTES),
         demo: false,
         local: false,
         machine: None,
@@ -97,6 +110,10 @@ fn parse(args: &[String]) -> Opts {
             }
             "--db" => {
                 o.db = PathBuf::from(next(i));
+                i += 1;
+            }
+            "--max-file-mb" => {
+                o.max_file = file_mb("--max-file-mb", &next(i));
                 i += 1;
             }
             "--machine" => {
@@ -211,7 +228,7 @@ fn run(o: Opts) {
         );
     }
 
-    let cfg = Config { db: o.db.clone(), demo: o.demo, serve_web: true, auth: auth.clone() };
+    let cfg = Config { db: o.db.clone(), demo: o.demo, serve_web: true, auth: auth.clone(), max_file: o.max_file };
     let state = AppState::open(&cfg).unwrap_or_else(|e| fail(&format!("打开数据库失败：{e}")));
     let addr = SocketAddr::new(host, o.port);
     let listener = bind(addr).unwrap_or_else(|e| fail(&format!("无法监听 {addr}：{e}")));
@@ -219,6 +236,7 @@ fn run(o: Opts) {
     let shown = if host.is_unspecified() { format!("http://127.0.0.1:{}", o.port) } else { format!("http://{addr}") };
     println!("Board 服务端：{shown}");
     println!("数据库：{}", o.db.display());
+    println!("附件上限：{} MB", o.max_file / 1048576);
     match &auth {
         Auth::Local => println!("本机模式：不需要登录，只接受本机访问"),
         Auth::GitHub(gh) => println!("登录：GitHub，只允许 {}；对外地址 {}", gh.user, gh.public_url),

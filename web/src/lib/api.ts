@@ -56,8 +56,8 @@ export class ApiError extends Error {
 
 /** 请求超时：网络半开（切网、合盖唤醒）时请求会一直挂着，写队列后面的操作跟着一直「保存中」 */
 const TIMEOUT_MS = 15000;
-/** 上传附件（≤ 10 MB）给得长一些 */
-const UPLOAD_TIMEOUT_MS = 120000;
+/** 上传附件给得长一些：至少 2 分钟，再按每秒 256 KB 加上传这么大的文件要的时间（100 MB 加 400 秒） */
+export const uploadTimeout = (size: number) => 120000 + Math.floor(size / (256 * 1024)) * 1000;
 /** 列文件夹要等 board host 回传，服务端最多等 20 秒 */
 const HOST_LS_TIMEOUT_MS = 25000;
 
@@ -100,7 +100,7 @@ async function parse<T>(res: Response): Promise<T> {
   if (!res.ok) {
     const e = (data as { error?: { code: ErrorCode; message: string; detail?: Record<string, unknown> } } | null)?.error;
     if (res.status === 401) unauthorized?.();
-    if (res.status === 413) throw new ApiError('USAGE', '文件太大，附件不能超过 10 MB');
+    if (res.status === 413) throw new ApiError('USAGE', '请求太大（HTTP 413）：服务端或前面的反向代理限制了大小，反向代理的请求体上限要不小于附件上限');
     throw new ApiError(e?.code ?? 'INTERNAL', e?.message ?? `请求失败（${res.status}）`, e?.detail);
   }
   return data as T;
@@ -124,7 +124,7 @@ async function upload(board: string, card: number | null, file: File): Promise<A
       credentials: 'same-origin',
       headers: { 'content-type': file.type || 'application/octet-stream', 'x-board-client': CLIENT_ID },
       body: file,
-      signal: timeout(UPLOAD_TIMEOUT_MS),
+      signal: timeout(uploadTimeout(file.size)),
     });
     return await parse<Attachment>(res);
   } catch (e) {
