@@ -59,21 +59,29 @@ describe('状态块的模糊层', () => {
 });
 
 describe('平时隐藏的浮层（#732）', () => {
-  for (const [name, src, off, on] of [
-    ['批量操作条（白板、未整理共用）', inbox, '.ib-bulk {', '.ib-bulk.on {'],
-    ['标签选择器', labels, '.lb-picker {', '.lb-picker.on {'],
-  ] as const) {
-    it(`${name}关着时没有 backdrop-filter，打开才建模糊层`, () => {
-      const closed = rule(src, off);
-      expect(closed).toMatch(/visibility: hidden/);
-      expect(closed).toMatch(/backdrop-filter: none; -webkit-backdrop-filter: none;/);
-      expect(closed).not.toMatch(/blur\(/);
+  it('批量操作条（白板、未整理共用）关着时没有 backdrop-filter，打开才建模糊层', () => {
+    const closed = rule(inbox, '.ib-bulk {');
+    expect(closed).toMatch(/visibility: hidden/);
+    expect(closed).toMatch(/backdrop-filter: none; -webkit-backdrop-filter: none;/);
+    expect(closed).not.toMatch(/blur\(/);
 
-      const open = rule(src, on);
-      expect(open).toMatch(/visibility: visible/);
-      expect(open).toMatch(/backdrop-filter: blur\(24px\) saturate\(1\.5\); -webkit-backdrop-filter: blur\(24px\) saturate\(1\.5\);/);
-    });
-  }
+    const open = rule(inbox, '.ib-bulk.on {');
+    expect(open).toMatch(/visibility: visible/);
+    expect(open).toMatch(/backdrop-filter: blur\(24px\) saturate\(1\.5\); -webkit-backdrop-filter: blur\(24px\) saturate\(1\.5\);/);
+  });
+
+  it('标签选择器用不透明底色遮住卡片正文，开关都不建模糊层', () => {
+    const closed = rule(labels, '.lb-picker {');
+    expect(closed).toContain('background: var(--surface-2);');
+    expect(closed).toContain('visibility: hidden');
+    expect(closed).toContain('visibility 0s linear var(--dur-2)');
+    expect(closed).not.toMatch(/backdrop-filter\s*:/);
+
+    const open = rule(labels, '.lb-picker.on {');
+    expect(open).toContain('opacity: 1;');
+    expect(open).toContain('visibility: visible');
+    expect(open).not.toMatch(/background(-color)?\s*:|backdrop-filter\s*:/);
+  });
 });
 
 describe('常驻的循环动画', () => {
