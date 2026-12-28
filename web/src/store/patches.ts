@@ -329,6 +329,9 @@ export const boardAutoPatch = (path: string, on: boolean): Patch => ({
   },
 });
 
+/** 单个附件的大小上限（设置 → 附件），整数 MB */
+export const maxFilePatch = (mb: number): Patch => ({ ws: ws => ({ ...ws, maxFileBytes: mb * 1024 * 1024 }) });
+
 /** 一个状态在「可视化」的墙上显不显示（白板设置）；状态不在了原样返回 */
 export const officeHiddenPatch = (key: string, hidden: boolean): Patch => ({
   board: b => (b.statuses.some(s => s.key === key) ? { ...b, statuses: b.statuses.map(s => (s.key === key ? { ...s, officeHidden: hidden } : s)) } : b),

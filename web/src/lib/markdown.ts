@@ -5,6 +5,7 @@ import { marked } from 'marked';
 import DOMPurify from 'dompurify';
 import { repoWeb, type RepoWeb } from './repo';
 import { isTextFile } from './textFile';
+import { isVideoFile, VIDEO_FAILED, videoSrc } from './videoFile';
 
 marked.setOptions({ gfm: true, breaks: true });
 
@@ -125,7 +126,8 @@ function decorate(html: string, refs?: Refs, repo: RepoWeb | null = null): strin
     const ul = li.parentElement;
     if (ul) ul.classList.add('tasks');
   });
-  // 附件：图片延迟加载，点击放大（bits.tsx 的 Markdown）；文本类文件点开在界面里查看（data-text），其余直接下载
+  // 附件：图片延迟加载，点击放大（bits.tsx 的 Markdown）；视频画成播放器，文件名留在下面、点了下载；
+  // 文本类文件点开在界面里查看（data-text），其余直接下载
   // （不开新窗口，桌面端新窗口没有登录状态）
   root.querySelectorAll('img').forEach(img => {
     img.setAttribute('loading', 'lazy');
@@ -136,6 +138,22 @@ function decorate(html: string, refs?: Refs, repo: RepoWeb | null = null): strin
       a.setAttribute('download', a.textContent || '');
       a.classList.add('file-link');
       if (isTextFile(a.textContent || '')) a.setAttribute('data-text', '');
+      // 正文里自己写的 <video> 已经清掉了，这里的只指向附件
+      if (isVideoFile(a.textContent || '')) {
+        const box = document.createElement('span');
+        box.className = 'md-video';
+        const v = document.createElement('video');
+        v.setAttribute('src', videoSrc(a.getAttribute('href') || ''));
+        v.setAttribute('controls', '');
+        v.setAttribute('playsinline', '');
+        v.setAttribute('preload', 'metadata');
+        v.setAttribute('aria-label', a.textContent || '视频');
+        const bad = document.createElement('span');
+        bad.className = 'md-video-bad';
+        bad.textContent = VIDEO_FAILED;
+        a.replaceWith(box);
+        box.append(v, bad, a);
+      }
       return;
     }
     a.setAttribute('target', '_blank');

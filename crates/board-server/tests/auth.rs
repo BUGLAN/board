@@ -1121,6 +1121,80 @@ fn attachment_limit_is_configurable() {
     assert!(r.body["error"]["message"].as_str().unwrap().contains("不能超过 2 MB"), "{}", r.text);
 }
 
+/// 视频附件：收下来直接显示，能只取一段（播放器拖进度、Safari 播放都靠它），不压缩；内容和扩展名对不上的不收
+#[test]
+fn video_attachments_can_be_read_in_ranges() {
+    let s = local_mode();
+    let put = |name: &str, body: &[u8]| upload(&format!("{}/api/files?board=default/main&name={name}", s.url), &[UI], body);
+    // 比一次读的块（256 KB）大，跨块取的也对得上
+    let mut video = b"\0\0\0\x20ftypisom".to_vec();
+    video.extend((0..700_000u32).map(|i| (i % 251) as u8));
+    let r = put("a.mp4", &video);
+    assert_eq!((r.status, r.body["mime"].as_str(), r.body["image"].as_bool()), (200, Some("video/mp4"), Some(false)), "{}", r.text);
+    let url = format!("{}{}", s.url, r.body["url"].as_str().unwrap());
+    let r = put("b.mp4", b"<html><body></body></html>");
+    assert_eq!((r.status, r.code().as_str()), (400, "USAGE"), "{}", r.text);
+
+    let get = |range: &[(&str, &str)]| {
+        let (st, h, body) = download(&url, range);
+        let of = move |k: &str| h.iter().find(|(n, _)| n == k).map(|(_, v)| v.clone());
+        (st, of("content-range"), of("content-length"), of, body)
+    };
+    let n = video.len();
+    let (st, range, len, of, body) = get(&[("accept-encoding", "gzip")]);
+    assert_eq!((st, range, len), (200, None, Some(n.to_string())));
+    assert_eq!(body, video);
+    assert_eq!((of("accept-ranges").as_deref(), of("content-encoding"), of("content-type").as_deref()), (Some("bytes"), None, Some("video/mp4")));
+    assert!(of("content-disposition").unwrap().starts_with("inline;"));
+
+    let (st, range, len, _, body) = get(&[("range", "bytes=0-1")]);
+    assert_eq!((st, range, len), (206, Some(format!("bytes 0-1/{n}")), Some("2".into())));
+    assert_eq!(body, video[..2]);
+    let (st, range, _, _, body) = get(&[("range", "bytes=1000-600000")]);
+    assert_eq!((st, range), (206, Some(format!("bytes 1000-600000/{n}"))));
+    assert_eq!(body, video[1000..=600_000]);
+    let (st, _, _, _, body) = get(&[("range", "bytes=-5")]);
+    assert_eq!((st, body.as_slice()), (206, &video[n - 5..]));
+    let (st, range, _, _, _) = get(&[("range", &format!("bytes={n}-"))]);
+    assert_eq!((st, range), (416, Some(format!("bytes */{n}"))));
+    assert_eq!(get(&[("range", "bytes=0-1"), ("if-range", "\"x\"")]).0, 200, "对不上版本时给整个文件");
+}
+
+/// 设置页改附件上限：马上生效、别的窗口能收到、重启后还在，盖过启动参数；超出范围的不收，访问令牌不能改
+#[test]
+fn attachment_limit_can_be_changed_in_settings() {
+    const MB: usize = 1024 * 1024;
+    let s = Server::start_max_file(Auth::Local, 2 * MB);
+    let set = |v: Value| send("PATCH", &format!("{}/api/settings", s.url), &[UI], Some(v));
+    let ws = || send("GET", &format!("{}/api/workspace", s.url), &[], None).body;
+    let put = |n: usize| upload(&format!("{}/api/files?board=default/main&name=a.txt", s.url), &[UI], &vec![b'a'; n]);
+    assert_eq!(put(3 * MB).status, 400);
+
+    let rev = ws()["rev"].as_i64().unwrap();
+    let r = set(json!({ "maxFileMb": 10 }));
+    assert_eq!((r.status, r.body["maxFileBytes"].as_u64()), (200, Some(10 * MB as u64)), "{}", r.text);
+    assert_eq!(ws()["maxFileBytes"].as_u64(), Some(10 * MB as u64));
+    assert!(ws()["rev"].as_i64().unwrap() > rev, "别的窗口靠 rev 刷新");
+    assert_eq!(send("GET", &format!("{}/api/health", s.url), &[], None).body["maxFileBytes"].as_u64(), Some(10 * MB as u64));
+    assert_eq!(put(3 * MB).status, 200);
+    assert!(put(10 * MB + 1).text.contains("不能超过 10 MB"));
+
+    for bad in [json!(9), json!(10241), json!(-1), json!(12.5), json!("20"), Value::Null] {
+        let r = set(json!({ "maxFileMb": bad }));
+        assert_eq!((r.status, r.code().as_str()), (400, "USAGE"), "{bad}：{}", r.text);
+    }
+    assert_eq!(set(json!({ "maxFileMb": 10240 })).body["maxFileBytes"].as_u64(), Some(10 << 30));
+
+    // 同一个库再打开一次：用存下来的，不用启动参数
+    let cfg = board_server::Config { db: s.db.clone(), demo: false, serve_web: false, auth: Auth::Local, max_file: 2 * MB };
+    assert_eq!(board_server::AppState::open(&cfg).unwrap().max_file(), 10 << 30);
+
+    let g = github("buglan");
+    let bearer = format!("Bearer {}", new_token(&g.db, "ci"));
+    let r = send("PATCH", &format!("{}/api/settings", g.url), &[("authorization", &bearer)], Some(json!({ "maxFileMb": 20 })));
+    assert_eq!((r.status, r.code().as_str()), (401, "NOT_LOGGED_IN"), "{}", r.text);
+}
+
 /// 卡片 #791：上传边收边写盘。没有 Content-Length 的也按上限停下；被拒绝的、中途断开的都不留记录和临时文件
 #[test]
 fn streamed_uploads_leave_nothing_behind_when_they_fail() {

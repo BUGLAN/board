@@ -177,6 +177,8 @@ function DeskBody({ req, on, close }: { req: Req; on: boolean; close: () => void
         return;
       }
       if (typing(e.target) || e.metaKey || e.ctrlKey || e.altKey) return;
+      // 焦点在播放器上时，方向键是它的快进、音量
+      if ((e.target as HTMLElement).tagName === 'VIDEO' && e.key.startsWith('Arrow')) return;
       const key = e.key.toLowerCase();
       if (key === 'a' && k.mode === 'review') {
         e.preventDefault();

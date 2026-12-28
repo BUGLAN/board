@@ -9,7 +9,7 @@ server {
     ssl_certificate     /etc/ssl/board.example.com/fullchain.pem;
     ssl_certificate_key /etc/ssl/board.example.com/privkey.pem;
 
-    # 要比附件上限（.env 里的 BOARD_MAX_FILE_MB，默认 100）大 1 MB 以上，改了那边这里跟着改
+    # 要比附件上限（界面的「设置 → 附件」，没改过时是 .env 里的 BOARD_MAX_FILE_MB，默认 100）大 1 MB 以上，改了那边这里跟着改
     client_max_body_size 102m;
 
     location / {

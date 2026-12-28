@@ -32,7 +32,8 @@ const USAGE: &str = "用法：
   --host   监听地址，默认 $BOARD_HOST 或 127.0.0.1
   --port   端口，默认 $BOARD_PORT 或 7420
   --db     数据库文件，默认 $BOARD_DB 或 ~/.board/board.db（只有服务端读写它）
-  --max-file-mb  单个附件的大小上限（MB，1–1024 的整数），默认 $BOARD_MAX_FILE_MB 或 100；
+  --max-file-mb  单个附件的大小上限（MB，10–10240 的整数），默认 $BOARD_MAX_FILE_MB 或 100；
+           在界面的「设置 → 附件」里改过之后以界面为准，这里不再起作用；
            前面有反向代理时，它的请求体上限要比这个大 1 MB 以上
   --demo   数据库为空时写入示例项目
   --local  本机模式：只能监听 127.0.0.1 / ::1，不需要登录
@@ -57,7 +58,7 @@ struct Opts {
     host: Option<IpAddr>,
     port: u16,
     db: PathBuf,
-    /// 单个附件的大小上限（字节）
+    /// 单个附件的大小上限（字节）：没在界面上改过时用它
     max_file: usize,
     demo: bool,
     local: bool,
@@ -72,11 +73,12 @@ struct Opts {
     rest: Vec<String>,
 }
 
-/// 附件上限：整数 MB，最大 1024
+/// 附件上限：整数 MB，范围和设置页一样
 fn file_mb(from: &str, v: &str) -> usize {
-    match v.parse::<usize>() {
-        Ok(n) if (1..=1024).contains(&n) => n * 1024 * 1024,
-        _ => fail(&format!("{from} 需要 1–1024 的整数（单位 MB）")),
+    let range = board_core::files::MAX_MB_RANGE;
+    match v.parse::<u64>() {
+        Ok(n) if range.contains(&n) => n as usize * 1024 * 1024,
+        _ => fail(&format!("{from} 需要 {}–{} 的整数（单位 MB）", range.start(), range.end())),
     }
 }
 
@@ -230,13 +232,14 @@ fn run(o: Opts) {
 
     let cfg = Config { db: o.db.clone(), demo: o.demo, serve_web: true, auth: auth.clone(), max_file: o.max_file };
     let state = AppState::open(&cfg).unwrap_or_else(|e| fail(&format!("打开数据库失败：{e}")));
+    let max_file = state.max_file();
     let addr = SocketAddr::new(host, o.port);
     let listener = bind(addr).unwrap_or_else(|e| fail(&format!("无法监听 {addr}：{e}")));
 
     let shown = if host.is_unspecified() { format!("http://127.0.0.1:{}", o.port) } else { format!("http://{addr}") };
     println!("Board 服务端：{shown}");
     println!("数据库：{}", o.db.display());
-    println!("附件上限：{} MB", o.max_file / 1048576);
+    println!("附件上限：{} MB", max_file / 1048576);
     match &auth {
         Auth::Local => println!("本机模式：不需要登录，只接受本机访问"),
         Auth::GitHub(gh) => println!("登录：GitHub，只允许 {}；对外地址 {}", gh.user, gh.public_url),

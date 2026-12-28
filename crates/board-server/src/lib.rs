@@ -90,7 +90,7 @@ pub struct Config {
     pub serve_web: bool,
     /// 登录方式：GitHub，或本机模式（不需要登录）
     pub auth: Auth,
-    /// 单个附件的大小上限（字节）
+    /// 单个附件的大小上限（字节）：人没在设置页改过时用它
     pub max_file: usize,
 }
 
@@ -101,8 +101,9 @@ struct Inner {
     tx: broadcast::Sender<Arc<str>>,
     poke: Notify,
     auth: Auth,
-    /// 单个附件的大小上限（字节，[`Config::max_file`]）
-    max_file: usize,
+    /// 单个附件现在的大小上限（字节）：设置页改过的（存在库里），没改过用 [`Config::max_file`]。
+    /// 只有服务端写库，改的时候在 Store 锁里一起更新，读的地方不用查库
+    max_file: std::sync::atomic::AtomicUsize,
     /// 有会话被删除（退出登录）或令牌被吊销时加一：实时推送据此检查自己的登录态还在不在
     sessions: watch::Sender<u64>,
     /// 实时推送多久查一次自己的会话 / 令牌还在不在（毫秒，#510）：会话自然过期、另一个进程（`board-server token revoke`）
@@ -151,13 +152,14 @@ impl AppState {
         auth::setup(store.conn())?;
         let (tx, _) = broadcast::channel(256);
         let files = store.file_store();
+        let max_file = store.read(|r| r.max_file())?.unwrap_or(cfg.max_file);
         Ok(AppState(Arc::new(Inner {
             store: Mutex::new(store),
             files,
             tx,
             poke: Notify::new(),
             auth: cfg.auth.clone(),
-            max_file: cfg.max_file,
+            max_file: max_file.into(),
             sessions: watch::channel(0).0,
             stream_check: std::sync::atomic::AtomicU64::new(STREAM_CHECK.as_millis() as u64),
             ls: std::sync::Mutex::new(LsState::default()),
@@ -170,6 +172,11 @@ impl AppState {
 
     pub fn auth(&self) -> &Auth {
         &self.0.auth
+    }
+
+    /// 单个附件现在的大小上限（字节）
+    pub fn max_file(&self) -> usize {
+        self.0.max_file.load(std::sync::atomic::Ordering::Relaxed)
     }
 
     /// 测试专用：改实时推送检查登录态的间隔（默认 [`STREAM_CHECK`]）。只影响之后打开的推送
@@ -360,6 +367,7 @@ pub fn router(state: AppState, cfg: &Config) -> Router {
         // 附件：请求体边收边写盘，大小在 receive 里自己数
         .route("/files", post(upload))
         .route("/files/{id}", get(file))
+        .route("/settings", patch(update_settings))
         .route("/projects", post(create_project))
         .route("/projects/{key}", patch(update_project).delete(delete_project))
         .route("/boards", post(create_board))
@@ -451,9 +459,12 @@ pub fn router(state: AppState, cfg: &Config) -> Router {
         .layer(axum::middleware::from_fn_with_state(state.clone(), auth::guard))
         // 响应压缩（gzip / br，按请求的 Accept-Encoding）：白板快照、工作区这类 JSON 几百 KB，压缩后小很多（default/main#504）。
         // 只压 /api：界面的静态文件照原样返回。默认规则跳过 SSE（/api/stream 的推送不被缓冲）、图片和很小的响应；
-        // 附件里的 ZIP、PDF 本来就压过，再压只费 CPU、还会变大（#791）
+        // 附件里的 ZIP、PDF、视频本来就压过，再压只费 CPU、还会变大（#791），视频压了还不能分段取
         .layer(CompressionLayer::new().compress_when(
-            DefaultPredicate::new().and(NotForContentType::const_new("application/zip")).and(NotForContentType::const_new("application/pdf")),
+            DefaultPredicate::new()
+                .and(NotForContentType::const_new("application/zip"))
+                .and(NotForContentType::const_new("application/pdf"))
+                .and(NotForContentType::const_new("video/")),
         ));
 
     let mut app = Router::new()
@@ -625,12 +636,12 @@ async fn health(State(s): State<AppState>) -> Json<Value> {
         Auth::Local => "local",
         Auth::GitHub(_) => "github",
     };
-    Json(json!({ "ok": true, "version": VERSION, "commit": COMMIT, "mode": mode, "ui": web_embedded(), "maxFileBytes": s.0.max_file }))
+    Json(json!({ "ok": true, "version": VERSION, "commit": COMMIT, "mode": mode, "ui": web_embedded(), "maxFileBytes": s.max_file() }))
 }
 
 async fn workspace(State(s): State<AppState>, Extension(caller): Extension<Caller>) -> ApiResult<Workspace> {
     let mut ws = s.db(|st| st.read(|r| r.workspace(now_ms()))).await?;
-    ws.max_file_bytes = Some(s.0.max_file as u64);
+    ws.max_file_bytes = Some(s.max_file() as u64);
     if matches!(caller, Caller::Agent { .. }) {
         // 机器对话只给登录后的界面看（消息里可能有不想给 agent 看的东西）
         ws.chats.clear();
@@ -951,7 +962,7 @@ async fn upload(
     let mut body = Upload { stream: body.into_data_stream(), seen: 0 };
     let out = save_upload(&s, caller, client_of(&h), q, size, &mut body).await;
     if out.is_err() {
-        body.discard(size, s.0.max_file as u64 + UPLOAD_SLACK).await;
+        body.discard(size, s.max_file() as u64 + UPLOAD_SLACK).await;
     }
     Ok(Json(out?))
 }
@@ -1001,7 +1012,7 @@ async fn save_upload(s: &AppState, caller: Caller, client: Option<String>, q: Up
             (Actor::agent(name), Origin::cli())
         }
     };
-    let max = s.0.max_file;
+    let max = s.max_file();
     let (name, _, _) = board_core::files::check_name(&q.name)?;
     if let Some(n) = size {
         board_core::files::check_size(&name, n, max)?;
@@ -1051,12 +1062,66 @@ fn pct(s: &str) -> String {
         .collect()
 }
 
+/// `PATCH /api/settings {maxFileMb}`：改全局设置（只有人能改；访问令牌调不到这个接口）。单个附件的大小上限马上生效，不用重启；
+/// 改过之后以它为准，不再看 `BOARD_MAX_FILE_MB`
+async fn update_settings(State(s): State<AppState>, h: HeaderMap, Json(v): Json<Value>) -> ApiResult<Value> {
+    #[derive(Deserialize)]
+    struct Body {
+        #[serde(rename = "maxFileMb")]
+        max_file_mb: u64,
+    }
+    let b: Body = parse(v)?;
+    let client = client_of(&h);
+    let inner = s.0.clone();
+    let max = s
+        .db(move |st| {
+            let max = st.write(now_ms(), Origin::ui(client), |w| w.set_max_file_mb(b.max_file_mb))?;
+            inner.max_file.store(max, std::sync::atomic::Ordering::Relaxed);
+            Ok(max)
+        })
+        .await?;
+    s.poke();
+    Ok(Json(json!({ "maxFileBytes": max })))
+}
+
 /// 下载时一次读这么多
 const FILE_CHUNK: u64 = 256 * 1024;
 
-/// `GET /api/files/{id}`：图片直接显示，其他文件下载。内容不会变，可以长期缓存；边读边发，不把整个文件读进内存（#791）。
-/// nosniff + sandbox，任何附件都不会被当成网页执行
-async fn file(State(s): State<AppState>, Path(id): Path<i64>) -> std::result::Result<Response, ApiError> {
+/// 请求要文件的哪一段
+#[derive(Debug, PartialEq)]
+enum Span {
+    All,
+    /// 从第几个字节开始、多少字节
+    Part(u64, u64),
+    /// 起点超出了文件：416
+    Outside,
+}
+
+/// 解析 `Range`（RFC 9110 §14）：视频播放器靠它拖进度，Safari 不支持分段就不播。只认一段；几段的、写得不对的当没写，返回整个文件
+fn span_of(range: Option<&str>, len: u64) -> Span {
+    let Some((from, to)) = range.and_then(|r| r.trim().strip_prefix("bytes=")).and_then(|r| r.split_once('-')) else { return Span::All };
+    let (from, to) = (from.trim(), to.trim());
+    let digits = |s: &str| s.bytes().all(|b| b.is_ascii_digit()).then(|| s.parse::<u64>().ok()).flatten();
+    match (from.is_empty(), to.is_empty()) {
+        // 最后几个字节
+        (true, false) => match digits(to) {
+            Some(n) if n > 0 && len > 0 => Span::Part(len - n.min(len), n.min(len)),
+            Some(_) => Span::Outside,
+            None => Span::All,
+        },
+        (false, open) => match (digits(from), if open { Some(u64::MAX) } else { digits(to) }) {
+            (Some(a), Some(b)) if a > b => Span::All,
+            (Some(a), Some(_)) if a >= len => Span::Outside,
+            (Some(a), Some(b)) => Span::Part(a, b.min(len - 1) - a + 1),
+            _ => Span::All,
+        },
+        (true, true) => Span::All,
+    }
+}
+
+/// `GET /api/files/{id}`：图片、视频直接显示，其他文件下载。内容不会变，可以长期缓存；边读边发，不把整个文件读进内存（#791）。
+/// 支持只取一段（`Range`，见 [`span_of`]）。nosniff + sandbox，任何附件都不会被当成网页执行
+async fn file(State(s): State<AppState>, Path(id): Path<i64>, h: HeaderMap) -> std::result::Result<Response, ApiError> {
     let not_found = || BoardError::new(ErrorCode::NotFound, format!("附件 {id} 不存在"));
     let (a, _, path) = s.db(move |st| st.attachment(id)).await?.ok_or_else(not_found)?;
     // 只有记录或文件确实不存在才是 404：读不了（权限、磁盘、路径损坏）、读取线程异常都是 500，
@@ -1082,32 +1147,49 @@ async fn file(State(s): State<AppState>, Path(id): Path<i64>) -> std::result::Re
             return Err(ApiError(BoardError::new(ErrorCode::Internal, format!("读取附件 {id} 失败：{e}"))));
         }
     };
+    // 我们不发 ETag、Last-Modified，带着 If-Range 来的对不上任何版本，按规定返回整个文件
+    let range = if h.contains_key(header::IF_RANGE) { None } else { h.get(header::RANGE).and_then(|v| v.to_str().ok()) };
+    let (status, start, size) = match span_of(range, len) {
+        Span::All => (StatusCode::OK, 0, len),
+        Span::Part(start, size) => (StatusCode::PARTIAL_CONTENT, start, size),
+        Span::Outside => return Ok((StatusCode::RANGE_NOT_SATISFIABLE, [(header::CONTENT_RANGE, format!("bytes */{len}"))]).into_response()),
+    };
     // 已经开始发了才读失败：状态码改不了，记日志、断开连接，对方按 Content-Length 知道没收完
-    let body = Body::from_stream(futures_util::stream::try_unfold(f, move |f| async move {
+    let body = Body::from_stream(futures_util::stream::try_unfold((f, start, size), move |(mut f, at, left)| async move {
         let read = move || {
-            use std::io::Read;
-            let mut buf = Vec::with_capacity(FILE_CHUNK as usize);
-            (&f).take(FILE_CHUNK).read_to_end(&mut buf)?;
-            Ok((!buf.is_empty()).then(|| (axum::body::Bytes::from(buf), f)))
+            use std::io::{Read, Seek, SeekFrom};
+            let mut buf = Vec::with_capacity(FILE_CHUNK.min(left) as usize);
+            f.seek(SeekFrom::Start(at))?;
+            (&f).take(FILE_CHUNK.min(left)).read_to_end(&mut buf)?;
+            let n = buf.len() as u64;
+            Ok((n > 0).then(|| (axum::body::Bytes::from(buf), (f, at + n, left - n))))
         };
         tokio::task::spawn_blocking(read)
             .await
             .unwrap_or_else(|e| Err(std::io::Error::other(e)))
             .inspect_err(|e| tracing::error!(attachment = id, error = %e, "读取附件中途失败"))
     }));
-    let disposition = format!("{}; filename*=UTF-8''{}", if a.image { "inline" } else { "attachment" }, pct(&a.name));
-    Ok((
+    let inline = a.image || a.mime.starts_with("video/");
+    let disposition = format!("{}; filename*=UTF-8''{}", if inline { "inline" } else { "attachment" }, pct(&a.name));
+    let mut res = (
+        status,
         [
             (header::CONTENT_TYPE, a.mime),
-            (header::CONTENT_LENGTH, len.to_string()),
+            (header::CONTENT_LENGTH, size.to_string()),
+            (header::ACCEPT_RANGES, "bytes".into()),
             (header::CONTENT_DISPOSITION, disposition),
             (header::CACHE_CONTROL, "private, max-age=31536000, immutable".into()),
             (header::X_CONTENT_TYPE_OPTIONS, "nosniff".into()),
-            (header::CONTENT_SECURITY_POLICY, "default-src 'none'; img-src 'self'; style-src 'unsafe-inline'; sandbox".into()),
+            (header::CONTENT_SECURITY_POLICY, "default-src 'none'; img-src 'self'; media-src 'self'; style-src 'unsafe-inline'; sandbox".into()),
         ],
         body,
     )
-        .into_response())
+        .into_response();
+    if status == StatusCode::PARTIAL_CONTENT {
+        let v = format!("bytes {start}-{}/{len}", start + size - 1);
+        res.headers_mut().insert(header::CONTENT_RANGE, v.parse().expect("只有数字和 ASCII"));
+    }
+    Ok(res)
 }
 
 /* ------------------------------ 项目 / 白板 / 标签 ------------------------------ */
@@ -1771,6 +1853,19 @@ mod tests {
         assert_eq!(response_level(&failed), tracing::Level::INFO, "失败的心跳仍要记 INFO");
         let plain = axum::response::Response::new(Body::empty());
         assert_eq!(response_level(&plain), tracing::Level::INFO, "其他请求保持 INFO");
+    }
+
+    #[test]
+    fn range_spans() {
+        use super::{span_of, Span::*};
+        let of = |r: &str| span_of(Some(r), 100);
+        assert_eq!(span_of(None, 100), All);
+        assert_eq!((of("bytes=0-"), of("bytes=0-1"), of("bytes=90-500")), (Part(0, 100), Part(0, 2), Part(90, 10)));
+        assert_eq!((of("bytes=99-99"), of("bytes=-10"), of("bytes=-500")), (Part(99, 1), Part(90, 10), Part(0, 100)));
+        assert_eq!((of("bytes=100-"), of("bytes=-0")), (Outside, Outside));
+        for bad in ["bytes=", "bytes=-", "bytes=5-2", "bytes=a-b", "bytes=+1-2", "bytes=0-1,5-6", "items=0-1", "0-1"] {
+            assert_eq!(of(bad), All, "{bad}");
+        }
     }
 
     /// 页面的 CSP：脚本只能来自同源文件，不能 eval、不能内联；图片和请求不能发到外站（GitHub 头像、桌面端 IPC 除外）

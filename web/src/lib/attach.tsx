@@ -1,7 +1,7 @@
 /* ==========================================================================
    附件上传（PRD §5）：描述、评论的输入框里粘贴截图、拖入文件、点按钮选文件
    - 上传时先在光标处插入占位文字，完成后换成 Markdown（图片 ![名](地址)，文件 [名](地址)）
-   - 失败时去掉占位并提示；类型、大小先在本地检查，服务端会再检查一次。大小上限是服务端配置的（工作区的 maxFileBytes）
+   - 失败时去掉占位并提示；类型、大小先在本地检查，服务端会再检查一次。大小上限在「设置 → 附件」里改（工作区的 maxFileBytes）
    - 新建弹窗里还没有卡片：先上传，新建时服务端按描述里的引用把附件归到这张卡片
    ========================================================================== */
 import { useRef, useState, type ClipboardEvent, type Dispatch, type DragEvent, type RefObject, type SetStateAction } from 'react';
@@ -10,8 +10,8 @@ import { toast, toastError } from '../store/ui';
 import { api } from './api';
 import { autosize } from './util';
 
-export const ACCEPT = '.png,.jpg,.jpeg,.gif,.webp,.pdf,.txt,.log,.md,.markdown,.json,.csv,.zip';
-const EXT = /\.(png|jpe?g|gif|webp|pdf|txt|log|md|markdown|json|csv|zip)$/i;
+export const ACCEPT = '.png,.jpg,.jpeg,.gif,.webp,.mp4,.mov,.webm,.pdf,.txt,.log,.md,.markdown,.json,.csv,.zip';
+const EXT = /\.(png|jpe?g|gif|webp|mp4|mov|webm|pdf|txt|log|md|markdown|json|csv|zip)$/i;
 const IMAGE_EXT: Record<string, string> = { 'image/png': 'png', 'image/jpeg': 'jpg', 'image/gif': 'gif', 'image/webp': 'webp' };
 
 export function fileSize(n: number) {
@@ -20,7 +20,7 @@ export function fileSize(n: number) {
   return `${(n / 1048576).toFixed(1)} MB`;
 }
 
-/** 附件上限写成整数 MB（服务端按整数 MB 配置） */
+/** 附件上限写成整数 MB（服务端按整数 MB 存） */
 const limitText = (max: number) => `${Math.floor(max / 1048576)} MB`;
 
 /** 把上传占位换成附件链接；失败（md 为空）时连同占位所在的换行一起去掉。
@@ -103,7 +103,7 @@ export function useAttach(o: Opts) {
       toast({
         type: 'error',
         title: '不支持这种文件',
-        text: `${bad.map(f => f.name || '（没有名字）').join('、')}。支持 PNG、JPEG、GIF、WebP 图片，PDF、TXT、Markdown、日志、JSON、CSV、ZIP。`,
+        text: `${bad.map(f => f.name || '（没有名字）').join('、')}。支持 PNG、JPEG、GIF、WebP 图片，MP4、MOV、WebM 视频，PDF、TXT、Markdown、日志、JSON、CSV、ZIP。`,
       });
     const max = useData.getState().ws?.maxFileBytes;
     const big = max == null ? [] : files.filter(f => EXT.test(f.name) && f.size > max);

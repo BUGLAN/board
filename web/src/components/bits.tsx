@@ -437,6 +437,11 @@ export function Markdown({ src, className, repo, links = true }: { src: string; 
     <div
       className={cx('md', className)}
       dangerouslySetInnerHTML={{ __html: html }}
+      // 视频放不了（浏览器解不了这种编码、附件读不到）：播放器换成一句话，下面的文件名照样能下载
+      onErrorCapture={e => {
+        const t = e.target as HTMLElement;
+        if (t.tagName === 'VIDEO') t.closest('.md-video')?.classList.add('bad');
+      }}
       onClick={e => {
         const t = e.target as HTMLElement;
         // 卡片编号：在当前窗口打开那张卡片（不开新标签；桌面端也不交给系统浏览器）

@@ -1,5 +1,5 @@
 /* ==========================================================================
-   设置 Tab（PRD §10.6）：账号 / 外观 / 桌面端更新 / 快捷键（agent 的接入、访问令牌在 Agent tab；让这台电脑接任务在机器 Tab「添加机器」）
+   设置 Tab（PRD §10.6）：账号 / 外观 / 附件 / 桌面端更新 / 快捷键（agent 的接入、访问令牌在 Agent tab；让这台电脑接任务在机器 Tab「添加机器」）
    侧栏是目录，点击跳到对应部分；滚动时目录跟随
    ========================================================================== */
 import { useEffect, useRef, useState, type FormEvent } from 'react';
@@ -9,10 +9,11 @@ import {
   type Density, type LocalHost, type Motion, type ServerInfo, type ThemePref,
 } from '../lib/platform';
 import { serverConfirmText } from '../lib/localHost';
-import { accel, cx, pref, reduceMotion } from '../lib/util';
+import { accel, cx, isImeKey, pref, reduceMotion } from '../lib/util';
 import { logout, useAuth } from '../store/auth';
+import { maxFilePatch, saveSetting, useData } from '../store/data';
 import { confirm, useUI } from '../store/ui';
-import { Segmented, SetRow as Row } from './bits';
+import { InfoTip, Segmented, SetRow as Row, Sync, useSync } from './bits';
 import { Icon } from './Icon';
 import { SECTIONS, useSpy } from './SettingsNav';
 import { UpdateCard } from './update-card';
@@ -159,6 +160,74 @@ function SwitchServer() {
   );
 }
 
+/* ---------------- 附件 ---------------- */
+
+/** 上限能设成多少（MB），和服务端一样（board-core/src/files.rs 的 MAX_MB_RANGE） */
+const FILE_MB = { min: 10, max: 10240 };
+
+/** 单个附件的大小上限：存在服务端，所有人、board 命令行都按它检查，保存后马上生效。失焦或回车保存，Esc 取消这一次输入 */
+function MaxFile() {
+  const bytes = useData(s => s.ws?.maxFileBytes);
+  const saved = bytes == null ? '' : String(Math.floor(bytes / 1048576));
+  const [draft, setDraft] = useState<string | null>(null);
+  const { sync, track } = useSync();
+  const cancelled = useRef(false);
+  const v = draft ?? saved;
+  const n = /^\d+$/.test(v.trim()) ? Number(v) : NaN;
+  const bad = draft != null && !(n >= FILE_MB.min && n <= FILE_MB.max);
+  const commit = () => {
+    if (cancelled.current || draft == null || String(n) === saved) {
+      cancelled.current = false;
+      return setDraft(null);
+    }
+    // 不合规的不存，输入留在框里、标红
+    if (bad) return;
+    setDraft(null);
+    const done = saveSetting('settings:max-file', maxFilePatch(n), () => api.updateSettings({ maxFileMb: n }));
+    // 没存上时把输入放回框里（期间又改过的不动）
+    done.catch(() => setDraft(d => d ?? String(n)));
+    track('max', done);
+  };
+  return (
+    <div className="set-row">
+      <div className="set-label">
+        <b>
+          单个附件上限
+          <InfoTip text="网页和 board 命令行都按它检查，已经上传的不受影响。前面有 nginx 之类的反向代理时，它的请求体上限要比这个大 1 MB 以上" />
+        </b>
+        <span id="max-file-hint" className={cx(bad && 'bad')}>
+          {FILE_MB.min}–{FILE_MB.max} MB
+        </span>
+      </div>
+      <div className="set-control hp-ctl set-num">
+        <Sync s={sync.max} />
+        <input
+          className="input mono"
+          inputMode="numeric"
+          autoComplete="off"
+          aria-label="单个附件上限（MB）"
+          aria-describedby="max-file-hint"
+          aria-invalid={bad}
+          maxLength={5}
+          value={v}
+          disabled={bytes == null}
+          onChange={e => setDraft(e.target.value)}
+          onBlur={commit}
+          onKeyDown={e => {
+            if (isImeKey(e)) return;
+            if (e.key === 'Enter') e.currentTarget.blur();
+            if (e.key === 'Escape') {
+              cancelled.current = true;
+              e.currentTarget.blur();
+            }
+          }}
+        />
+        <span>MB</span>
+      </div>
+    </div>
+  );
+}
+
 /** 换主题时整页一起淡过去（styles/settings.css「换主题」）：各元素自己的颜色过渡时长不一，逐个变会花一下，
     这段时间用 data-theming 停掉它们。系统的 WebView 太旧没有 startViewTransition、或者减弱动效时直接换 */
 let fading: ViewTransition | null = null;
@@ -293,10 +362,17 @@ export function SettingsPage() {
           </Row>
         </section>
 
+        <section className="set-card lx-beam" id="set-files" style={{ ['--i' as string]: 3 }}>
+          <h2>
+            <Icon name="clip" />
+            附件
+          </h2>
+          <MaxFile />
+        </section>
 
         {/* 桌面端更新：单写在一张卡里；网页上（不在桌面端外壳里）不画这一块（default/main#750） */}
         {showUpdate && (
-        <section className="set-card lx-beam" id="set-update" style={{ ['--i' as string]: 3 }}>
+        <section className="set-card lx-beam" id="set-update" style={{ ['--i' as string]: 4 }}>
           <h2>
             <Icon name="renew" />
             桌面端更新
@@ -310,7 +386,7 @@ export function SettingsPage() {
         </section>
         )}
 
-        <section className="set-card lx-beam" id="set-shortcuts" style={{ ['--i' as string]: showUpdate ? 4 : 3 }}>
+        <section className="set-card lx-beam" id="set-shortcuts" style={{ ['--i' as string]: showUpdate ? 5 : 4 }}>
           <h2>
             <Icon name="keyboard" />
             快捷键

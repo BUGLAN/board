@@ -1,8 +1,9 @@
-//! 卡片附件：图片和常见文件（PRD §5）。
+//! 卡片附件：图片、视频和常见文件（PRD §5）。
 //!
 //! - 文件内容放在数据库旁边的 `files/` 目录，以 SHA-256 命名（内容相同只存一份，写入后不再改动）；
 //!   `attachments` 表记录所属白板、卡片、文件名、类型、大小、上传者
-//! - 单个文件不超过服务端配置的上限（`BOARD_MAX_FILE_MB`，默认 [`DEFAULT_MAX_BYTES`]）；只接受 [`kind_of`] 里的类型，图片会核对文件头
+//! - 单个文件不超过上限：人在设置页改的（[`W::set_max_file_mb`]，存在 `meta`），没改过时用服务端启动时的配置
+//!   （`BOARD_MAX_FILE_MB`，默认 [`DEFAULT_MAX_BYTES`]）；只接受 [`kind_of`] 里的类型，图片、视频会核对文件头
 //! - 界面新建卡片时先上传、后建卡片：这时附件还没有卡片（`card` 为空），新建、编辑描述、评论时
 //!   文字里引用到的 `/api/files/<id>` 归到这张卡片；24 小时后仍没有卡片、也没被白板说明引用的附件被清理
 //! - 删除卡片（或白板、项目）时附件记录一起删除，不再被引用的文件由清理收走
@@ -25,10 +26,14 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 
-/// 单个附件的大小上限的默认值：100 MB。服务端用 `--max-file-mb` / `BOARD_MAX_FILE_MB` 改
+/// 单个附件的大小上限的默认值：100 MB。服务端用 `--max-file-mb` / `BOARD_MAX_FILE_MB` 改，人在设置页改过之后以设置页为准
 pub const DEFAULT_MAX_BYTES: usize = 100 * 1024 * 1024;
+/// 上限能设成多少（整数 MB）：设置页、启动参数、环境变量一样
+pub const MAX_MB_RANGE: std::ops::RangeInclusive<u64> = 10..=10240;
+/// 设置页改过的上限存在 `meta` 的这一项里（整数 MB）；没有这一项 = 没改过
+const MAX_MB_KEY: &str = "max_file_mb";
 /// 允许的类型（错误提示里用）
-pub const ALLOWED: &str = "PNG、JPEG、GIF、WebP 图片，PDF、TXT、Markdown、日志、JSON、CSV、ZIP";
+pub const ALLOWED: &str = "PNG、JPEG、GIF、WebP 图片，MP4、MOV、WebM 视频，PDF、TXT、Markdown、日志、JSON、CSV、ZIP";
 /// 没有归到卡片的附件保留多久
 const UNBOUND_KEEP_MS: i64 = 24 * 3600 * 1000;
 /// 目录里没有记录的文件（包括中断留下的临时文件）多久后清理。正在上传的文件靠预约保护（[`FileStore`]），这只是兜底
@@ -59,6 +64,9 @@ pub fn kind_of(name: &str) -> Option<(&'static str, bool)> {
         "jpg" | "jpeg" => ("image/jpeg", true),
         "gif" => ("image/gif", true),
         "webp" => ("image/webp", true),
+        "mp4" => ("video/mp4", false),
+        "mov" => ("video/quicktime", false),
+        "webm" => ("video/webm", false),
         "pdf" => ("application/pdf", false),
         "txt" | "log" => ("text/plain; charset=utf-8", false),
         "md" | "markdown" => ("text/markdown; charset=utf-8", false),
@@ -72,13 +80,17 @@ pub fn kind_of(name: &str) -> Option<(&'static str, bool)> {
 /// 核对类型要看的开头字节数（[`magic_ok`] 里最长的是 WebP 的 12 字节）
 pub const HEAD: usize = 12;
 
-/// 文件头和扩展名对得上（图片、PDF、ZIP）；文本类不检查。`b` 是开头 [`HEAD`] 个字节（文件不够长时是全部）
+/// 文件头和扩展名对得上（图片、视频、PDF、ZIP）；文本类不检查。`b` 是开头 [`HEAD`] 个字节（文件不够长时是全部）
 fn magic_ok(mime: &str, b: &[u8]) -> bool {
     match mime {
         "image/png" => b.starts_with(b"\x89PNG\r\n\x1a\n"),
         "image/jpeg" => b.starts_with(&[0xFF, 0xD8, 0xFF]),
         "image/gif" => b.starts_with(b"GIF87a") || b.starts_with(b"GIF89a"),
         "image/webp" => b.len() >= 12 && &b[..4] == b"RIFF" && &b[8..12] == b"WEBP",
+        // 第一个 box 的类型在第 5–8 字节；老的 MOV 没有 ftyp，直接从 moov、mdat 或者占位的 box 开始
+        "video/mp4" => b.get(4..8) == Some(b"ftyp"),
+        "video/quicktime" => matches!(b.get(4..8), Some(b"ftyp" | b"moov" | b"mdat" | b"wide" | b"free" | b"skip")),
+        "video/webm" => b.starts_with(&[0x1A, 0x45, 0xDF, 0xA3]),
         "application/pdf" => b.starts_with(b"%PDF"),
         "application/zip" => b.starts_with(b"PK\x03\x04") || b.starts_with(b"PK\x05\x06"),
         _ => true,
@@ -763,7 +775,25 @@ pub(crate) fn attachments_of(conn: &Connection, board: i64, card: i64) -> Result
     Ok(rows.collect::<std::result::Result<_, _>>()?)
 }
 
+impl R<'_> {
+    /// 人在设置页改过的附件上限（字节）；没改过是空的，用服务端启动时的配置
+    pub fn max_file(&self) -> Result<Option<usize>> {
+        let mb: Option<i64> = self.conn.query_row("SELECT value FROM meta WHERE key = ?1", [MAX_MB_KEY], |r| r.get(0)).optional()?;
+        Ok(mb.map(|n| n as usize * 1024 * 1024))
+    }
+}
+
 impl W<'_> {
+    /// 改单个附件的大小上限（整数 MB）。只管之后的上传，已经传上来的不动。返回字节数
+    pub fn set_max_file_mb(&mut self, mb: u64) -> Result<usize> {
+        if !MAX_MB_RANGE.contains(&mb) {
+            return Err(BoardError::usage(format!("单个附件上限需要 {}–{} 的整数（单位 MB）", MAX_MB_RANGE.start(), MAX_MB_RANGE.end())));
+        }
+        self.tx.execute("INSERT INTO meta (key, value) VALUES (?1, ?2) ON CONFLICT(key) DO UPDATE SET value = ?2", params![MAX_MB_KEY, mb as i64])?;
+        self.changed = true;
+        Ok(mb as usize * 1024 * 1024)
+    }
+
     /// 文字里引用到的、同一块白板上还没归到卡片的附件，归到这张卡片；
     /// 白板说明和定时建卡模板引用着的附件不归（它们不属于卡片）
     pub(crate) fn bind_attachments(&mut self, board: i64, card: i64, text: &str) -> Result<()> {
@@ -795,6 +825,7 @@ mod tests {
     fn kinds_and_names() {
         assert_eq!(kind_of("a.PNG"), Some(("image/png", true)));
         assert_eq!(kind_of("log.txt").map(|k| k.1), Some(false));
+        assert_eq!(["a.mp4", "a.MOV", "a.webm"].map(|n| kind_of(n).map(|k| k.0)), [Some("video/mp4"), Some("video/quicktime"), Some("video/webm")]);
         assert_eq!(kind_of("x.svg"), None);
         assert_eq!(kind_of("x.html"), None);
         assert_eq!(kind_of("noext"), None);
@@ -815,6 +846,13 @@ mod tests {
         assert!(!magic_ok("image/png", b"<html>"));
         assert!(magic_ok("image/webp", b"RIFF\0\0\0\0WEBPVP8 "));
         assert!(magic_ok("text/plain; charset=utf-8", b"anything"));
+        assert!(magic_ok("video/mp4", b"\0\0\0\x20ftypisom"));
+        assert!(magic_ok("video/quicktime", b"\0\0\0\x14ftypqt  "));
+        assert!(magic_ok("video/quicktime", b"\0\0\0\x08wide\0\0\0\0"));
+        assert!(magic_ok("video/webm", b"\x1A\x45\xDF\xA3\x9F\x42\x86\x81"));
+        assert!(!magic_ok("video/mp4", b"<html><body>"));
+        assert!(!magic_ok("video/mp4", b"abc"), "不够 8 个字节");
+        assert!(!magic_ok("video/webm", b"\0\0\0\x20ftypisom"));
     }
 
     #[cfg(unix)]

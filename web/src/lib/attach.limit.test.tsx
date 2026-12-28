@@ -1,4 +1,4 @@
-/* 附件上限（default/main#790）：服务端配置，界面从工作区的 maxFileBytes 读 */
+/* 附件上限（default/main#790）：存在服务端，界面从工作区的 maxFileBytes 读 */
 import { act, createRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -65,6 +65,13 @@ describe('附件上限', () => {
     expect(title()).toBe('附件（≤ 2 MB）');
     await drop(sized('a.zip', 3 * MB));
     expect(api.upload).not.toHaveBeenCalled();
+  });
+
+  it('视频能上传；别的类型照样拒绝', async () => {
+    render(100 * MB);
+    await drop(sized('录屏.mp4', MB), sized('IMG_1.MOV', MB), sized('a.webm', MB), sized('a.exe', MB));
+    expect(vi.mocked(api.upload).mock.calls.map(c => c[2].name)).toEqual(['录屏.mp4', 'IMG_1.MOV', 'a.webm']);
+    expect(useUI.getState().toasts.map(t => t.title)).toEqual(['不支持这种文件']);
   });
 
   it('旧服务端没给上限：不在本地猜，交给服务端检查', async () => {

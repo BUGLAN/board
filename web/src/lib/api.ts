@@ -327,6 +327,8 @@ export const api = {
     maxRun?: number;
     idleRun?: number;
   }) => req<Sched>('PATCH', '/api/sched', patch),
+  /** 改全局设置：单个附件的大小上限（整数 MB），马上生效 */
+  updateSettings: (patch: { maxFileMb: number }) => req<{ maxFileBytes: number }>('PATCH', '/api/settings', patch),
   /** 这台机器最近 50 个结束的派发 */
   hostRecent: (name: string) => req<Dispatch[]>('GET', `/api/hosts/${q(name)}/recent`).then(normDispatches),
   /** host 是空的 = 任意机器：服务端在能接的机器里挑空位最多的一台 */

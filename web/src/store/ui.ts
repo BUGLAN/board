@@ -156,6 +156,8 @@ interface UIState {
   image: { list: ImageRef[]; index: number } | null;
   /** 查看文本类附件（default/main#287）：链接、文件名 */
   textFile: { url: string; name: string } | null;
+  /** 正在播放的视频附件（附件列表点开的） */
+  video: { url: string; name: string } | null;
   /** 打开的白板设置（居中弹窗）：白板路径；focus 是要定位到的状态（点状态块标题上的排序标记打开时） */
   boardSettings: { path: string; focus?: string } | null;
   /** 打开的项目设置（居中弹窗）：项目标识 */
@@ -211,6 +213,7 @@ export const useUI = create<UIState>(() => ({
   reject: null,
   image: null,
   textFile: null,
+  video: null,
   boardSettings: null,
   projectSettings: null,
   cardCrons: null,
@@ -297,6 +300,9 @@ export const closeImage = () => set({ image: null });
 /** 在界面里查看文本类附件（lib/textFile 判断哪些算），不下载 */
 export const openTextFile = (url: string, name: string) => set({ textFile: { url, name } });
 export const closeTextFile = () => set({ textFile: null });
+/** 播放视频附件（lib/videoFile 判断哪些算） */
+export const openVideo = (url: string, name: string) => set({ video: { url, name } });
+export const closeVideo = () => set({ video: null });
 export const openPalette = (prefill = '') => set({ palette: { open: true, prefill } });
 export const closePalette = () => set(s => ({ palette: { ...s.palette, open: false } }));
 
@@ -379,7 +385,7 @@ export const openCopy = (card: number | null) => set({ copyOf: card });
 export function overlayOpen() {
   const s = get();
   return !!(
-    s.confirm || s.form || s.labelsOf || s.picker || s.ctx || s.palette.open || s.switcher || s.creator.open || s.image || s.textFile || s.host ||
+    s.confirm || s.form || s.labelsOf || s.picker || s.ctx || s.palette.open || s.switcher || s.creator.open || s.image || s.textFile || s.video || s.host ||
     s.dispatchOf != null || s.copyOf != null || s.boardSettings || s.projectSettings || s.cardCrons || s.session || s.review != null || s.boardSheet
   );
 }

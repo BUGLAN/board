@@ -206,3 +206,19 @@ describe('markdown 按白板的仓库地址生成链接（PRD §4）', () => {
     expect(d.textContent).toContain('提交：abc1234g');
   });
 });
+
+describe('视频附件', () => {
+  it('链接画成播放器，不自动播放；文件名留着能下载', () => {
+    const d = dom(markdown('看 [录屏 1.mp4](/api/files/9)'));
+    const v = d.querySelector('.md-video > video')!;
+    expect(v.getAttribute('src')).toBe('/api/files/9#t=0.001');
+    expect(['controls', 'playsinline', 'autoplay'].map(k => v.hasAttribute(k))).toEqual([true, true, false]);
+    const a = d.querySelector('.md-video > a.file-link')!;
+    expect([a.getAttribute('href'), a.getAttribute('download')]).toEqual(['/api/files/9', '录屏 1.mp4']);
+  });
+
+  it('外站的视频链接、正文里自己写的 <video> 不画成播放器', () => {
+    const d = dom(markdown('[a.mp4](https://evil.example/a.mp4) <video src="/api/files/9" autoplay></video> [日志.txt](/api/files/3)'));
+    expect(d.querySelector('video')).toBeNull();
+  });
+});

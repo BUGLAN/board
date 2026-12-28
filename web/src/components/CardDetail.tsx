@@ -16,8 +16,9 @@ import { backTo, BEAT_MISSES, BEAT_MS, boardFlow, timing } from '../lib/schema';
 import type { Activity, Attachment, Card, CardDetail as Detail } from '../lib/types';
 import { accel, BACK_KEY, actorName, agentColor, agentInk, ago, autosize, clock, commentPlaceholder, copyText, cx, dateTime, FWD_KEY, hhmm, isImeKey, isMac, isMobile, replay, since } from '../lib/util';
 import { addLabel, canCardBack, canCardFwd, closeDetail, editCard, exec, isSettled, movePatch, omittedIn, openDetail, removeComment, removeLabel, sendComment, serverNow, useCardBusy, useCurrent, useData, useOnline, useSending } from '../store/data';
-import { closeCtx, confirm, openCopy, openCtx, openDispatch, openImage, openPicker, openTextFile, overlayOpen, toast, toastError, useUI } from '../store/ui';
+import { closeCtx, confirm, openCopy, openCtx, openDispatch, openImage, openPicker, openTextFile, openVideo, overlayOpen, toast, toastError, useUI } from '../store/ui';
 import { isTextFile } from '../lib/textFile';
+import { isVideoFile } from '../lib/videoFile';
 import { ActorAvatar, AgentAvatar, Avatar, DescTabs, LabelChip, Markdown, Tip, useNow } from './bits';
 import { RunPill } from './Card';
 import { Skeleton, SkeletonText } from './Skeleton';
@@ -188,6 +189,8 @@ function Body({ card: c, on, loading, error }: { card: Detail; on: boolean; load
       }
       if (mod || e.altKey) return;
       if (typing) return;
+      // 焦点在播放器上时，方向键是它的快进、音量
+      if (t.closest?.('video') && e.key.startsWith('Arrow')) return;
       // 菜单（「移动到」、右键菜单）、弹窗打开时只作用于它们：名单和全局快捷键共用 overlayOpen
       if (overlayOpen()) return;
       const k = e.key.toLowerCase();
@@ -657,50 +660,58 @@ export function TitleEditor({ card: c, locked, busy }: { card: Card; locked: boo
   );
 }
 
-/** 卡片的全部附件：图片缩略图点开放大，文本类文件点开查看（default/main#287），其余文件点击下载 */
+/** 卡片的全部附件：图片缩略图点开放大，视频点开播放，文本类文件点开查看（default/main#287），其余文件点击下载 */
 function Attachments({ list }: { list: Attachment[] }) {
   // 图片附件可以在放大查看时左右切换
   const images = list.filter(a => a.image).map(a => ({ src: a.url, alt: a.name }));
+  /** 在界面里打开的（视频、文本）；其余是空的，点了下载 */
+  const opener = (a: Attachment) =>
+    isVideoFile(a.name, a.mime) ? { label: `播放 ${a.name}`, icon: 'play' as const, open: () => openVideo(a.url, a.name) }
+    : isTextFile(a.name, a.mime) ? { label: `查看 ${a.name}`, icon: 'file' as const, open: () => openTextFile(a.url, a.name) }
+    : null;
   return (
     <section className="d-section" data-part="files" style={{ ['--i' as string]: 3 }}>
       <div className="d-label">
         附件 <span className="count">{list.length}</span>
       </div>
       <ul className="att-list">
-        {list.map(a => (
-          <li key={a.id}>
-            {a.image ? (
-              <button className="att-thumb" type="button" aria-label={`查看 ${a.name}`} onClick={() => openImage(a.url, a.name, images)}>
-                <img src={a.url} alt="" loading="lazy" />
-              </button>
-            ) : isTextFile(a.name, a.mime) ? (
-              <button className="att-thumb file" type="button" aria-label={`查看 ${a.name}`} onClick={() => openTextFile(a.url, a.name)}>
-                <Icon name="file" />
-              </button>
-            ) : (
-              <span className="att-thumb file">
-                <Icon name="file" />
+        {list.map(a => {
+          const own = a.image ? null : opener(a);
+          return (
+            <li key={a.id}>
+              {a.image ? (
+                <button className="att-thumb" type="button" aria-label={`查看 ${a.name}`} onClick={() => openImage(a.url, a.name, images)}>
+                  <img src={a.url} alt="" loading="lazy" />
+                </button>
+              ) : own ? (
+                <button className="att-thumb file" type="button" aria-label={own.label} onClick={own.open}>
+                  <Icon name={own.icon} />
+                </button>
+              ) : (
+                <span className="att-thumb file">
+                  <Icon name="file" />
+                </span>
+              )}
+              <a
+                className="att-name"
+                href={a.url}
+                download={a.name}
+                title={own?.label ?? `下载 ${a.name}`}
+                onClick={e => {
+                  // 视频、文本类文件在界面里打开；带修饰键时照旧下载
+                  if (!own || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+                  e.preventDefault();
+                  own.open();
+                }}
+              >
+                {a.name}
+              </a>
+              <span className="att-meta">
+                {fileSize(a.size)} · {actorName(a.createdBy)}
               </span>
-            )}
-            <a
-              className="att-name"
-              href={a.url}
-              download={a.name}
-              title={isTextFile(a.name, a.mime) ? `查看 ${a.name}` : `下载 ${a.name}`}
-              onClick={e => {
-                // 文本类文件在界面里查看；带修饰键时照旧下载
-                if (a.image || !isTextFile(a.name, a.mime) || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
-                e.preventDefault();
-                openTextFile(a.url, a.name);
-              }}
-            >
-              {a.name}
-            </a>
-            <span className="att-meta">
-              {fileSize(a.size)} · {actorName(a.createdBy)}
-            </span>
-          </li>
-        ))}
+            </li>
+          );
+        })}
       </ul>
     </section>
   );

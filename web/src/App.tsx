@@ -165,6 +165,7 @@ function BoardApp() {
       s.labelsOf ||
       s.image ||
       s.textFile ||
+      s.video ||
       s.boardSettings ||
       s.projectSettings ||
       s.cardCrons ||

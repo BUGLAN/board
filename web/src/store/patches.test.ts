@@ -521,6 +521,13 @@ describe('boardAutoPatch（白板参不参与自动领取）', () => {
   });
 });
 
+describe('maxFilePatch（单个附件的大小上限）', () => {
+  it('按 MB 换成字节，别的不动；重复执行结果相同', () => {
+    const orig = workspace();
+    expect(twice(D.maxFilePatch(2048).ws!, orig)).toEqual({ ...orig, maxFileBytes: 2048 * 1024 * 1024 });
+  });
+});
+
 describe('officeHiddenPatch（状态在「可视化」的墙上显不显示）', () => {
   it('只改这个状态；重复执行结果相同；状态不在了原样返回', () => {
     const b = twice(D.officeHiddenPatch('rework', true).board!, board());
