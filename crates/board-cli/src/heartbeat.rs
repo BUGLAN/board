@@ -21,8 +21,11 @@
 //!
 //! 同名会话互相干扰（同一台机器上两个会话用了同一个名字）的保护：
 //! - 服务端：agent 级心跳和 final 带着会话标识，和名字最近一次 check 发出的对不上就拒绝（`NAME_TAKEN`）；
-//! - 本机：`start`、`stop`、不带 ID 的 `board beat` 只在 check 这个名字的 agent 进程里生效。名字属于另一个还活着的 agent 进程时
-//!   拒绝（`NAME_TAKEN`，写明是哪个进程），不停它的循环、不发 final；那个进程已经不在了才接管。`--force` 只放开本机这一层。
+//! - 本机：`start`、`stop`、不带 ID 的 `board beat` 只在 check 这个名字的会话里生效。名字属于另一个还活着的会话时
+//!   拒绝（`NAME_TAKEN`，写明是哪个），不停它的循环、不发 final；那个会话的 agent 进程已经不在了才接管。`--force` 只放开本机这一层。
+//!
+//! 「哪个会话」= agent 进程 + 它给的会话号（[`Caller`]）：Codex 桌面版的几个会话共用一个进程，只看进程会把后一个会话当成前一个，
+//! 用上它的名字，结束时停掉它的心跳（default/main#797）。
 
 use crate::backend::Backend;
 use board_core::*;
@@ -70,6 +73,10 @@ impl Proc {
     }
     fn arg(&self) -> String {
         format!("{}:{}", self.pid, self.start)
+    }
+    /// 是同一个进程；启动时间有一边不知道时只比进程号
+    fn same(self, o: Proc) -> bool {
+        self.pid == o.pid && (self.start == 0 || o.start == 0 || self.start == o.start)
     }
 }
 
@@ -156,6 +163,42 @@ pub fn agent_process() -> Option<Proc> {
     None
 }
 
+/// 调用 board 的会话。
+///
+/// 一个 agent 进程通常就是一个会话，但 Codex 桌面版（app-server）一个进程里同时开着几个，要再看它给每条命令带上的会话号
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+struct Caller {
+    /// agent 进程；认不出时为空
+    proc: Option<Proc>,
+    /// agent 自己的会话号（[`agent_session`]）；这个 agent 不给时为空
+    thread: Option<String>,
+}
+
+impl Caller {
+    fn now() -> Caller {
+        Caller { proc: agent_process(), thread: agent_session(|k| std::env::var(k).ok()) }
+    }
+    /// 记录 st 是这个会话 check 的。会话号有一边不知道时（旧版 board 写的记录、不给会话号的 agent）只看进程
+    fn owns(&self, st: &State) -> bool {
+        let same_proc = match (st.agent(), self.proc) {
+            (Some(a), Some(m)) => a.same(m),
+            (None, None) => true,
+            _ => false,
+        };
+        same_proc && !matches!((&st.thread, &self.thread), (Some(a), Some(b)) if a != b)
+    }
+    /// 会话号两边都有、而且一样
+    fn same_thread(&self, st: &State) -> bool {
+        self.thread.is_some() && self.thread == st.thread
+    }
+}
+
+/// Codex 给每条命令带的会话号：`CODEX_SESSION_ID` 是根会话的，子代理和主会话一样；旧版只有 `CODEX_THREAD_ID`，主会话里两个相同。
+/// Claude Code 一个会话一个进程，它的会话号在 /clear 之后会变，不用来认会话
+fn agent_session(env: impl Fn(&str) -> Option<String>) -> Option<String> {
+    ["CODEX_SESSION_ID", "CODEX_THREAD_ID"].iter().find_map(|k| env(k).map(|v| v.trim().to_string()).filter(|v| !v.is_empty()))
+}
+
 /* ------------------------------ 本机状态文件 ------------------------------ */
 
 /// 一个名字在本机的状态：谁 check 的、会话标识、后台循环
@@ -168,6 +211,9 @@ pub struct State {
     /// check 这个名字的 agent 进程（进程号:启动时间）
     #[serde(default)]
     pub agent: Option<String>,
+    /// check 这个名字的会话在 agent 里的会话号（[`Caller::thread`]）：几个会话共用一个 agent 进程时靠它分开
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub thread: Option<String>,
     /// 后台循环（进程号:启动时间）
     #[serde(default)]
     pub heartbeat: Option<String>,
@@ -291,49 +337,67 @@ fn stop_loop(st: &mut State) -> Result<()> {
     Ok(())
 }
 
-/// 名字属于本机另一个还活着的 agent 进程：返回那个进程（me 是调用方自己的 agent 进程）
-fn foreign(st: &State, me: Option<Proc>) -> Option<Proc> {
-    let other = st.agent()?;
-    if me.is_some_and(|m| m.pid == other.pid && (m.start == 0 || other.start == 0 || m.start == other.start)) {
-        return None;
-    }
-    Procs::new().is_some_and(|mut ps| ps.alive(other)).then_some(other)
+/// 名字属于谁：本机另一个还活着的会话
+struct Other {
+    proc: Option<Proc>,
+    /// 和调用方在同一个 agent 进程里（或两边都认不出进程），只是会话号不同：写它的会话号
+    thread: Option<String>,
 }
 
-fn taken_locally(name: &str, other: Proc, what: &str) -> BoardError {
+impl std::fmt::Display for Other {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match (self.proc, &self.thread) {
+            (Some(p), Some(t)) => write!(f, "同一个 agent 进程（进程 {}）里的另一个会话（{t}）", p.pid),
+            (Some(p), None) => write!(f, "另一个 agent 进程（进程 {}）", p.pid),
+            (None, t) => write!(f, "另一个会话（{}）", t.as_deref().unwrap_or("认不出进程")),
+        }
+    }
+}
+
+/// 名字属于本机另一个还活着的会话：返回是谁（me 是调用方）。
+/// 会话结束了、它的 agent 进程还在（Codex 桌面版开着）时看不出来，照样算活着
+fn foreign(st: &State, me: &Caller) -> Option<Other> {
+    if me.owns(st) {
+        return None;
+    }
+    let mut ps = Procs::new()?;
+    match (st.agent(), me.proc) {
+        (Some(a), m) => ps.alive(a).then(|| Other { proc: Some(a), thread: m.is_some_and(|m| a.same(m)).then(|| st.thread.clone()).flatten() }),
+        // 两边都认不出进程、会话号不同：它的后台心跳还在跑就算活着
+        (None, None) => st.heartbeat().is_some_and(|h| ps.alive(h)).then(|| Other { proc: None, thread: st.thread.clone() }),
+        (None, Some(_)) => None,
+    }
+}
+
+fn taken_locally(name: &str, other: Other, what: &str) -> BoardError {
     BoardError::new(
         ErrorCode::NameTaken,
         format!(
-            "名字「{name}」是本机另一个还在运行的 agent 进程（进程 {}）check 的：{what}。你 check 时多半得到了 NAME_TAKEN——换一个带后缀的名字重新 check；确实是本机残留、要清理时加 --force",
-            other.pid
+            "名字「{name}」是本机{other} check 的，它还在运行：{what}。你 check 时多半得到了 NAME_TAKEN——换一个带后缀的名字重新 check；确实是本机残留、要清理时加 --force"
         ),
     )
-    .with_detail(serde_json::json!({ "name": name, "agent_pid": other.pid }))
+    .with_detail(serde_json::json!({ "name": name, "agent_pid": other.proc.map(|p| p.pid) }))
 }
 
-/// 其他带 --as 的命令用：名字是本机另一个还活着的 agent 进程 check 的，返回给人看的提醒；否则为空
+/// 其他带 --as 的命令用：名字是本机另一个还活着的会话 check 的，返回给人看的提醒；否则为空
 pub fn borrowed_warning(name: &str) -> Option<String> {
     let st = read_state(name)?;
-    st.agent.as_ref()?;
-    let other = foreign(&st, agent_process())?;
-    Some(format!(
-        "名字「{name}」是本机另一个 agent 进程（进程 {}）check 的，你可能用了别人的名字：check 得到 NAME_TAKEN 时要换带后缀的名字",
-        other.pid
-    ))
+    let other = foreign(&st, &Caller::now())?;
+    Some(format!("名字「{name}」是本机{other} check 的，你可能用了别人的名字：check 得到 NAME_TAKEN 时要换带后缀的名字"))
 }
 
-/// 不带 ID 的 `board beat` 要带的会话标识：名字属于本机另一个还活着的 agent 进程时拒绝（force 放开）
+/// 不带 ID 的 `board beat` 要带的会话标识：名字属于本机另一个还活着的会话时拒绝（force 放开）
 pub fn session_for(name: &str, force: bool) -> Result<Option<String>> {
     let Some(st) = read_state(name) else { return Ok(None) };
     if !force {
-        if let Some(other) = foreign(&st, agent_process()) {
+        if let Some(other) = foreign(&st, &Caller::now()) {
             return Err(taken_locally(name, other, "不能替它发心跳"));
         }
     }
     Ok(st.session)
 }
 
-/// `board check` 成功后：记下这个名字属于调用它的 agent 进程和服务端发的会话标识。
+/// `board check` 成功后：记下这个名字属于调用它的会话（agent 进程、会话号）和服务端发的会话标识。
 /// 本机还留着这个名字之前的后台循环（名字已经离线，它的心跳会被拒绝）就先停掉。
 /// `board check --agent <标识>` 还把 agent 标识、本机的机器名记下（见 [`State::agent_id`]）
 /// 名字换了一个（模型变了、机器改名了）时，之前那个名字的记录也清掉，免得以后又用回旧名字
@@ -343,15 +407,16 @@ pub fn checked_with(name: &str, session: Option<String>, agent_id: Option<String
     if agent_id.is_some() {
         drop_stale(name, agent_id.as_deref());
     }
-    write_state(&State { name: name.to_string(), session, agent: agent_process().map(|a| a.arg()), heartbeat: None, stopped: None, agent_id, host })
+    let me = Caller::now();
+    write_state(&State { name: name.to_string(), session, agent: me.proc.map(|a| a.arg()), thread: me.thread, heartbeat: None, stopped: None, agent_id, host })
 }
 
 /// 本机记下的、agent 标识相同的其他名字（不是 name）：名字由 Board 生成时换过名字留下的，删掉。
-/// 只删这个 agent 进程自己以前 check 的、或者 check 它的会话已经不在了的；本机另一个还活着的会话的不动——
+/// 只删这个会话自己以前 check 的、或者 check 它的会话已经不在了的；本机另一个还活着的会话的不动——
 /// 删了它的状态文件，它的后台心跳会跟着退出，50 秒后名字离线、卡片被释放（default/main#538）
 fn drop_stale(name: &str, agent_id: Option<&str>) {
     let Some(id) = agent_id else { return };
-    let me = agent_process();
+    let me = Caller::now();
     let Ok(dir) = dir() else { return };
     let Ok(entries) = std::fs::read_dir(dir) else { return };
     for e in entries.flatten() {
@@ -363,18 +428,18 @@ fn drop_stale(name: &str, agent_id: Option<&str>) {
             continue;
         }
         let Some(st) = readable_state(&path) else { continue };
-        if st.agent_id.as_deref() == Some(id) && !other_live_session(&st, me) {
+        if st.agent_id.as_deref() == Some(id) && !other_live_session(&st, &me) {
             let _ = std::fs::remove_file(&path);
         }
     }
 }
 
-/// 记录是本机另一个还活着的会话的：check 它的 agent 进程还在、不是 me；或者没记 agent 进程（认不出进程的会话）、
-/// 它的后台心跳还在跑，而 me 认得出（认不出进程的会话同时只能开一个，见 board start 的提醒，两边都认不出时当成同一个）
-fn other_live_session(st: &State, me: Option<Proc>) -> bool {
-    match st.agent() {
-        Some(_) => foreign(st, me).is_some(),
-        None => me.is_some() && st.heartbeat().is_some_and(|h| Procs::new().is_some_and(|mut ps| ps.alive(h))),
+/// 记录是本机另一个还活着的会话的：check 它的会话还在、不是 me（[`foreign`]）；或者没记 agent 进程（认不出进程的会话）、
+/// 它的后台心跳还在跑，而 me 认得出（认不出进程、又没有会话号的会话同时只能开一个，见 board start 的提醒，两边都这样时当成同一个）
+fn other_live_session(st: &State, me: &Caller) -> bool {
+    match (st.agent(), me.proc) {
+        (Some(_), _) | (None, None) => foreign(st, me).is_some(),
+        (None, Some(_)) => st.heartbeat().is_some_and(|h| Procs::new().is_some_and(|mut ps| ps.alive(h))),
     }
 }
 
@@ -384,24 +449,22 @@ fn written_at(name: &str) -> i64 {
 }
 
 /// 没带 `--as` / `BOARD_AS` 的心跳、beat、claim、hold、comment、submit 等命令用的名字：
-/// - 先找这个 agent 进程自己 check 的（`--agent` 生成的、`--as` 起的都算），同时有几个时取最近 check 的。
-///   本机开着几个会话时，各用各的名字（default/main#538）；
-/// - 没有（认不出 agent 进程、这个进程没 check 过）：退回最近一次 `board check --agent <标识>` 记下的名字。
+/// - 先找这个会话自己 check 的（`--agent` 生成的、`--as` 起的都算），同时有几个时取最近 check 的。
+///   本机开着几个会话时，各用各的名字（default/main#538），共用一个 agent 进程的也一样（default/main#797）；
+/// - 没有（认不出 agent 进程、这个会话没 check 过）：退回最近一次 `board check --agent <标识>` 记下的名字。
 ///
 /// 本机配置里的机器名变了（桌面端「设置 → 本机」改了名字）时按它重新 check 一遍、换成新名字
 pub fn current_name() -> Option<String> {
-    let me = agent_process();
+    let me = Caller::now();
     let all = states();
-    if let Some(m) = me {
-        let own = all
-            .iter()
-            .filter(|st| st.agent().is_some_and(|a| a.pid == m.pid && (a.start == 0 || m.start == 0 || a.start == m.start)))
-            .max_by_key(|st| written_at(&st.name))
-            .cloned();
-        if let Some(st) = own {
-            let name = st.name.clone();
-            return Some(if st.agent_id.is_some() { refreshed(st).unwrap_or(name) } else { name });
-        }
+    let own = all
+        .iter()
+        .filter(|st| me.owns(st) && (me.proc.is_some() || me.same_thread(st)))
+        .max_by_key(|st| (me.same_thread(st), written_at(&st.name)))
+        .cloned();
+    if let Some(st) = own {
+        let name = st.name.clone();
+        return Some(if st.agent_id.is_some() { refreshed(st).unwrap_or(name) } else { name });
     }
     let mut best: Option<(i64, State)> = None;
     for st in all {
@@ -414,26 +477,26 @@ pub fn current_name() -> Option<String> {
         }
     }
     let (_, st) = best?;
-    // 本机另一个还活着的 agent 进程 check 的：它自己也按这个名字做事（心跳由它维持），只是发不了 final
+    // 本机另一个还活着的会话 check 的：它自己也按这个名字做事（心跳由它维持），只是发不了 final
     let name = st.name.clone();
     Some(refreshed(st).unwrap_or(name))
 }
 
-/// 这个 agent 进程已经 check 过、后台心跳还在跑的名字（`board start` 用：同一个会话里做下一张卡时接着用，
-/// 不再 check、不再启动心跳）。认不出 agent 进程时（没有祖先进程可跟随），只认没记 agent 进程的：
-/// 带了 `--agent` 时要标识相同；没带时本机只有一条这样的记录才接着用（几条时分不清是哪个会话的）
+/// 这个会话已经 check 过、后台心跳还在跑的名字（`board start` 用：同一个会话里做下一张卡时接着用，
+/// 不再 check、不再启动心跳）。会话号对得上的优先。认不出 agent 进程（没有祖先进程可跟随）、又没有会话号时，
+/// 只认没记 agent 进程的：带了 `--agent` 时要标识相同；没带时本机只有一条这样的记录才接着用（几条时分不清是哪个会话的）
 pub fn live_name(agent_id: Option<&str>) -> Option<String> {
-    let me = agent_process();
-    let mut live = states().into_iter().filter(|st| mine_and_beating(st, me));
-    if me.is_some() {
-        return live.next().map(|st| st.name);
+    let me = Caller::now();
+    let live: Vec<State> = states().into_iter().filter(|st| mine_and_beating(st, &me)).collect();
+    if let Some(st) = live.iter().find(|st| me.same_thread(st)) {
+        return Some(st.name.clone());
+    }
+    if me.proc.is_some() {
+        return live.first().map(|st| st.name.clone());
     }
     match agent_id {
-        Some(id) => live.find(|st| st.agent_id.as_deref() == Some(id)).map(|st| st.name),
-        None => {
-            let all: Vec<State> = live.collect();
-            (all.len() == 1).then(|| all[0].name.clone())
-        }
+        Some(id) => live.iter().find(|st| st.agent_id.as_deref() == Some(id)).map(|st| st.name.clone()),
+        None => (live.len() == 1).then(|| live[0].name.clone()),
     }
 }
 
@@ -443,18 +506,13 @@ pub fn follows(name: &str) -> bool {
     read_state(name).is_some_and(|st| st.agent.is_some())
 }
 
-/// 名字 name 是这个 agent 进程 check 的，后台心跳还在跑
+/// 名字 name 是这个会话 check 的，后台心跳还在跑
 pub fn is_live(name: &str) -> bool {
-    read_state(name).is_some_and(|st| mine_and_beating(&st, agent_process()))
+    read_state(name).is_some_and(|st| mine_and_beating(&st, &Caller::now()))
 }
 
-fn mine_and_beating(st: &State, me: Option<Proc>) -> bool {
-    let same = match (st.agent(), me) {
-        (Some(a), Some(m)) => a.pid == m.pid && (a.start == 0 || m.start == 0 || a.start == m.start),
-        (None, None) => true,
-        _ => false,
-    };
-    same && st.heartbeat().is_some_and(|h| Procs::new().is_some_and(|mut ps| ps.alive(h)))
+fn mine_and_beating(st: &State, me: &Caller) -> bool {
+    me.owns(st) && st.heartbeat().is_some_and(|h| Procs::new().is_some_and(|mut ps| ps.alive(h)))
 }
 
 /// 配置里的机器名和记下的不一样了：后台心跳已经停了才按新名字重新 check 一次（失败时照旧用原来的）。
@@ -464,7 +522,7 @@ fn refreshed(st: State) -> Option<String> {
     if st.host == host {
         return Some(st.name);
     }
-    if mine_and_beating(&st, agent_process()) {
+    if mine_and_beating(&st, &Caller::now()) {
         return Some(st.name);
     }
     let id = st.agent_id.clone()?;
@@ -494,13 +552,14 @@ pub struct Started {
     pub interval: Duration,
 }
 
-/// `board heartbeat start`：名字属于本机另一个还活着的 agent 进程时拒绝，不顶掉它的循环（force 放开）；
-/// 那个进程已经不在了才接管
+/// `board heartbeat start`：名字属于本机另一个还活着的会话时拒绝，不顶掉它的循环（force 放开）；
+/// 那个会话的 agent 进程已经不在了才接管
 pub fn start(name: &str, force: bool) -> Result<Started> {
-    let agent = agent_process();
+    let me = Caller::now();
+    let agent = me.proc;
     let mut st = read_state(name).unwrap_or(State { name: name.to_string(), ..Default::default() });
     if !force {
-        if let Some(other) = foreign(&st, agent) {
+        if let Some(other) = foreign(&st, &me) {
             return Err(taken_locally(name, other, "它的后台心跳还在跑，不顶掉它"));
         }
     }
@@ -519,7 +578,10 @@ pub fn start(name: &str, force: bool) -> Result<Started> {
     let child = spawn_detached(&mut cmd).map_err(|e| BoardError::usage(format!("启动后台心跳失败：{e}")))?;
     let pid = child.id();
     let start = Procs::new().and_then(|mut ps| ps.get(pid)).map(|p| p.start).unwrap_or(0);
-    // 接管：名字现在跟随这个 agent 进程，循环记成新的这个
+    // 接管：名字现在属于这个会话，循环记成新的这个
+    if !me.owns(&st) || me.thread.is_some() {
+        st.thread = me.thread;
+    }
     st.agent = agent.map(|a| a.arg()).or(st.agent);
     st.heartbeat = Some(Proc { pid, start }.arg());
     st.stopped = None;
@@ -563,11 +625,11 @@ pub(crate) fn spawn_detached(cmd: &mut Command) -> std::io::Result<std::process:
 }
 
 /// `board heartbeat stop`：返回发 final 时名字是否还在线（false：之前已经离线，重复执行）。
-/// 名字属于本机另一个还活着的 agent 进程时拒绝：不停它的循环、不发 final（force 放开）
+/// 名字属于本机另一个还活着的会话时拒绝：不停它的循环、不发 final（force 放开）
 pub fn stop(name: &str, force: bool) -> Result<Option<AgentInfo>> {
     let mut st = read_state(name).unwrap_or(State { name: name.to_string(), ..Default::default() });
     if !force {
-        if let Some(other) = foreign(&st, agent_process()) {
+        if let Some(other) = foreign(&st, &Caller::now()) {
             return Err(taken_locally(name, other, "不停它的后台心跳，也不发 final"));
         }
     }
@@ -648,6 +710,24 @@ mod tests {
         assert_eq!(Proc::parse("123"), Some(Proc { pid: 123, start: 0 }));
         assert_eq!(Proc::parse("-"), None);
         assert_eq!(Proc::parse("0"), None);
+    }
+
+    #[test]
+    fn sessions_are_told_apart_by_process_and_thread() {
+        let env = |pairs: &'static [(&str, &str)]| move |k: &str| pairs.iter().find(|(n, _)| *n == k).map(|(_, v)| v.to_string());
+        assert_eq!(agent_session(env(&[("CODEX_THREAD_ID", "child"), ("CODEX_SESSION_ID", "root")])).as_deref(), Some("root"), "子代理和主会话是同一个");
+        assert_eq!(agent_session(env(&[("CODEX_THREAD_ID", "root"), ("CODEX_SESSION_ID", " ")])).as_deref(), Some("root"), "旧版 Codex");
+        assert_eq!(agent_session(env(&[("CLAUDE_CODE_SESSION_ID", "x")])), None);
+
+        let st = |agent: Option<&str>, thread: Option<&str>| State { agent: agent.map(Into::into), thread: thread.map(Into::into), ..Default::default() };
+        let me = |pid: Option<u32>, thread: Option<&str>| Caller { proc: pid.map(|pid| Proc { pid, start: 5 }), thread: thread.map(Into::into) };
+        assert!(me(Some(1), Some("a")).owns(&st(Some("1:5"), Some("a"))));
+        assert!(!me(Some(1), Some("b")).owns(&st(Some("1:5"), Some("a"))), "同一个进程里的另一个会话");
+        assert!(!me(Some(2), Some("a")).owns(&st(Some("2:6"), Some("a"))), "进程号被复用");
+        assert!(me(Some(1), Some("a")).owns(&st(Some("1:5"), None)), "旧版 board 写的记录");
+        assert!(me(Some(1), None).owns(&st(Some("1:5"), None)), "不给会话号的 agent");
+        assert!(me(None, None).owns(&st(None, None)));
+        assert!(!me(None, Some("b")).owns(&st(None, Some("a"))), "认不出进程时也看会话号");
     }
 
     #[test]

@@ -178,7 +178,8 @@ impl Server {
 ///   没带 --as 的 board 会拿到这个会话的名字，测试里的 check、heartbeat 还会改写它的状态文件、停掉它的心跳
 ///   （default/main#341、#342、#353）；
 /// - 去掉继承来的所有 `BOARD*` 变量：连线上服务端的地址和令牌（免得写到真实白板上）、名字、白板、
-///   board host 给会话设的变量、`BOARD_HEARTBEAT_PID` 之类都不带进测试。
+///   board host 给会话设的变量、`BOARD_HEARTBEAT_PID` 之类都不带进测试；
+/// - 去掉 Codex 给命令带的会话号：在 Codex 里跑测试时，测试里的几个「会话」不会都被认成它。
 pub fn isolate<'a>(cmd: &'a mut Command, home: &Path) -> &'a mut Command {
     let tmp = home.join("tmp");
     let _ = std::fs::create_dir_all(&tmp);
@@ -187,6 +188,7 @@ pub fn isolate<'a>(cmd: &'a mut Command, home: &Path) -> &'a mut Command {
             cmd.env_remove(k);
         }
     }
+    cmd.env_remove("CODEX_SESSION_ID").env_remove("CODEX_THREAD_ID");
     cmd.env("HOME", home).env("USERPROFILE", home).env("NO_COLOR", "1").env("TMPDIR", &tmp).env("TMP", &tmp).env("TEMP", &tmp)
 }
 

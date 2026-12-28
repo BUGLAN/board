@@ -261,7 +261,7 @@ pub(crate) static SESSION: std::sync::OnceLock<(String, bool)> = std::sync::Once
 
 /// `board start` 的第一步：让这个会话有一个在线的名字和后台心跳。返回（名字，这一次是不是新占用的）。
 /// - board host 启动的会话（环境里有 `BOARD_HOST`）：名字是 `BOARD_AS`，心跳由 board host 发，这里什么也不做；
-/// - 这个 agent 进程已经 check 过、后台心跳还在跑：接着用；
+/// - 这个会话已经 check 过、后台心跳还在跑：接着用；
 /// - 否则占用名字（`--agent <标识>` 由 Board 生成，或 `--as <名字>` 自己起）并启动后台心跳
 pub(crate) fn start_session(a: &Args, be: &mut Backend) -> Result<(String, bool)> {
     if env("BOARD_HOST").is_some() {
@@ -438,7 +438,7 @@ pub(crate) fn check(a: &Args, be: &mut Backend, json: bool, p: &Paint) -> Result
         },
     };
     let name = info.name.clone();
-    // 记下这个名字属于调用它的 agent 进程和服务端发的会话标识：之后的心跳带上它，别的会话停不掉。
+    // 记下这个名字属于调用它的会话和服务端发的会话标识：之后的心跳带上它，别的会话停不掉。
     // 名字由 Board 生成时连着 agent 标识、机器一起记下，以后换名字了还按它算
     heartbeat::checked_with(&name, info.session.clone(), agent_id(a), if info.modeled.is_some() { config::host_name() } else { None })?;
     if !json {

@@ -475,6 +475,83 @@ fn sessions_on_one_machine_keep_their_own_names() {
     }
 }
 
+/// Codex 桌面版：几个会话共用一个 agent 进程，靠它给命令带的会话号分开（default/main#797）。两个会话各领一块白板的卡：
+/// 名字、后台心跳各是各的；后一个交审后停心跳，前一个的卡还由它持有、心跳接着发、计时不断，它自己再 board start 接着做
+#[test]
+fn sessions_sharing_one_agent_process_do_not_interfere() {
+    let s = start();
+    board_core::Store::open(&s.db)
+        .unwrap()
+        .write(board_core::now_ms(), board_core::Origin::system(), |w| {
+            w.create_board("default", "另一块", "other", "").map(|_| ())
+        })
+        .unwrap();
+    let mut app = fake_agent();
+    let e = Env::new(&s, &app);
+    let vars = |board: &str, ids: &[(&'static str, &str)]| -> Vec<(&'static str, String)> {
+        let base = e.vars.iter().filter(|(k, _)| !matches!(*k, "BOARD_AS" | "BOARD")).cloned();
+        base.chain([("BOARD", board.to_string())]).chain(ids.iter().map(|(k, v)| (*k, v.to_string()))).collect()
+    };
+    let va = vars("default/main", &[("CODEX_SESSION_ID", "s-a"), ("CODEX_THREAD_ID", "s-a")]);
+    let vb = vars("default/other", &[("CODEX_SESSION_ID", "s-b"), ("CODEX_THREAD_ID", "s-b")]);
+    let run = |v: &[(&str, String)], args: &[&str]| board(&s.home, v, args);
+    let ok = |v: &[(&str, String)], args: &[&str]| {
+        let r = run(v, args);
+        assert_eq!(r.code, 0, "{args:?}：{}{}", r.out, r.err);
+        r
+    };
+    ok(&s.env(), &["check", "--as", "test/maker"]);
+    for b in ["default/main", "default/other"] {
+        ok(&s.env(), &["new", "一", "--board", b, "--as", "test/maker"]);
+    }
+
+    let first = ok(&va, &["start", "1", "--agent", "codex", "--json"]).json();
+    let second = ok(&vb, &["start", "1", "--agent", "codex", "--json"]).json();
+    let name = |v: &serde_json::Value| v["session"]["name"].as_str().unwrap().to_string();
+    let (na, nb) = (name(&first), name(&second));
+    assert_ne!(na, nb, "后一个会话不能用上前一个的名字");
+    assert_eq!((&second["session"]["started"], &second["session"]["follows"]), (&true.into(), &true.into()));
+    let loop_of = |n: &str| -> u32 {
+        let f = e.tmp.path().join("board-heartbeat").join(format!("{}.json", n.replace('/', "_")));
+        let v: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(f).unwrap()).unwrap();
+        v["heartbeat"].as_str().and_then(|h| h.split(':').next()).and_then(|p| p.parse().ok()).unwrap()
+    };
+    let (la, lb) = (loop_of(&na), loop_of(&nb));
+
+    // A 的第一次后台心跳到了，计时开始
+    wait_until("A 开始计时", Duration::from_secs(15), || !run(&va, &["show", "1", "--json"]).json()["run_started_at"].is_null());
+
+    // B 拿 A 的名字停心跳：拒绝，写明是同一个进程里的另一个会话；做别的事有提醒
+    let r = run(&vb, &["heartbeat", "stop", "--as", &na, "--json"]);
+    assert_eq!((r.code, r.error_code().as_str()), (1, "NAME_TAKEN"), "{}{}", r.out, r.err);
+    let msg = r.json()["error"]["message"].as_str().unwrap().to_string();
+    assert!(msg.contains("里的另一个会话（s-a）"), "{msg}");
+    assert!(run(&vb, &["show", "1", "--as", &na]).err.contains("你可能用了别人的名字"));
+    // A 的子代理（同一个根会话、线程号不同）还是 A
+    let sub = vars("default/main", &[("CODEX_SESSION_ID", "s-a"), ("CODEX_THREAD_ID", "child")]);
+    let r = ok(&sub, &["comment", "1", "子代理的进展"]);
+    assert!(!r.err.contains("别人的名字"), "{}", r.err);
+
+    // B 交审、停心跳：只停自己的
+    ok(&vb, &["submit", "1", "--comment", "做完了"]);
+    ok(&vb, &["heartbeat", "stop"]);
+    assert!(!alive(lb) && !online(&s, &nb));
+    assert!(alive(la) && online(&s, &na));
+    let before = ok(&va, &["show", "1", "--json"]).json();
+    let beats_of = |v: &serde_json::Value| v["work"]["beats"].as_i64().unwrap();
+    wait_until("A 的心跳接着发", Duration::from_secs(15), || beats_of(&run(&va, &["show", "1", "--json"]).json()) >= beats_of(&before) + 3);
+    let after = ok(&va, &["show", "1", "--json"]).json();
+    assert_eq!(after["holder"].as_str(), Some(na.as_str()));
+    assert_eq!((&after["run_started_at"], &after["work"]["runs"]), (&before["run_started_at"], &before["work"]["runs"]), "计时不断");
+
+    // A 再 board start 同一张：接着做，不换名字
+    let again = ok(&va, &["start", "1", "--json"]).json();
+    assert_eq!((name(&again), &again["session"]["started"], &again["session"]["resumed"]), (na.clone(), &false.into(), &true.into()));
+    ok(&va, &["heartbeat", "stop"]);
+    app.kill().unwrap();
+    app.wait().unwrap();
+}
+
 /// board host 启动的会话里（环境里有 BOARD_HOST）：board start 不占名字、不启动心跳，用 BOARD_AS；卡片已经领好就接着做
 #[test]
 fn board_start_in_a_host_session_only_reads() {
