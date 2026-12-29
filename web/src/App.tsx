@@ -66,14 +66,18 @@ const PAGE: Record<Tab, 'board' | 'timeline' | 'stats' | 'hosts' | 'inbox' | 'mi
 };
 
 /** 侧栏收起 / 展开时主内容跟着平移（只动 transform，不逐帧改宽度）：
-    收起：主内容先占满宽度，从右边滑回来；展开：主内容先保持原来的宽度，从左边滑过去，结束后再收窄 */
-function useSideSlide(side: boolean) {
-  const first = useRef(true);
+    收起：主内容先占满宽度，从右边滑回来；展开：主内容先保持原来的宽度，从左边滑过去，结束后再收窄。
+    侧栏的开合按 Tab 各记一份，切 Tab 时也会变：换上来的是另一页，没有「原来的宽度」要保持，直接用最终宽度，
+    不然白板先按没有侧栏的宽度排开、超出窗口，滑完再缩回来 */
+export function useSideSlide(side: boolean, tab: Tab) {
+  const last = useRef({ side, tab });
   useLayoutEffect(() => {
-    if (first.current) {
-      first.current = false;
-      return;
-    }
+    const was = last.current;
+    last.current = { side, tab };
+    const switched = was.tab !== tab;
+    // 展开到一半就切走：保持宽度用的外边距马上去掉，不带到下一页
+    if (switched) document.getElementById('main')?.style.removeProperty('margin-right');
+    if (was.side === side) return;
     const main = document.getElementById('main');
     if (!main || reduceMotion() || isMobile()) return;
     const w = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--side-w')) || 280;
@@ -82,13 +86,14 @@ function useSideSlide(side: boolean) {
     if (!side) {
       main.animate([{ transform: `translateX(${w}px)` }, { transform: 'none' }], opts);
     } else {
-      main.style.marginRight = `-${w}px`;
       const a = main.animate([{ transform: `translateX(-${w}px)` }, { transform: 'none' }], opts);
+      if (switched) return;
+      main.style.marginRight = `-${w}px`;
       const done = () => (main.style.marginRight = '');
       a.onfinish = done;
       a.oncancel = done;
     }
-  }, [side]);
+  }, [side, tab]);
 }
 
 /** 先确认登录：没登录显示登录页，登录后（或本机模式）才打开白板 */
@@ -206,7 +211,7 @@ function BoardApp() {
     const t = setTimeout(() => (window.requestIdleCallback ?? ((f: () => void) => f()))(prefetch), 2500);
     return () => clearTimeout(t);
   }, []);
-  useSideSlide(side);
+  useSideSlide(side, tab);
   useEffect(() => installCardInteractions(), []);
   useEffect(() => installBoardSelect(), []);
 
