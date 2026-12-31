@@ -224,6 +224,8 @@ export interface HostInfo {
   rules?: ClaimRule[];
   /** 每个角色在这台机器上能不能跑（按角色的排列顺序）；旧服务端没有 */
   fits?: ProfileFit[];
+  /** 会接协作邀请（kind 是 join 的派发）；旧版 board host、旧服务端没有，就是不会 */
+  join?: boolean;
   /** 可领取、没有匹配任何规则的卡片数 */
   unmatched?: number;
   paused: boolean;
@@ -613,7 +615,7 @@ export interface HostToken {
   shared?: string[];
 }
 
-export type DispatchResult = 'review' | 'stuck' | 'crashed' | 'stopped' | 'timeout' | 'canceled' | 'lost' | 'unclaimed' | 'split' | 'fine' | 'nosplit' | 'quota';
+export type DispatchResult = 'review' | 'stuck' | 'crashed' | 'stopped' | 'timeout' | 'canceled' | 'lost' | 'unclaimed' | 'split' | 'fine' | 'nosplit' | 'quota' | 'joined';
 
 /** 一条领取规则：卡片的标签满足条件就由这个 agent 做 */
 export interface ClaimRule {
@@ -711,8 +713,9 @@ export interface Dispatch {
   /** 开始时传给 agent 的模型、思考强度（机器设置里选的）；没选、旧版时没有 */
   model?: string | null;
   effort?: string | null;
-  /** '' = 做这张卡（领取）；'split' = 拆解「未整理」里的这条（不领取、不移动）。旧服务端没有 */
-  kind?: string;
+  /** '' = 做这张卡（领取）；'split' = 拆解「未整理」里的这条（不领取、不移动）；
+      'join' = 加入这张卡的协作（不领取、不移动，一张卡可以有任意多个，不占普通派发的名额）。旧服务端没有 */
+  kind?: '' | 'split' | 'join';
   /** 按哪个角色派的（角色标识）、派发时角色的名字；按 agent 派的、旧服务端没有 */
   profile?: string;
   profileName?: string;

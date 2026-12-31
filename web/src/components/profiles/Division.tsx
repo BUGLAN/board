@@ -12,7 +12,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { api } from '../../lib/api';
 import { openBoard, openCard } from '../../lib/actions';
-import { hostsOf } from '../../lib/hosts';
+import { hostsOf, isJoin } from '../../lib/hosts';
 import { forecast, hostsFor, profilesOf, recipe, runningOf, short, slotOf, type Fc } from '../../lib/profiles';
 import { claimable, serverMinute } from '../../lib/sched';
 import type { ClaimRule, Profile, StatsProfile, Workspace } from '../../lib/types';
@@ -380,7 +380,7 @@ function ProfileDetail({ p, fc, ws, minute, boardPath, score }: { p: Profile; fc
             <button key={d.id} type="button" className="pfq-row run" onClick={() => goCard(d.board, d.card)}>
               <span className="pfq-tag">
                 <i className="lx-led live" />
-                在跑
+                {isJoin(d) ? '协作中' : '在跑'}
               </span>
               <span className="pfq-t">
                 <b>
@@ -393,7 +393,7 @@ function ProfileDetail({ p, fc, ws, minute, boardPath, score }: { p: Profile; fc
           ))}
           {queued.map(d => (
             <button key={d.id} type="button" className="pfq-row k-wait" onClick={() => goCard(d.board, d.card)}>
-              <span className="pfq-tag">已派发</span>
+              <span className="pfq-tag">{isJoin(d) ? '等着协作' : '已派发'}</span>
               <span className="pfq-t">
                 <b>
                   {d.board}#{d.card}

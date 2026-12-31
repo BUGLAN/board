@@ -3,7 +3,7 @@
    这里只叠上「现在能不能开始」：在线、暂停、接单时段（只有自动领取看）、空位。
    推算和服务端自动领取同一套顺序：可领取状态里的卡片，带优先标签的在前；一张卡按第一条命中的规则交给角色，
    在能跑它、现在能开始的机器里挑空位最多的，挑不到就在这个角色里排队 */
-import { dispatchesOf, hostLoad } from './hosts';
+import { dispatchedCards, dispatchesOf, hostLoad } from './hosts';
 import { inWins, nextStart, serverMinute, ALL_DAY } from './sched';
 import type { BoardSnapshot, ClaimRule, Dispatch, HostInfo, LocalModels, Profile, Workspace } from './types';
 
@@ -55,6 +55,8 @@ export interface HostWhy {
   /** 现在就能开始 */
   ok: boolean;
   why: string;
+  /** 悬停提示里的完整原因；没有时就用 why */
+  tip?: string;
   tone: Tone;
   free: number;
 }
@@ -173,7 +175,7 @@ export function claimableCards(ws: Workspace | null, board: BoardSnapshot | null
   if (!board?.path) return [];
   const proj = board.path.split('/')[0];
   const labels = ws?.projects.find(p => p.key === proj)?.labels ?? [];
-  const busy = new Set(dispatchesOf(ws).filter(d => d.board === board.path).map(d => d.card));
+  const busy = dispatchedCards(ws, board.path);
   const all = board.statuses
     .filter(s => s.claim)
     .flatMap(s => board.cols[s.key] ?? [])

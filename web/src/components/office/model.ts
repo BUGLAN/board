@@ -53,6 +53,8 @@ export interface OfficeWorker {
   foreign: boolean;
   /** 所在团队（OfficeTeam.id）；派送没有 */
   team?: number;
+  /** 加入协作的：人照样坐着，墙上的卡不写成它在做 */
+  join?: boolean;
   /** 从什么时候开始的（毫秒） */
   since: number;
 }

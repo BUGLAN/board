@@ -121,12 +121,12 @@ impl<'a> W<'a> {
         self.changed = true;
     }
 
-    /// 卡片排队中的派发（别的 agent 领取时用）
+    /// 卡片排队中的派发（别的 agent 领取时用）；加入协作的不占用卡片，不算
     pub(crate) fn queued_dispatch(&self, b: i64, card: i64) -> Result<Option<(i64, String)>> {
         Ok(self
             .tx
             .query_row(
-                "SELECT id, host FROM dispatches WHERE board = ?1 AND card = ?2 AND state = 'queued' ORDER BY id LIMIT 1",
+                "SELECT id, host FROM dispatches WHERE board = ?1 AND card = ?2 AND state = 'queued' AND kind != 'join' ORDER BY id LIMIT 1",
                 params![b, card],
                 |r| Ok((r.get(0)?, r.get(1)?)),
             )
@@ -193,9 +193,18 @@ impl<'a> W<'a> {
         Ok(format!("，卡片回到「{}」最上面", dest.name))
     }
 
+    /// 一次派发没开始就结束了，把它占着的卡片放回去（[`W::unreserve`]）。加入协作的没占着卡片：卡片这时可能正由
+    /// 普通派发占着排队，不能动它
+    pub(super) fn give_back(&mut self, d: &DRow, by: &Actor) -> Result<String> {
+        if d.join() {
+            return Ok(String::new());
+        }
+        self.unreserve(d.board, d.card, by)
+    }
+
     /// 锁定状态里被持有的卡片排在派发排队的卡片前面：领取进来（含排队后原地开始）时放在第一张排队的卡片前面，没有就放到最下面
     pub(crate) fn lock_slot(&self, b: i64, col: &str, card: i64) -> Result<At> {
-        let queued: Vec<i64> = self.collect("SELECT card FROM dispatches WHERE board = ?1 AND state = 'queued'", [b], |r| r.get(0))?;
+        let queued: Vec<i64> = self.collect("SELECT card FROM dispatches WHERE board = ?1 AND state = 'queued' AND kind != 'join'", [b], |r| r.get(0))?;
         if queued.is_empty() {
             return Ok(At::Bottom);
         }
@@ -218,10 +227,10 @@ impl<'a> W<'a> {
     /// 可领取的卡片，按规则 1 的顺序（连到锁定状态的可领取状态按工作流顺序、状态内从上到下；错误节点、锁定、终点、
     /// 「未整理」都不算，被持有的也不算），去掉有排队或在跑的派发的和 `skip` 里的；第二项是所在状态。
     /// 在跑的也要去掉（#428）：人强制释放后卡片已经回到可领取状态，旧派发的 agent 还没退出，这时再领就是两个 agent 做同一张，
-    /// 自动领取会一轮接一轮地重派。等旧派发结束（停下、或机器掉线后被收掉）再领
+    /// 自动领取会一轮接一轮地重派。等旧派发结束（停下、或机器掉线后被收掉）再领。加入协作的不算：它不做这张卡
     pub(super) fn claimable_order(&self, b: i64, flow: &Flow, skip: &[i64]) -> Result<Vec<(i64, String)>> {
         let mut taken: Vec<i64> =
-            self.collect("SELECT card FROM dispatches WHERE board = ?1 AND state IN ('queued', 'running')", [b], |r| r.get(0))?;
+            self.collect("SELECT card FROM dispatches WHERE board = ?1 AND state IN ('queued', 'running') AND kind != 'join'", [b], |r| r.get(0))?;
         taken.extend_from_slice(skip);
         let mut out = vec![];
         for s in flow.0.iter().filter(|s| s.claim && !s.fin && flow.claim_target(&s.key).is_some()) {
@@ -260,6 +269,9 @@ impl<'a> W<'a> {
             )));
         };
         let d = self.drow(cur)?;
+        if d.join() {
+            return Ok(Err(session_done_error("这个会话是加入协作的，不领卡片")));
+        }
         let board = self.board_of(d.board)?;
         let holder: Option<String> = self
             .tx
@@ -708,6 +720,23 @@ impl<'a> W<'a> {
             self.track_dispatch(d.board, d.card, &actor, "dispatch", &text)?;
             return self.read().dispatch(d.id);
         }
+        // 加入协作：不领取、不移动卡片，名字上线就开始。目录照样记下（要用代码时 board host 按它备 worktree）
+        if d.join() {
+            let path = h.workspace().as_ref().and_then(|w| derive_dir(w, &board.path(), &h.os)).map(|x| x.path);
+            self.tx.execute(
+                "UPDATE dispatches SET state = 'running', started_at = ?2, session = ?1, path = COALESCE(?3, path) WHERE id = ?1",
+                params![d.id, self.now, path],
+            )?;
+            self.touch_hosts();
+            let who = match &env_name {
+                Some(e) => format!("{}（{e}）", d.agent_label),
+                None => format!("{} ", d.agent_label),
+            };
+            let role = if d.profile_name.is_empty() { String::new() } else { format!("，角色 {}", d.profile_name) };
+            let text = format!("协作开始：{} 上的 {who}以 {name} 加入（派发 {}{role}{}）", h.name, d.id, opts_words(&d.model, &d.effort));
+            self.track_dispatch(d.board, d.card, &actor, "dispatch", &text)?;
+            return self.read().dispatch(d.id);
+        }
         self.dispatch_ok = true;
         let claimed = self.exec(&board, &actor, Cmd::Claim { id: Some(d.card) });
         self.dispatch_ok = false;
@@ -792,7 +821,7 @@ impl<'a> W<'a> {
             // 别的机器不受影响。出了接单时段、关了自动接单、暂停接单之后这一段结束，下一段重新算
             let horizon = since;
             let skip: Vec<i64> = self.collect(
-                "SELECT DISTINCT card FROM dispatches WHERE board = ?1 AND host_id = ?2 AND created_at >= ?3 AND state = 'done'
+                "SELECT DISTINCT card FROM dispatches WHERE board = ?1 AND host_id = ?2 AND created_at >= ?3 AND state = 'done' AND kind != 'join'
                    AND (result IN ('crashed', 'stopped', 'timeout') OR (result = 'canceled' AND stop_by IS NOT NULL))",
                 params![board.id, h.id, horizon],
                 |r| r.get(0),
@@ -902,6 +931,9 @@ impl<'a> W<'a> {
         };
         if d.split() {
             return self.finish_split(d, &actor, exit_code, tail, how, because, stop_by, quota);
+        }
+        if d.join() {
+            return self.finish_join(d, &actor, exit_code, tail, how, because, stop_by, quota);
         }
         let row: Option<(String, Option<String>)> = self
             .tx
@@ -1063,6 +1095,37 @@ impl<'a> W<'a> {
         let text = format!("拆解结束：{}（{}{took}{code}{made}）", result_words(result), Self::dispatch_words(d));
         self.track_dispatch(d.board, d.card, actor, "dispatch", &text)?;
         Ok(())
+    }
+
+    /// 加入协作结束（PRD §9.1「加入协作」）：只结束这次派发、放掉这个名字，卡片、持有者、别的派发都不动。退出码 0 是参与完了，
+    /// 记「协作结束」；没正常结束的（异常退出、停止、超时、额度用完）在卡片上评论，等着它回话的人和 agent 才知道不用再等
+    #[allow(clippy::too_many_arguments)]
+    pub(super) fn finish_join(&mut self, d: &DRow, actor: &Actor, exit_code: Option<i64>, tail: &Tail, how: Finish, because: Option<String>, stop_by: Option<String>, quota: Option<i64>) -> Result<()> {
+        let (result, why) = match (how, &stop_by) {
+            (Finish::Timeout(_), _) => ("timeout", Some(format!("{}，board host 停止了它{}", because.unwrap_or_default(), tail.words()))),
+            (Finish::HostExit, _) => ("stopped", Some(format!("board host（{}）退出，它被停止", d.host))),
+            (_, Some(who)) => ("stopped", Some(format!("{who} 停止了它"))),
+            (Finish::Missing, None) => ("crashed", Some("agent 异常退出（board host 上没有它的进程：board host 重启过，或开始时连接中断）".to_string())),
+            (Finish::Exit, None) if exit_code == Some(0) => ("joined", None),
+            (Finish::Exit, None) if quota.is_some() => (
+                "quota",
+                Some(format!("{} 上 {} 的额度用完，{} 恢复", d.host, d.agent_label, crate::store::when_words(quota.unwrap_or(self.now), self.now))),
+            ),
+            (Finish::Exit, None) => {
+                let code = exit_code.map(|c| c.to_string()).unwrap_or_else(|| "未知".into());
+                ("crashed", Some(format!("agent 异常退出（退出码 {code}）{}", tail.words())))
+            }
+        };
+        if let Some(why) = why {
+            let board = self.board_of(d.board)?;
+            soft(self.exec(&board, actor, Cmd::Comment { id: d.card, text: format!("协作中断，{} 不再参与（派发 {}）：{why}", actor.name, d.id) }))?;
+        }
+        self.close_dispatch(d, result, exit_code)?;
+        let took = d.started_at.map(|t| format!("，用时 {}", crate::engine::dur_words(self.now - t))).unwrap_or_default();
+        let code = exit_code.map(|c| format!("，退出码 {c}")).unwrap_or_default();
+        let result = if result == "joined" { String::new() } else { format!("：{}", result_words(result)) };
+        let text = format!("协作结束{result}（派发 {}，{}{took}{code}）", d.id, Self::dispatch_words(d));
+        self.track_dispatch(d.board, d.card, actor, "dispatch", &text)
     }
 
     /// 追加日志，只保留最后 500 行（不算变更，不推送；界面打开日志时自己去取）

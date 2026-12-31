@@ -60,6 +60,7 @@ pub(crate) struct HostRow {
     pub(crate) config_sync: ConfigSync,
     pub(crate) skill_import: SkillImport,
     pub(super) teams: bool,
+    pub(super) joins: bool,
     pub(crate) res: Option<crate::hostres::HostRes>,
     pub(crate) agents_raw: String,
     pub(crate) envs_raw: String,
@@ -68,7 +69,7 @@ pub(crate) struct HostRow {
 }
 
 pub(super) const HOST_COLS: &str =
-    "id, name, instance, os, version, agents, workspace, max, paused, agent, round_at, rr, first_at, beat_at, off_at, online_at, envs, run, per_session, COALESCE((SELECT rules FROM sched WHERE id = 1), '[]') AS rules, dirs_rev, dirs_at, dirs_by, ask, ask_seq, drain_at, up_pause, rechecked_at, token, COALESCE((SELECT max_run FROM sched WHERE id = 1), 180) AS max_run, COALESCE((SELECT idle_run FROM sched WHERE id = 1), 20) AS idle_run, selftest, sync_skills, sync_mcp, config_sync, skill_import, dirs, auto, windows, up_tried, up_tries, up_retry, res, sync_git, agent_auto, teams, COALESCE((SELECT json_group_array(json_object('id', id, 'name', name, 'agent', agent, 'provider', provider, 'model', model, 'effort', effort, 'note', note, 'only', json(only), 'sort', sort, 'createdAt', created_at)) FROM profiles), '[]') AS profiles_json, COALESCE((SELECT json_group_object(key, dir) FROM projects WHERE dir != ''), '{}') AS proj_dirs";
+    "id, name, instance, os, version, agents, workspace, max, paused, agent, round_at, rr, first_at, beat_at, off_at, online_at, envs, run, per_session, COALESCE((SELECT rules FROM sched WHERE id = 1), '[]') AS rules, dirs_rev, dirs_at, dirs_by, ask, ask_seq, drain_at, up_pause, rechecked_at, token, COALESCE((SELECT max_run FROM sched WHERE id = 1), 180) AS max_run, COALESCE((SELECT idle_run FROM sched WHERE id = 1), 20) AS idle_run, selftest, sync_skills, sync_mcp, config_sync, skill_import, dirs, auto, windows, up_tried, up_tries, up_retry, res, sync_git, agent_auto, teams, joins, COALESCE((SELECT json_group_array(json_object('id', id, 'name', name, 'agent', agent, 'provider', provider, 'model', model, 'effort', effort, 'note', note, 'only', json(only), 'sort', sort, 'createdAt', created_at)) FROM profiles), '[]') AS profiles_json, COALESCE((SELECT json_group_object(key, dir) FROM projects WHERE dir != ''), '{}') AS proj_dirs";
 
 /// 库里存着的目录：origin 去掉 http(s) 地址里的用户信息（#686）。上报时已经去掉了，这里管升级前存下的、
 /// 和离线机器（不再上报、不会被新的检查结果覆盖）的
@@ -140,6 +141,7 @@ fn host_row(r: &rusqlite::Row<'_>) -> rusqlite::Result<HostRow> {
         config_sync: r.get::<_, Option<String>>("config_sync")?.and_then(|j| serde_json::from_str(&j).ok()).unwrap_or_default(),
         skill_import: r.get::<_, Option<String>>("skill_import")?.and_then(|j| serde_json::from_str(&j).ok()).unwrap_or_default(),
         teams: r.get("teams")?,
+        joins: r.get("joins")?,
         agents_raw,
         envs_raw,
     })
@@ -313,6 +315,7 @@ impl HostRow {
             sync_git: self.sync_git,
             sync: self.config_sync.clone(),
             skill_import: self.skill_import.clone(),
+            join: self.joins,
             res: self.res.clone(),
         }
     }
@@ -791,9 +794,16 @@ impl<'a> R<'a> {
         Ok(rows.collect::<std::result::Result<Vec<_>, _>>()?)
     }
 
-    /// 一张卡片排队或正在跑的派发
+    /// 一张卡片排队或正在跑的派发。最多一个；加入协作的不算（[`R::card_joins`]）
     pub fn card_dispatch(&self, board: &BoardRef, card: i64) -> Result<Option<Dispatch>> {
-        Ok(self.dispatches("WHERE d.board = ?1 AND d.card = ?2 AND d.state != 'done' ORDER BY d.id DESC LIMIT 1", params![board.id, card])?.pop())
+        Ok(self
+            .dispatches("WHERE d.board = ?1 AND d.card = ?2 AND d.state != 'done' AND d.kind != 'join' ORDER BY d.id DESC LIMIT 1", params![board.id, card])?
+            .pop())
+    }
+
+    /// 一张卡片排队和正在跑的「加入协作」，按邀请先后
+    pub fn card_joins(&self, board: &BoardRef, card: i64) -> Result<Vec<Dispatch>> {
+        self.dispatches("WHERE d.board = ?1 AND d.card = ?2 AND d.state != 'done' AND d.kind = 'join' ORDER BY d.id", params![board.id, card])
     }
 
     /// 一张卡片的全部派发（排队、在跑、结束的都算），新的在前（卡片详情「派发记录」）

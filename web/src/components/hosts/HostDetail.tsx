@@ -11,7 +11,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { api } from '../../lib/api';
 import { agentHealth, pushRows, todayCounts, workspaceExceptions } from '../../lib/hostDetail';
 import { fullDisks } from '../../lib/hostRes';
-import { hostLoad, resultOf, sessionGroups, since, hostState } from '../../lib/hosts';
+import { hostLoad, isJoin, isSplit, kindWord, resultOf, sessionGroups, since, hostState } from '../../lib/hosts';
 import type { Dispatch, HostInfo, ProviderView } from '../../lib/types';
 import { cx, durWords } from '../../lib/util';
 import { useData } from '../../store/data';
@@ -262,6 +262,7 @@ function Recent({ h, recent, now }: { h: HostInfo; recent: Dispatch[] | null; no
                 <span className="hp-cid">#{p.card}</span> <Title text={p.title} />
               </b>
               <span>
+                {(isJoin(p) || isSplit(p)) && <>{kindWord(p)} · </>}
                 <em style={{ ['--c' as string]: r.color }}>{r.label}</em>
                 {p.model && <> · {[p.model, p.effort].filter(Boolean).join(' · ')}</>}
                 {p.startedAt != null && p.endedAt != null && <> · 用时 {durWords(p.endedAt - p.startedAt)}</>}

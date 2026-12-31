@@ -3,7 +3,7 @@
    共用配置、领取规则、跑多久停在 Agent tab（components/agent/），侧栏有一行跳过去 */
 import { useState } from 'react';
 import { api } from '../../lib/api';
-import { agentMark, autoSummary, hostLoad, hostState, hostsOf, inSession, queueReason, sessionQueue, since, skillMiss, sourceOf } from '../../lib/hosts';
+import { agentMark, autoSummary, hostLoad, hostState, hostsOf, inSession, isJoin, queueReason, sessionQueue, since, skillMiss, sourceOf } from '../../lib/hosts';
 import type { Dispatch, HostInfo, Workspace } from '../../lib/types';
 import { readiness } from '../../lib/ready';
 import { cx } from '../../lib/util';
@@ -13,7 +13,7 @@ import { Segmented, Tip, Title, useNow } from '../bits';
 import { Icon } from '../Icon';
 import { FirstRunPanel } from '../FirstRun';
 import { goCard } from './Dispatch';
-import { Beat, Dot, Mark, OsGlyph, StatePill, lastSeen, usePollHosts } from './bits';
+import { Dot, KindTag, Mark, OsGlyph, RunBeat, StatePill, lastSeen, usePollHosts } from './bits';
 import { Compare, ReadyBadge, useServerVersion } from './Ready';
 import { HostAccept } from './Sched';
 
@@ -64,6 +64,7 @@ export function HostsSide() {
                   {running.map(r => (
                     <span key={r.id}>
                       <Mark id={r.agent} />#{r.card}
+                      {isJoin(r) && ' 协作'}
                     </span>
                   ))}
                 </span>
@@ -166,6 +167,7 @@ function SessionCol({ r, i, ws, now }: { r: Dispatch; i: number; ws: Workspace |
       <div className="hp-sess-head">
         <Mark id={r.agent} title={r.agentLabel} />
         <b>会话 {i + 1}</b>
+        <KindTag d={r} />
         <span className="hp-sess-agent">{r.agentLabel}</span>
         {total > 1 && (
           <span className="hp-sess-n" title={`这个会话排了 ${total} 张，正在做第 ${seq} 张`}>
@@ -199,7 +201,7 @@ function SessionCol({ r, i, ws, now }: { r: Dispatch; i: number; ws: Workspace |
       <div className="hp-sess-foot">
         <span className="hp-lane-board">{r.board}</span>
         <span className="hp-lane-src">{sourceOf(r)}</span>
-        <Beat at={r.beatAt} now={now} />
+        <RunBeat d={r} now={now} />
       </div>
     </div>
   );
@@ -211,6 +213,7 @@ function QueueLane({ r, h, now }: { r: Dispatch; h: HostInfo; now: number }) {
     <button type="button" className="hp-lane queued" onClick={() => goCard(r)} title={`打开 ${r.board}#${r.card}`}>
       <Mark id={r.agent} title={r.agentLabel} />
       <span className="hp-cid">#{r.card}</span>
+      <KindTag d={r} />
       <span className="hp-lane-title">
         <Title text={r.title} />
       </span>
@@ -338,10 +341,10 @@ export function FleetActions({ hosts }: { hosts: HostInfo[] }) {
     }
   };
   const stop = async () => {
-    const running = (useData.getState().ws?.dispatches ?? []).filter(d => d.state === 'running').length;
+    const runs = (useData.getState().ws?.dispatches ?? []).filter(d => d.state === 'running');
     const yes = await confirm({
       title: '停止所有机器上正在跑的派发？',
-      text: `会结束 ${running} 个正在跑的 agent 进程（连同它们启动的子进程），卡片按异常退出处理；所有机器同时暂停接单，排队的派发继续排队。确认后要点「全部恢复」才会重新接单。`,
+      text: `会结束 ${runs.length} 个正在跑的 agent 进程（连同它们启动的子进程），卡片按异常退出处理${runs.some(isJoin) ? '（协作会话只结束自己，不动卡片）' : ''}；所有机器同时暂停接单，排队的派发继续排队。确认后要点「全部恢复」才会重新接单。`,
       ok: '全部停止',
       icon: 'alert',
       tone: 'danger',

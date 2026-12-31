@@ -697,6 +697,7 @@ impl Host<'_> {
                 .collect(),
             chats: Some(self.chat_ids()),
             teams: true,
+            joins: true,
             done,
             asked: self.asked,
             ask_error: self.ask_error.clone(),

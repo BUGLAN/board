@@ -405,7 +405,7 @@
 
 ### `board show`
 
-卡片的全部字段：描述、标签、附件、动态、累计耗时和网址。`split_from` / `split_into` 是拆解关系：
+卡片的全部字段：描述、标签、附件、动态、累计耗时和网址。`split_from` / `split_into` 是拆解关系。每条动态的 `id` 不会变、不会重用，后来的总比先来的大，`board wait --after` 用它接着读：
 
 ```json
 {
@@ -415,6 +415,7 @@
       "actor": "issue-watcher",
       "actor_kind": "agent",
       "at": "2026-11-13T09:54:38-05:00",
+      "id": 41,
       "text": "新建了卡片",
       "type": "system"
     },
@@ -423,6 +424,7 @@
       "actor": "beta",
       "actor_kind": "agent",
       "at": "2026-11-13T15:23:38-05:00",
+      "id": 42,
       "text": "领取了卡片，从「待办」进入「进行中」",
       "type": "system"
     },
@@ -431,6 +433,7 @@
       "actor": "beta",
       "actor_kind": "agent",
       "at": "2026-11-13T15:24:08-05:00",
+      "id": 43,
       "text": "已定位到 `snapshot::normalize`，准备统一替换分隔符。",
       "type": "comment"
     }
@@ -473,6 +476,7 @@
       "actor": "docs/writer",
       "actor_kind": "agent",
       "at": "2026-11-13T15:50:57-05:00",
+      "id": 44,
       "text": "新建了卡片",
       "type": "system"
     }
@@ -515,6 +519,7 @@
       "actor": "docs/writer",
       "actor_kind": "agent",
       "at": "2026-11-13T15:50:57-05:00",
+      "id": 45,
       "text": "新建了卡片",
       "type": "system"
     },
@@ -523,6 +528,7 @@
       "actor": "docs/writer",
       "actor_kind": "agent",
       "at": "2026-11-13T15:51:00-05:00",
+      "id": 46,
       "text": "把标题从「示例：CLI 输出」改为「示例：CLI 输出（改）」",
       "type": "system"
     },
@@ -531,6 +537,7 @@
       "actor": "docs/writer",
       "actor_kind": "agent",
       "at": "2026-11-13T15:51:00-05:00",
+      "id": 47,
       "text": "修改了描述",
       "type": "system"
     }
@@ -573,6 +580,7 @@
       "actor": "docs/writer",
       "actor_kind": "agent",
       "at": "2026-11-13T15:50:57-05:00",
+      "id": 48,
       "text": "新建了卡片",
       "type": "system"
     },
@@ -581,6 +589,7 @@
       "actor": "docs/writer",
       "actor_kind": "agent",
       "at": "2026-11-13T15:51:04-05:00",
+      "id": 49,
       "text": "领取了卡片，从「待办」进入「进行中」",
       "type": "system"
     }
@@ -806,6 +815,7 @@ worktree 里有没推的改动时退出码 1，没有切换，`step` 是 `save`�
       "actor": "docs/writer",
       "actor_kind": "agent",
       "at": "2026-11-13T15:51:04-05:00",
+      "id": 50,
       "text": "领取了卡片，从「待办」进入「进行中」",
       "type": "system"
     },
@@ -814,6 +824,7 @@ worktree 里有没推的改动时退出码 1，没有切换，`step` 是 `save`�
       "actor": "docs/writer",
       "actor_kind": "agent",
       "at": "2026-11-13T15:51:40-05:00",
+      "id": 51,
       "text": "从「进行中」移到「待审核」，领取已释放",
       "type": "system"
     }
@@ -846,7 +857,7 @@ worktree 里有没推的改动时退出码 1，没有切换，`step` 是 `save`�
 
 ### `board comment`
 
-返回整张卡片，动态末尾多一条 `comment`：
+返回整张卡片，动态末尾多一条 `comment`，顶层的 `comment_id` 是它的编号：
 
 ```json
 {
@@ -856,6 +867,7 @@ worktree 里有没推的改动时退出码 1，没有切换，`step` 是 `save`�
       "actor": "docs/writer",
       "actor_kind": "agent",
       "at": "2026-11-13T15:51:08-05:00",
+      "id": 52,
       "text": "补完 examples/ 里的示例，等 review。",
       "type": "comment"
     }
@@ -886,6 +898,45 @@ worktree 里有没推的改动时退出码 1，没有切换，`step` 是 `save`�
 }
 ```
 
+### `board wait`
+
+等一张卡片的新留言。只读，不用持有卡片，名字要在线。有下面的情况就返回，退出码 0：
+
+- 有编号大于 `--after` 的评论，并且不是自己发的（别的 agent、人、系统）；不带 `--after` 时从已有的评论开始；
+- 状态或持有者变了（`changed` 为 `true`；自己造成的不算）。带 `--after` 时，两次等待之间发生的也算；
+- 到了 `--timeout`（1 到 3600 秒，默认 540）还没有新消息：`timeout` 为 `true`。
+
+```sh
+board wait 13 --after 52 --json
+```
+
+```json
+{
+  "changed": false,
+  "column": "doing",
+  "comments": [
+    {
+      "action": "comment",
+      "actor": "win/codex",
+      "actor_kind": "agent",
+      "at": "2026-11-13T15:58:20-05:00",
+      "id": 57,
+      "text": "Windows 上复现了，日志已附。",
+      "type": "comment"
+    }
+  ],
+  "holder": "docs/writer",
+  "last": 57,
+  "timeout": false
+}
+```
+
+`last`、`column`、`holder` 和 `comments` 来自同一次读取。下次带 `--after <last>` 接着等：自己发言、处理花了多久、断过线都不会漏，也不会重复。不要用 `comment_id` 当 `--after`，会跳过中间别人说的。改已有的评论、改描述没有新编号，不会让它返回；合并进来的评论换成新编号，会返回。
+
+等待中断线会自己重连、补读；第一次就连不上，或到时间时仍连不上，报 `UNREACHABLE`（不知道有没有新消息，带原来的 `--after` 再等）。卡片不存在或等待中被删报 `NOT_FOUND`，名字离线报 `NAME_OFFLINE`，`--after`、`--timeout` 写得不对报 `USAGE`。有要提醒的事（例如等待标记写不进去）时多一个 `warning`。
+
+运行它的工具超时要设得比 `--timeout` 长。
+
 ### `board label`
 
 返回整张卡片，`labels` 是加、减标签之后的结果：
@@ -898,6 +949,7 @@ worktree 里有没推的改动时退出码 1，没有切换，`step` 是 `save`�
       "actor": "docs/writer",
       "actor_kind": "agent",
       "at": "2026-11-13T15:51:15-05:00",
+      "id": 53,
       "text": "添加了标签 「社区」",
       "type": "system"
     }
@@ -1006,6 +1058,7 @@ worktree 里有没推的改动时退出码 1，没有切换，`step` 是 `save`�
         "actor": "docs/writer",
         "actor_kind": "agent",
         "at": "2026-11-13T15:51:24-05:00",
+        "id": 54,
         "text": "测试日志\n\n[run.log](/api/files/1)",
         "type": "comment"
       }
@@ -1141,6 +1194,15 @@ worktree 里有没推的改动时退出码 1，没有切换，`step` 是 `save`�
 ```
 
 `--cancel` 取消排队或停止正在跑的派发，返回同一条记录；开始时 `startedAt`、`env`、`name`、`path` 才有值。
+
+`--join` 邀请协作：在那台机器上按角色另开一个会话加入这张卡，不领取、不移动它。返回的记录 `kind` 是 `join`，`id` 是派发编号；一张卡可以同时有多个，也不影响它的普通派发。正常结束时 `result` 是 `joined`，其余照旧（`stopped`、`crashed`、`timeout`、`quota`、`lost`、`canceled`）：
+
+```sh
+board dispatch 6 --host mbp --profile 审查 --join --json
+board dispatch 6 --cancel --id 31 --json   # 只停派发 31 这一个协作者
+```
+
+有角色时 `--profile` 要写明，没写报 `USAGE`；机器的 board 太旧、不会接协作邀请时报 `AGENT_NOT_ON_HOST`；卡片在「未整理」或终点时报 `NOT_IN_TODO`。`--cancel` 不带 `--id` 只认普通派发，这张卡只有协作者时报 `USAGE` 并列出它们的编号；`--id` 不是这张卡的派发时报 `NOT_FOUND`。
 
 `--profile <角色>` 按角色派（角色在「Agent → 分工」里定：agent、供应商、模型、强度）：返回的记录多 `profile`（角色标识）、`profileName`、`provider`，`model`、`effort` 是角色的；机器跑不了这个角色时报 `AGENT_NOT_ON_HOST` 并写明原因。不带 `--profile`、也不带 `--agent` 时用按规则会交给的角色；有角色、规则又都没命中时报 `USAGE`，列出能选的角色；还一个角色都没有时用机器的默认 agent。`--agent <标识>` 是旧写法：用这台机器上这个 agent 自己的配置。
 

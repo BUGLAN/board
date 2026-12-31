@@ -5,6 +5,7 @@
    - 两张以上才成组（一张不用框）；派发结束、排队的卡开始做，组跟着变
    纯函数：输入这一块的卡片顺序和进行中的派发，输出显示顺序和每张卡属于哪一组
    ========================================================================== */
+import { isJoin } from './hosts';
 import type { Dispatch } from './types';
 
 export interface SessGroup {
@@ -17,7 +18,8 @@ export interface SessGroup {
   ids: number[];
 }
 
-const active = (d: Dispatch) => d.state === 'queued' || d.state === 'running';
+/** 排队、在跑的；加入协作的会话不是在做这张卡，不参与成组 */
+const active = (d: Dispatch) => (d.state === 'queued' || d.state === 'running') && !isJoin(d);
 
 /** 一次派发属于哪一组：排队、而且会话就是自己（不是开会话时排进别人会话的）= 等机器空位 */
 function keyOf(d: Dispatch): { key: string; kind: SessGroup['kind'] } {

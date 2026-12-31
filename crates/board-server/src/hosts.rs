@@ -23,7 +23,7 @@
 //! `POST /api/hosts/{名字}/selftest {agent?, git?}`（自检；`git: true` 只重新拉取、查能不能推送）、`POST /api/hosts/{名字}/selftested {instance, id, items}`（board host 回报自检结果）、`GET /api/hosts/{名字}/recent`、
 //! `GET /api/dispatches?board=<白板>&card=<ID>`（一张卡的全部派发）、
 //! `GET /api/sessions/{派发 ID}[?since=<runs>]`（一个会话的全部派发、输出和事件；带 since 时事件只取之后新增、改过的）。这些用令牌调用时 NOT_LOGGED_IN。
-//! 登录或令牌：`POST /api/dispatches`（派发；不带 `host` 是任意机器）、`POST /api/dispatches/move`（改派排队中的派发）、
+//! 登录或令牌：`POST /api/dispatches`（派发；不带 `host` 是任意机器，`join: true` 是加入协作）、`POST /api/dispatches/move`（改派排队中的派发）、
 //! `POST /api/dispatches/cancel`（取消排队 / 停止在跑）。
 
 use axum::extract::{Path, Query, State};
@@ -817,6 +817,9 @@ pub(crate) struct CreateBody {
     /// 角色（标识或名字）；不带、也不带 agent 时用按规则会交给的角色
     #[serde(default)]
     profile: Option<String>,
+    /// 加入协作（[`board_core::hosts::KIND_JOIN`]）：另开一个会话加入这张卡，不领取、不移动它
+    #[serde(default)]
+    join: bool,
     /// 令牌带的 agent 名字（发起人）
     #[serde(default, rename = "as")]
     who: Option<String>,
@@ -830,6 +833,9 @@ pub(crate) async fn create(State(s): State<AppState>, Extension(caller): Extensi
         .db(move |st| {
             st.write(now_ms(), origin, |w| {
                 let board = w.resolve(&b.board)?;
+                if b.join {
+                    return w.dispatch_join(&board, b.card, Some(&b.host), b.agent.as_deref(), b.profile.as_deref(), &actor);
+                }
                 match b.host.trim() {
                     "" => w.dispatch_create_any(&board, b.card, b.agent.as_deref(), b.profile.as_deref(), &actor),
                     host => w.dispatch_create(&board, b.card, host, b.agent.as_deref(), b.profile.as_deref(), &actor),
@@ -932,7 +938,8 @@ pub(crate) async fn move_to(State(s): State<AppState>, Extension(caller): Extens
 
 #[derive(Deserialize)]
 pub(crate) struct CancelBody {
-    /// 派发 ID；不给时按白板和卡片找它排队或正在跑的派发
+    /// 派发 ID；不给时按白板和卡片找它排队或正在跑的派发（不含加入协作的，那些要写派发 ID）。
+    /// 同时写了白板和卡片时，这次派发要是这张卡的
     #[serde(default)]
     id: Option<i64>,
     #[serde(default)]
@@ -951,6 +958,10 @@ pub(crate) async fn cancel(State(s): State<AppState>, Extension(caller): Extensi
         .db(move |st| {
             st.write(now_ms(), origin, |w| {
                 let id = match (b.id, b.board.as_deref(), b.card) {
+                    (Some(id), Some(board), Some(card)) => {
+                        let board = w.resolve(board)?;
+                        w.dispatch_on_card(id, &board, card)?
+                    }
                     (Some(id), _, _) => id,
                     (None, Some(board), Some(card)) => {
                         let board = w.resolve(board)?;

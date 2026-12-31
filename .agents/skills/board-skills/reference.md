@@ -46,6 +46,9 @@ board land <ID> --message-file <文件> --checked "<检查和结果>" [--touched
 board land <ID> --wip                     # 做不下去：没做完的改动提交、推到 wip/<白板标识>/<ID>，输出「未完成的改动：」一行
 board touched [--base <提交>]             # 查这次提交有没有删掉别的卡最近加的行、加回别的卡最近删的行（只用 git；board land 里已经带了）
 board hold <ID>                           # 确认领取仍有效（board land 里已经带了；发版打 tag 前单独用）；连不上时每 30 秒重试、最多等 5 分钟
+board wait <ID> [--after <编号>] [--timeout <秒>] --json   # 等这张卡的新留言（只读，不用持有卡片）：别人的评论、状态或持有者有变化就返回；下次用返回的 last 接着等。默认最多等 540 秒，工具超时要设得更长
+board dispatch <ID> --host <机器> | --any --profile <角色> --join --json   # 邀请协作：另开一个会话加入这张卡，不领取、不移动它，见 collaborate.md
+board dispatch <ID> --cancel --id <派发编号>   # 停掉一个协作者；不带 --id 是取消或停止这张卡的普通派发
 board move <ID> <状态标识或名称> [--top]
 board label <ID> +<标签> -<标签>         # 标签必须已在项目里存在，先 board labels 看有哪些；「仅人可打」的标签不能加、去（建卡时按 plan.md「拆解和新建」第 4 步可以带）
 board labels

@@ -90,10 +90,39 @@ export const RESULT: Record<DispatchResult, { label: string; color: string }> = 
   nosplit: { label: '没拆出卡', color: 'var(--warn)' },
   // 订阅账号的额度用完（#668）：不算异常退出，卡片回到待办
   quota: { label: '额度用完', color: 'var(--warn)' },
+  // 加入协作的会话正常参与完退出（default/main#803）
+  joined: { label: '协作结束', color: 'var(--c-done)' },
 };
 
 /** 拆解「未整理」里的条目的派发（不领取、不移动它，PRD §9.1） */
 export const isSplit = (d: Pick<Dispatch, 'kind'>) => d.kind === 'split';
+
+/** 加入一张卡的协作（default/main#803）：不领取、不移动卡片，和普通派发互不影响，但一样占机器的一个会话位 */
+export const isJoin = (d: Pick<Dispatch, 'kind'>) => d.kind === 'join';
+
+/** 派发是哪一种，界面上的叫法 */
+export const kindWord = (d: Pick<Dispatch, 'kind'>) => (isJoin(d) ? '协作' : isSplit(d) ? '拆解' : '派发');
+
+/** 动态是不是加入协作的：它和普通派发记的是同一种动态（op 是 dispatch），按服务端写的开头认，返回短叫法；不是时为空 */
+export function joinEvent(ev: { op: string; text: string }): string | null {
+  if (ev.op !== 'dispatch') return null;
+  if (/^邀请.*加入协作/.test(ev.text)) return '邀请协作';
+  if (ev.text.startsWith('取消了协作邀请')) return '取消协作邀请';
+  // 「协作邀请：」是派给任意机器的邀请分到（或收回自）一台机器
+  return /^(协作开始|协作结束|停止协作|协作邀请)/.exec(ev.text)?.[1] ?? null;
+}
+
+/** 这台机器接不了协作邀请的原因；能接时为空 */
+export const joinBlock = (h: Pick<HostInfo, 'join'>): string => (h.join ? '' : 'board 版本太旧，不会接协作邀请：升级这台机器的 board 后再选');
+
+/** 邀请没成功时提示的标题：错误码的通用标题（「卡片不在可领取状态」「机器上没有这种 agent」）说的是派发，对不上；原因在正文里 */
+export const JOIN_FAILED = '没有邀请成功';
+
+/** 这个状态里的卡能不能邀请别的会话协作：「未整理」和终点状态里的不能；有没有人持有、有没有派发都行 */
+export const canJoin = (statuses: Status[], column: string) => {
+  const s = statuses.find(x => x.key === column);
+  return column !== 'inbox' && !!s && !s.final;
+};
 
 /** 表里查不到时用的样子：服务端先上线、界面还是旧版时，可能发来这里还不认识的结果
     （和 board-core 的 result_words 一样，查不到按「已结束」画，不整页崩） */
@@ -287,11 +316,20 @@ const NO_DISPATCHES: Dispatch[] = [];
 export const hostsOf = (ws: Workspace | null) => ws?.hosts ?? NO_HOSTS;
 export const dispatchesOf = (ws: Workspace | null) => ws?.dispatches ?? NO_DISPATCHES;
 
-/** 一张卡片排队或正在跑的派发 */
+/** 一张卡片排队或正在跑的派发（普通派发、拆解）。加入协作的不算：它不让卡片变成排队、在跑，也不挡住派发，用 cardJoins 取 */
 export const cardDispatch = (ws: Workspace | null, board: string, card: number) =>
-  dispatchesOf(ws).find(d => d.board === board && d.card === card);
+  dispatchesOf(ws).find(d => d.board === board && d.card === card && !isJoin(d));
 
-/** 一台机器在跑、排队的派发（在跑按机器名，排队按机器 ID）；排队不含会话里排着的（它们挂在会话正在跑的那一行下面） */
+/** 一张卡片排队、在跑的协作邀请，先邀请的在前 */
+export const cardJoins = (ws: Workspace | null, board: string, card: number) =>
+  dispatchesOf(ws)
+    .filter(d => d.board === board && d.card === card && isJoin(d))
+    .sort((a, b) => a.id - b.id);
+
+/** 一块白板上有普通派发（排队、在跑）的卡片：不能再派、不会被自动领取 */
+export const dispatchedCards = (ws: Workspace | null, board: string) => new Set(dispatchesOf(ws).filter(d => d.board === board && !isJoin(d)).map(d => d.card));
+
+/** 一台机器在跑、排队的派发，加入协作的也算（在跑按机器名，排队按机器 ID）；排队不含会话里排着的（它们挂在会话正在跑的那一行下面） */
 export function hostLoad(ws: Workspace | null, h: HostInfo) {
   const all = dispatchesOf(ws);
   return {

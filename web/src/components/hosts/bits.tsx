@@ -1,7 +1,7 @@
 /* 机器页共用的小部件：系统图标、状态、agent 标记、心跳；轮询机器列表；改机器设置的补丁 */
 import { useEffect, type ReactNode } from 'react';
-import { agentMark, hostState, missWord, osKind, since, type HostState, type OsKind } from '../../lib/hosts';
-import type { HostAgent, HostInfo } from '../../lib/types';
+import { agentMark, hostState, isJoin, isSplit, kindWord, missWord, osKind, since, type HostState, type OsKind } from '../../lib/hosts';
+import type { Dispatch, HostAgent, HostInfo } from '../../lib/types';
 import { cx, hhmm } from '../../lib/util';
 import { hostKey, refreshHosts, type Patch } from '../../store/data';
 import { LogoArt, Tip } from '../bits';
@@ -65,6 +65,9 @@ export function Mark({ id, title }: { id: string; title?: string }) {
   );
 }
 
+/** 不是普通派发时标出是哪一种：协作、拆解 */
+export const KindTag = ({ d }: { d: Dispatch }) => (isJoin(d) || isSplit(d) ? <span className="pfx-tag">{kindWord(d)}</span> : null);
+
 /** agent 自己的图标；不认识的 agent 用两个字母 */
 export function AgentIcon({ id }: { id: string }) {
   const m = agentMark(id);
@@ -92,6 +95,9 @@ export function AgentChip({ a, def, env, skill }: { a: HostAgent; def?: boolean;
     </span>
   );
 }
+
+/** 派发的最近心跳。`beatAt` 是持有者的心跳：加入协作的不持有卡片，没有时不写「还没有心跳」 */
+export const RunBeat = ({ d, now }: { d: Dispatch; now: number }) => (isJoin(d) && d.beatAt == null ? null : <Beat at={d.beatAt} now={now} />);
 
 export function Beat({ at, now }: { at: number | null; now: number }) {
   if (at == null) return <span className="hp-beat off">还没有心跳</span>;

@@ -766,6 +766,8 @@ pub fn inbox_group_name(key: &str) -> &'static str {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Activity {
+    /// 编号：所有卡片共用一个序列，只增不减，删掉的不再用；后加到这张卡片上的总比已有的大（合并进来的评论也换新编号），
+    /// `board wait --after` 靠它接着读
     pub id: i64,
     pub at: i64,
     pub actor: Actor,

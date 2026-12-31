@@ -38,6 +38,9 @@ pub struct HostReport {
     /// 会运行团队轮次；旧版 board host 不带。
     #[serde(default)]
     pub teams: bool,
+    /// 会接「加入协作」的派发（[`KIND_JOIN`]）；旧版 board host 不带
+    #[serde(default)]
+    pub joins: bool,
     /// board host 退出：机器马上离线
     #[serde(default, rename = "final")]
     pub done: bool,
@@ -284,9 +287,9 @@ impl<'a> W<'a> {
                 self.tx.execute(
                     // sync_git 显式写 0：新机器默认不改。老库的这一列是 #386 迁移时 ALTER 加的，表上的默认值还是 1，
                     // 改 CREATE TABLE 不会改已经存在的表，所以不能靠列默认值
-                    "INSERT INTO hosts (name, token, instance, os, version, agents, workspace, dirs, dirs_rev, dirs_at, dirs_by, envs, first_at, beat_at, sync_git, online_at, teams)
-                     VALUES (?1, ?2, ?3, ?4, ?5, ?6, NULLIF(?7, ''), ?8, 1, ?9, '本机', ?10, ?9, ?9, 0, ?11, ?12)",
-                    params![rep.name, token, rep.instance, rep.os, rep.version, agents, workspace, dirs, now, envs, online_since(now, &rep.dirs), rep.teams],
+                    "INSERT INTO hosts (name, token, instance, os, version, agents, workspace, dirs, dirs_rev, dirs_at, dirs_by, envs, first_at, beat_at, sync_git, online_at, teams, joins)
+                     VALUES (?1, ?2, ?3, ?4, ?5, ?6, NULLIF(?7, ''), ?8, 1, ?9, '本机', ?10, ?9, ?9, 0, ?11, ?12, ?13)",
+                    params![rep.name, token, rep.instance, rep.os, rep.version, agents, workspace, dirs, now, envs, online_since(now, &rep.dirs), rep.teams, rep.joins],
                 )?;
                 if rep.selftest {
                     let st = SelfTest { able: true, ..Default::default() };
@@ -412,6 +415,7 @@ impl<'a> W<'a> {
                     || h.os != rep.os
                     || h.version != rep.version
                     || h.teams != rep.teams
+                    || h.joins != rep.joins
                     || h.agents_raw != agents
                     || h.envs_raw != envs
                     || dir_results(&h.dirs, online_at) != dir_results(&dirs, online_at)
@@ -419,8 +423,8 @@ impl<'a> W<'a> {
                 let dirs = serde_json::to_string(&dirs).unwrap_or_else(|_| "[]".into());
                 self.tx.execute(
                     "UPDATE hosts SET token = ?2, instance = ?3, os = ?4, version = ?5, agents = ?6, dirs = ?7, beat_at = ?8, off_at = NULL, envs = ?9,
-                                      dirs_rev = ?10, dirs_at = ?11, dirs_by = ?12, workspace = NULLIF(?13, ''), online_at = ?14, teams = ?15 WHERE id = ?1",
-                    params![h.id, token, rep.instance, rep.os, rep.version, agents, dirs, now, envs, dirs_rev, dirs_at, dirs_by, workspace, online_at, rep.teams],
+                                      dirs_rev = ?10, dirs_at = ?11, dirs_by = ?12, workspace = NULLIF(?13, ''), online_at = ?14, teams = ?15, joins = ?16 WHERE id = ?1",
+                    params![h.id, token, rep.instance, rep.os, rep.version, agents, dirs, now, envs, dirs_rev, dirs_at, dirs_by, workspace, online_at, rep.teams, rep.joins],
                 )?;
                 // 资源：每次都在变，只写库、不算机器有变化（不推送）；界面开着机器详情时每 10 秒取一次机器列表。
                 // 这次没带（旧版 board host、后台采样卡住太久）：清掉，界面写「不上报」，不留着越来越旧的数据
@@ -619,7 +623,14 @@ impl<'a> W<'a> {
         for id in &lost {
             let d = self.drow(*id)?;
             self.close_dispatch(&d, "lost", None)?;
-            let text = format!("派发结束：机器掉线，超过 {} 秒没有收到 {} 的上报（{}）", HOST_GAP_MS / 1000, d.host, Self::dispatch_words(&d));
+            if let (true, Some(name)) = (d.join(), &d.name) {
+                // 名字已经离线，由系统评论：等着它回话的才知道不用再等（卡片、持有者、别的派发都不动）
+                let board = self.board_of(d.board)?;
+                let text = format!("协作中断，{name} 不再参与（派发 {}）：机器 {} 掉线", d.id, d.host);
+                soft(self.exec(&board, &Actor::system(), Cmd::Comment { id: d.card, text }))?;
+            }
+            let what = if d.join() { "协作结束" } else { "派发结束" };
+            let text = format!("{what}：机器掉线，超过 {} 秒没有收到 {} 的上报（{}）", HOST_GAP_MS / 1000, d.host, Self::dispatch_words(&d));
             self.track_dispatch(d.board, d.card, &Actor::system(), "dispatch", &text)?;
             self.cancel_session_rest(d.session, "机器掉线")?;
         }

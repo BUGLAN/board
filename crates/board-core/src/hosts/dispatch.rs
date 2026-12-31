@@ -35,7 +35,7 @@ pub struct Dispatch {
     pub exit_code: Option<i64>,
     /// 有人请求停止（还在跑时）：谁
     pub stop_by: Option<String>,
-    /// 持有者最近一次心跳（在跑时）
+    /// 持有者最近一次心跳（在跑时）；加入协作的不持有卡片，是它自己名字的心跳
     pub beat_at: Option<i64>,
     /// 同一个 agent 进程做的几张卡共用的会话标识：第一张的派发 ID（旧数据、还没开始时就是自己的 ID）。
     /// 排队中、`session` 不是自己的派发是开会话时排进去的，由这个会话的 `board next` 开始
@@ -51,7 +51,8 @@ pub struct Dispatch {
     pub model: Option<String>,
     #[serde(default)]
     pub effort: Option<String>,
-    /// 空 = 做这张卡（领取它）；`split` = 拆解「未整理」里的这条（不领取、不移动，见 [`KIND_SPLIT`]）。旧服务端没有这个字段
+    /// 空 = 做这张卡（领取它）；`split` = 拆解「未整理」里的这条（不领取、不移动，见 [`KIND_SPLIT`]）；
+    /// `join` = 加入协作（不领取、不移动，见 [`KIND_JOIN`]）。旧服务端没有这个字段
     #[serde(default)]
     pub kind: String,
     /// 开始这次派发时这块白板在这台机器上的目录（工作空间里的 `<工作空间>/<项目>`）；还没开始、旧数据时为空
@@ -87,10 +88,14 @@ pub const ANY_AGENT_LABEL: &str = "机器的默认 agent";
 /// 派发的类型：拆解「未整理」里的条目（PRD §9.1）
 pub const KIND_SPLIT: &str = "split";
 
-/// 派发前看卡片的结果（`dispatch_card_check`）
+/// 派发的类型：加入一张卡的协作（PRD §9.1「加入协作」）。和普通派发各算各的：不占这张卡的普通派发名额，一张卡可以同时有
+/// 多个；不改卡片的状态、持有者、计时。查「这张卡的派发」的地方（占用、领取、改派、取消……）都要排除它
+pub const KIND_JOIN: &str = "join";
+
+/// 派发前看卡片的结果（`dispatch_card_check`、`join_card_check`）
 pub(super) struct CardCheck {
-    /// 卡片在「未整理」：派给 agent 拆解
-    pub(super) split: bool,
+    /// 派发的类型：空、[`KIND_SPLIT`]（卡片在「未整理」：派给 agent 拆解）、[`KIND_JOIN`]
+    pub(super) kind: &'static str,
     /// 人从可领取状态以外派发：卡片现在所在的状态（排队时一步移进锁定状态，取消时回这里）
     pub(super) from: Option<String>,
 }
@@ -113,7 +118,7 @@ pub(super) enum Target {
 impl Prep {
     /// 批量派发分组用：会交给同一个角色 / agent 的卡才能排进同一个会话；拆解不进会话（各做各的，不 board next）
     fn key(&self) -> Option<(String, String)> {
-        if self.check.split {
+        if !self.check.kind.is_empty() {
             return None;
         }
         let agent = match &self.target {
@@ -213,6 +218,7 @@ pub fn result_words(r: &str) -> &'static str {
         "split" => "已拆解",
         "fine" => "不用拆",
         "nosplit" => "没拆出卡",
+        "joined" => "协作结束",
         "quota" => "额度用完",
         _ => "已结束",
     }
@@ -261,7 +267,9 @@ pub enum EndHow {
 
 pub(super) const DISPATCH_SELECT: &str = "SELECT d.id, b.project || '/' || b.key, d.card, COALESCE(c.title, d.title), d.host_id, d.host, d.agent,
        d.agent_label, d.name, d.source, d.by_kind, d.by_name, d.state, d.result, d.created_at, d.started_at, d.ended_at,
-       d.exit_code, d.stop_by, CASE WHEN c.holder = d.name THEN c.beat_at END, d.env, d.env_name, COALESCE(d.session, d.id),
+       d.exit_code, d.stop_by,
+       CASE WHEN d.kind = 'join' THEN CASE WHEN d.state = 'running' THEN (SELECT a.beat_at FROM agents a WHERE a.name = d.name) END
+            WHEN c.holder = d.name THEN c.beat_at END, d.env, d.env_name, COALESCE(d.session, d.id),
        CASE WHEN d.session IS NULL THEN 1 ELSE (SELECT COUNT(*) FROM dispatches s WHERE s.session = d.session AND s.id <= d.id) END,
        CASE WHEN d.session IS NULL THEN 1 ELSE (SELECT COUNT(*) FROM dispatches s WHERE s.session = d.session) END,
        d.model, d.effort, d.kind, d.path, d.any_host, COALESCE(p.repo, ''), COALESCE(p.branch, ''),
@@ -330,7 +338,7 @@ pub(super) struct DRow {
     pub(super) session: i64,
     pub(super) model: Option<String>,
     pub(super) effort: Option<String>,
-    /// 空 = 做这张卡；`split` = 拆解
+    /// 空 = 做这张卡；`split` = 拆解；`join` = 加入协作
     pub(super) kind: String,
     /// 开始这次派发时这块白板在这台机器上的目录；还没开始、旧数据时为空
     pub(super) path: Option<String>,
@@ -346,6 +354,9 @@ pub(super) struct DRow {
 impl DRow {
     pub(super) fn split(&self) -> bool {
         self.kind == KIND_SPLIT
+    }
+    pub(super) fn join(&self) -> bool {
+        self.kind == KIND_JOIN
     }
 }
 
@@ -433,15 +444,40 @@ impl<'a> W<'a> {
     pub(super) fn dispatch_prep(&self, board: &BoardRef, card: i64, host: Option<&str>, agent: Option<&str>, profile: Option<&str>, by: &Actor) -> Result<Prep> {
         let check = self.dispatch_card_check(board, card, by)?;
         let role = self.dispatch_profile(board, card, agent, profile)?;
+        self.prep_target(board, card, host, agent, role, check)
+    }
+
+    /// 加入协作前的全部校验（不写）：卡片能不能邀请、用哪个角色、去哪台机器。角色要写明：按领取规则推出来的多半就是
+    /// 持有者自己的角色，不是要请的那个；还一个角色都没有时（没配过分工）照旧用机器的默认 agent
+    fn join_prep(&self, board: &BoardRef, card: i64, host: Option<&str>, agent: Option<&str>, profile: Option<&str>) -> Result<Prep> {
+        let check = self.join_card_check(board, card)?;
+        let given = |s: Option<&str>| s.map(str::trim).is_some_and(|s| !s.is_empty());
+        let role = if given(profile) || given(agent) {
+            self.dispatch_profile(board, card, agent, profile)?
+        } else {
+            let names: Vec<String> = self.read().profiles()?.into_iter().map(|p| p.name).collect();
+            if !names.is_empty() {
+                return Err(BoardError::usage(format!("邀请协作要写明角色：带上 --profile <角色>，可选：{}", names.join("、"))));
+            }
+            None
+        };
+        self.prep_target(board, card, host, agent, role, check)
+    }
+
+    /// 校验去哪台机器、用它上面的哪个 agent（派发和加入协作共用）
+    fn prep_target(&self, board: &BoardRef, card: i64, host: Option<&str>, agent: Option<&str>, role: Option<crate::profiles::Profile>, check: CardCheck) -> Result<Prep> {
         let Some(host) = host else {
             let agent = match &role {
                 Some(p) => Some(p.agent.as_str()),
                 None => agent.map(str::trim).filter(|s| !s.is_empty()),
             };
-            let label = self.any_target(board, agent, role.as_ref())?;
+            let label = self.any_target(board, agent, role.as_ref(), check.kind == KIND_JOIN)?;
             return Ok(Prep { card, check, target: Target::Any(agent.map(str::to_string), label), role });
         };
         let h = self.host_row(host)?.ok_or_else(|| no_such_host(host))?;
+        if check.kind == KIND_JOIN {
+            Self::host_joins(&h)?;
+        }
         if let Some(p) = &role {
             if let Err(why) = crate::profiles::fit(p, &h, self.now) {
                 return Err(BoardError::new(ErrorCode::AgentNotOnHost, format!("机器「{host}」跑不了角色「{}」：{why}", p.name))
@@ -458,9 +494,8 @@ impl<'a> W<'a> {
 
     /// 按校验好的去向记一条排队的派发。seat：批量派发时这张在会话里的位置（第 2 张起记成会话里排着的，由会话头的 board next 开始）
     pub(super) fn insert_prep(&mut self, board: &BoardRef, p: &Prep, source: &str, by: &Actor, seat: Option<Seat>) -> Result<Dispatch> {
-        let kind = if p.check.split { KIND_SPLIT } else { "" };
         match &p.target {
-            Target::Host(h, a) => self.insert_dispatch(board.id, p.card, h, &a.id, &a.name, p.role.as_ref(), source, by, kind, p.check.from.as_deref(), seat),
+            Target::Host(h, a) => self.insert_dispatch(board.id, p.card, h, &a.id, &a.name, p.role.as_ref(), source, by, p.check.kind, p.check.from.as_deref(), seat),
             Target::Any(agent, label) => self.insert_any(board, p, agent.as_deref(), label, by, seat),
         }
     }
@@ -488,11 +523,11 @@ impl<'a> W<'a> {
         // 「未整理」里的条目：派给 agent 拆解（不领取、不移动）
         let split = col == INBOX;
         if split || flow.is_claim(&col) {
-            return Ok(CardCheck { split, from: None });
+            return Ok(CardCheck { kind: if split { KIND_SPLIT } else { "" }, from: None });
         }
         let human = by.kind == ActorKind::Human;
         if human && !flow.is_lock(&col) && holder.is_none() && Self::dispatch_entry(&flow).is_some() {
-            return Ok(CardCheck { split: false, from: Some(col) });
+            return Ok(CardCheck { kind: "", from: Some(col) });
         }
         let names: Vec<String> = flow.0.iter().filter(|s| s.claim).map(|s| format!("「{}」", s.name)).collect();
         let why = if flow.is_lock(&col) || holder.is_some() {
@@ -501,6 +536,32 @@ impl<'a> W<'a> {
             format!("#{card} 在「{}」，不在可领取的状态{}，不能派发（「{INBOX_NAME}」里的条目可以派给 agent 拆解）", flow.name(&col), names.join(""))
         };
         Err(BoardError::new(ErrorCode::NotInTodo, why))
+    }
+
+    /// 能不能邀请别的 agent 加入这张卡：在工作流里、还没到终点就行，有没有人持有、有没有普通派发都不管
+    fn join_card_check(&self, board: &BoardRef, card: i64) -> Result<CardCheck> {
+        let flow = flow_of(self.tx, board.id)?;
+        let col: Option<String> = self
+            .tx
+            .query_row("SELECT col FROM cards WHERE board = ?1 AND id = ?2 AND deleted_at IS NULL", params![board.id, card], |r| r.get(0))
+            .optional()?;
+        let col = col.ok_or_else(|| BoardError::new(ErrorCode::NotFound, format!("卡片 #{card} 不存在")))?;
+        if col == INBOX {
+            return Err(BoardError::new(ErrorCode::NotInTodo, format!("#{card} 在「{INBOX_NAME}」，还没开始做，不能邀请协作（可以派给 agent 拆解）")));
+        }
+        if flow.is_final(&col) {
+            return Err(BoardError::new(ErrorCode::NotInTodo, format!("#{card} 已经在终点「{}」，不能邀请协作", flow.name(&col))));
+        }
+        Ok(CardCheck { kind: KIND_JOIN, from: None })
+    }
+
+    /// 这台机器的 board host 会不会接「加入协作」：旧版不认识它，会当成普通派发去做这张卡，不能派给它
+    fn host_joins(h: &HostRow) -> Result<()> {
+        if h.joins {
+            return Ok(());
+        }
+        Err(BoardError::new(ErrorCode::AgentNotOnHost, format!("机器「{}」的 board 版本太旧，不会接协作邀请：先升级它", h.name))
+            .with_detail(json!({ "host": h.name })))
     }
 
     /// 人从可领取状态以外派发时，卡片进哪个锁定状态排队：首个连到锁定状态的可领取状态领取时会进的那个。没有时为空（不能这样派发）
@@ -579,7 +640,7 @@ impl<'a> W<'a> {
     }
 
     /// 记一条排队的派发。手动派发、定时建卡派发（source 是 manual、schedule）的卡片进入领取时会进的锁定状态排队
-    /// （[`W::reserve`]）；定时领取（cron）的第一张马上开始，不经过排队；拆解（kind 是 split）不动卡片
+    /// （[`W::reserve`]）；定时领取（cron）的第一张马上开始，不经过排队；拆解、加入协作（kind 是 split、join）不动卡片
     #[allow(clippy::too_many_arguments)]
     pub(super) fn insert_dispatch(
         &mut self,
@@ -606,8 +667,7 @@ impl<'a> W<'a> {
         self.set_seat(id, seat)?;
         let label = &role_label(label, role);
         let label = label.as_str();
-        let split = kind == KIND_SPLIT;
-        let reserve = source != "cron" && !split;
+        let reserve = source != "cron" && kind.is_empty();
         let into = if reserve { self.reserve(b, card, by)? } else { None };
         let at = into.map(|n| format!("在「{n}」")).unwrap_or_default();
         let wait = if !h.online(self.now) {
@@ -621,7 +681,11 @@ impl<'a> W<'a> {
             Some(s) => seat_words(s, &at, &wait),
             None => wait,
         };
-        let what = if split { format!("派给 {} · {} 拆解", h.name, label) } else { format!("{}派发到 {} · {}", self.from_words(b, from)?, h.name, label) };
+        let what = match kind {
+            KIND_SPLIT => format!("派给 {} · {} 拆解", h.name, label),
+            KIND_JOIN => format!("邀请 {} · {} 加入协作，派发 {id}", h.name, label),
+            _ => format!("{}派发到 {} · {}", self.from_words(b, from)?, h.name, label),
+        };
         self.track(b, card, by, "dispatch", &format!("{what}（{}）{wait}", source_words(source)))?;
         self.touch_hosts();
         self.read().dispatch(id)
@@ -637,27 +701,44 @@ impl<'a> W<'a> {
         self.read().dispatch(d.id)
     }
 
+    /// 邀请协作（`board dispatch <ID> … --join`、界面「邀请协作」）：在一台机器上按角色另开一个会话加入这张卡（[`KIND_JOIN`]）。
+    /// 机器、角色、排队、空位、暂停这些都和派发一样，但不领取、不移动卡片，和它的普通派发互不影响，一张卡可以邀请多个。
+    /// host 为空 = 任意机器
+    pub fn dispatch_join(&mut self, board: &BoardRef, card: i64, host: Option<&str>, agent: Option<&str>, profile: Option<&str>, by: &Actor) -> Result<Dispatch> {
+        let host = host.map(str::trim).filter(|s| !s.is_empty());
+        let p = self.join_prep(board, card, host, agent, profile)?;
+        let d = self.insert_prep(board, &p, "manual", by, None)?;
+        if host.is_none() {
+            self.assign_any()?;
+        }
+        self.read().dispatch(d.id)
+    }
+
     /// 记一条派给任意机器的排队派发（还没挑机器，由 [`W::assign_any`] 挑）
     fn insert_any(&mut self, board: &BoardRef, p: &Prep, agent: Option<&str>, label: &str, by: &Actor, seat: Option<Seat>) -> Result<Dispatch> {
-        let (card, split) = (p.card, p.check.split);
+        let (card, kind) = (p.card, p.check.kind);
         let who = role_label(label, p.role.as_ref());
         let title: String = self.tx.query_row("SELECT title FROM cards WHERE board = ?1 AND id = ?2 AND deleted_at IS NULL", params![board.id, card], |r| r.get(0))?;
         self.tx.execute(
             "INSERT INTO dispatches (board, card, title, host_id, host, agent, agent_label, source, by_kind, by_name, state, created_at, kind, any_host, any_agent)
              VALUES (?1, ?2, ?3, 0, '', ?4, ?5, 'manual', ?6, ?7, 'queued', ?8, ?9, 1, ?10)",
-            params![board.id, card, title, agent.unwrap_or(""), label, by.kind.as_str(), by.name, self.now, if split { KIND_SPLIT } else { "" }, agent.is_none() as i64],
+            params![board.id, card, title, agent.unwrap_or(""), label, by.kind.as_str(), by.name, self.now, kind, agent.is_none() as i64],
         )?;
         let id = self.tx.last_insert_rowid();
         self.set_profile(id, p.role.as_ref())?;
         self.set_seat(id, seat)?;
-        let into = if split { None } else { self.reserve(board.id, card, by)? };
+        let into = if kind.is_empty() { self.reserve(board.id, card, by)? } else { None };
         let at = into.map(|n| format!("在「{n}」")).unwrap_or_default();
         let wait = match seat {
             Some(s @ Seat { head: Some(_), .. }) => seat_words(s, &at, &format!("，{at}排队")),
             Some(s) => seat_words(s, &at, &format!("，{at}排队，等服务端挑一台能接的机器")),
             None => format!("，{at}排队，等服务端挑一台能接的机器"),
         };
-        let what = if split { format!("派给任意机器 · {who} 拆解") } else { format!("{}派发到任意机器 · {who}", self.from_words(board.id, p.check.from.as_deref())?) };
+        let what = match kind {
+            KIND_SPLIT => format!("派给任意机器 · {who} 拆解"),
+            KIND_JOIN => format!("邀请任意机器 · {who} 加入协作，派发 {id}"),
+            _ => format!("{}派发到任意机器 · {who}", self.from_words(board.id, p.check.from.as_deref())?),
+        };
         self.track(board.id, card, by, "dispatch", &format!("{what}（手动）{wait}"))?;
         self.touch_hosts();
         self.read().dispatch(id)
@@ -797,8 +878,8 @@ impl<'a> W<'a> {
     }
 
     /// 「任意机器」能不能派：至少有一台机器接得了这块白板，并且上面有能用的这个 agent（没指定时是它的默认 agent）。
-    /// 返回 agent 的名称（没指定时是 [`ANY_AGENT_LABEL`]）
-    pub(super) fn any_target(&self, board: &BoardRef, agent: Option<&str>, role: Option<&crate::profiles::Profile>) -> Result<String> {
+    /// 返回 agent 的名称（没指定时是 [`ANY_AGENT_LABEL`]）。join：加入协作，只算会接协作邀请的机器
+    pub(super) fn any_target(&self, board: &BoardRef, agent: Option<&str>, role: Option<&crate::profiles::Profile>, join: bool) -> Result<String> {
         let hosts = self.read().host_rows()?;
         if hosts.is_empty() {
             return Err(BoardError::new(ErrorCode::NoSuchHost, "还没有机器：在要干活的机器上运行 board host，它会出现在「机器」里"));
@@ -809,6 +890,7 @@ impl<'a> W<'a> {
         for h in &hosts {
             match self.read().board_unfit(h, board)? {
                 Some(u) => why.push(format!("{}（{}）", h.name, u.short())),
+                None if join && !h.joins => why.push(format!("{}（board 版本太旧，不会接协作邀请）", h.name)),
                 None => able.push(h),
             }
         }
@@ -900,6 +982,7 @@ impl<'a> W<'a> {
                 Some(h) if !h.online(now) => Some("离线了".to_string()),
                 Some(h) if h.paused => Some("暂停接单了".to_string()),
                 Some(h) if h.restarting() => Some("在等重启或升级".to_string()),
+                Some(h) if d.join() && !h.joins => Some("换成了旧版 board，不会接协作邀请".to_string()),
                 Some(h) if !d.profile.is_empty() && !h.can_run(&d.profile, self.now) => Some("跑不了这个角色了".to_string()),
                 Some(h) => self.read().board_unfit(h, &board)?.map(|u| format!("接不了这块白板了（{}）", u.short())),
             };
@@ -926,7 +1009,7 @@ impl<'a> W<'a> {
             let mut agents: Vec<(String, HostAgent)> = vec![];
             for (i, c) in &cands {
                 let h = &hosts[*i];
-                if c.free <= 0 || self.read().board_unfit(h, &board)?.is_some() {
+                if c.free <= 0 || (d.join() && !h.joins) || self.read().board_unfit(h, &board)?.is_some() {
                     continue;
                 }
                 if !d.profile.is_empty() && !h.can_run(&d.profile, self.now) {
@@ -951,7 +1034,8 @@ impl<'a> W<'a> {
                 params![d.id, h.id, h.name, a.id, a.name],
             )?;
             let who = if d.profile.is_empty() { a.name.clone() } else { h.profile(&d.profile).map(|p| p.name.clone()).unwrap_or_else(|| a.name.clone()) };
-            let text = format!("任意机器：分给 {} · {who}（能接的机器里空位最多，还有 {} 个）", h.name, c.free);
+            let what = if d.join() { "协作邀请" } else { "任意机器" };
+            let text = format!("{what}：分给 {} · {who}（能接的机器里空位最多，还有 {} 个）", h.name, c.free);
             self.track_dispatch(d.board, d.card, &Actor::system(), "dispatch", &text)?;
             // 这一遍里后面的卡片看到的是分完之后的空位；刚分到的排到轮流的最后
             c.free -= 1;
@@ -971,7 +1055,8 @@ impl<'a> W<'a> {
              WHERE id = ?1 OR (session = ?1 AND state = 'queued')",
             params![d.id, ANY_AGENT_LABEL],
         )?;
-        self.track_dispatch(d.board, d.card, &Actor::system(), "dispatch", &format!("任意机器：{} {why}，这次派发收回，重新挑机器", d.host))?;
+        let what = if d.join() { "协作邀请" } else { "任意机器" };
+        self.track_dispatch(d.board, d.card, &Actor::system(), "dispatch", &format!("{what}：{} {why}，这次派发收回，重新挑机器", d.host))?;
         self.touch_hosts();
         Ok(())
     }
@@ -1004,7 +1089,7 @@ impl<'a> W<'a> {
         let from = Self::dispatch_words(&d);
         match host.map(str::trim).filter(|s| !s.is_empty()) {
             None => {
-                let label = self.any_target(&board, agent, role.as_ref())?;
+                let label = self.any_target(&board, agent, role.as_ref(), d.join())?;
                 let who = role_label(&label, role.as_ref());
                 self.leave_session(&d)?;
                 self.tx.execute(
@@ -1019,6 +1104,9 @@ impl<'a> W<'a> {
             }
             Some(name) => {
                 let h = self.host_row(name)?.ok_or_else(|| no_such_host(name))?;
+                if d.join() {
+                    Self::host_joins(&h)?;
+                }
                 if let Some(p) = &role {
                     if let Err(why) = crate::profiles::fit(p, &h, self.now) {
                         return Err(BoardError::new(ErrorCode::AgentNotOnHost, format!("机器「{name}」跑不了角色「{}」：{why}", p.name)));
@@ -1088,14 +1176,19 @@ impl<'a> W<'a> {
         let Some(name) = d.name.clone() else { return Ok(false) };
         let board = self.board_of(d.board)?;
         let actor = Actor::agent(name.clone());
-        if !d.split() {
+        // 加入协作的不领卡：卡片还在就接回，谁持有它、在哪个状态都不管
+        if d.join() && !self.card_exists(d.board, d.card)? {
+            return Ok(false);
+        }
+        let works = d.kind.is_empty();
+        if works {
             let card: Option<(String, Option<String>)> = self
                 .tx
                 .query_row("SELECT col, holder FROM cards WHERE board = ?1 AND id = ?2 AND deleted_at IS NULL", params![d.board, d.card], |r| Ok((r.get(0)?, r.get(1)?)))
                 .optional()?;
             let Some((col, holder)) = card else { return Ok(false) };
             let flow = flow_of(self.tx, d.board)?;
-            let busy: i64 = self.tx.query_row("SELECT COUNT(*) FROM dispatches WHERE board = ?1 AND card = ?2 AND state != 'done'", params![d.board, d.card], |r| r.get(0))?;
+            let busy: i64 = self.tx.query_row("SELECT COUNT(*) FROM dispatches WHERE board = ?1 AND card = ?2 AND state != 'done' AND kind != 'join'", params![d.board, d.card], |r| r.get(0))?;
             if holder.is_some() || !flow.is_claim(&col) || busy > 0 {
                 return Ok(false);
             }
@@ -1104,7 +1197,7 @@ impl<'a> W<'a> {
         if self.agent_check_with_agent(Some(&d.agent), &name, Some(d.host_id), token, crate::agents::NameOwner::Host).is_err() {
             return Ok(false);
         }
-        if !d.split() {
+        if works {
             self.dispatch_ok = true;
             let claimed = self.exec(&board, &actor, Cmd::Claim { id: Some(d.card) });
             self.dispatch_ok = false;
@@ -1114,7 +1207,11 @@ impl<'a> W<'a> {
             }
         }
         self.tx.execute("UPDATE dispatches SET state = 'running', result = NULL, ended_at = NULL, exit_code = NULL WHERE id = ?1", [id])?;
-        let text = format!("机器 {host} 恢复连接：这张卡还没被别人领走，{name} 接着做（接回掉线前的派发，{}）", Self::dispatch_words(&d));
+        let text = if d.join() {
+            format!("机器 {host} 恢复连接：{name} 接着参与协作（接回掉线前的派发，{}）", Self::dispatch_words(&d))
+        } else {
+            format!("机器 {host} 恢复连接：这张卡还没被别人领走，{name} 接着做（接回掉线前的派发，{}）", Self::dispatch_words(&d))
+        };
         self.track_dispatch(d.board, d.card, &actor, "dispatch", &text)?;
         self.touch_hosts();
         Ok(true)
@@ -1148,7 +1245,12 @@ impl<'a> W<'a> {
             text += "\n- agent 最后做的：\n";
             text += &tail[skip..].iter().map(|t| format!("  - {t}")).collect::<Vec<_>>().join("\n");
         }
-        text += &format!("\n\n接手时从这条分支接着做（先看它相对集成分支改了什么），不用从头来；做完推进集成分支后删掉这条分支。\n\n未完成的改动：{branch}");
+        // 加入协作的：不是这张卡没做完的主线，不写「未完成的改动：」——持有者的 board base 会照那一行切到这条分支上去
+        text += &if d.join() {
+            format!("\n\n这是协作者留下的，不是这张卡的主线：持有者按需要从 `{branch}` 里取，用完删掉这条分支。")
+        } else {
+            format!("\n\n接手时从这条分支接着做（先看它相对集成分支改了什么），不用从头来；做完推进集成分支后删掉这条分支。\n\n未完成的改动：{branch}")
+        };
         soft(self.exec(&board, &Actor::system(), Cmd::Comment { id: d.card, text }))?;
         Ok(())
     }
@@ -1161,8 +1263,9 @@ impl<'a> W<'a> {
                 // 记下是谁取消的：会话结束时自动取消的排队这一轮还能重排，人取消的不再排（见 dispatch_pull 的 skip）
                 self.tx.execute("UPDATE dispatches SET stop_by = ?2 WHERE id = ?1", params![id, who])?;
                 self.close_dispatch(&d, "canceled", None)?;
-                let back = self.unreserve(d.board, d.card, by)?;
-                self.track_dispatch(d.board, d.card, by, "dispatch", &format!("取消了派发（{}）{back}", Self::dispatch_words(&d)))?;
+                let back = self.give_back(&d, by)?;
+                let what = if d.join() { format!("取消了协作邀请，派发 {id}") } else { "取消了派发".to_string() };
+                self.track_dispatch(d.board, d.card, by, "dispatch", &format!("{what}（{}）{back}", Self::dispatch_words(&d)))?;
             }
             "running" => self.request_stop(id, by, who)?,
             _ => return Err(BoardError::usage(format!("派发 #{id} 已经结束"))),
@@ -1170,12 +1273,32 @@ impl<'a> W<'a> {
         self.read().dispatch(id)
     }
 
-    /// 一张卡片排队或正在跑的派发；没有时 USAGE
+    /// 一张卡片排队或正在跑的派发（不含加入协作的）；没有时 USAGE，有加入协作的就列出来
     pub fn card_dispatch_id(&self, board: &BoardRef, card: i64) -> Result<i64> {
-        self.read()
-            .card_dispatch(board, card)?
-            .map(|d| d.id)
-            .ok_or_else(|| BoardError::usage(format!("#{card} 没有排队或正在跑的派发")))
+        if let Some(d) = self.read().card_dispatch(board, card)? {
+            return Ok(d.id);
+        }
+        let joins: Vec<String> = self
+            .read()
+            .card_joins(board, card)?
+            .iter()
+            .map(|d| {
+                let host = if d.host.is_empty() { "任意机器" } else { d.host.as_str() };
+                let who = d.name.as_deref().filter(|n| !n.is_empty()).unwrap_or(if d.profile_name.is_empty() { &d.agent_label } else { &d.profile_name });
+                format!("派发 {}（{host} · {who}，{}）", d.id, if d.state == "queued" { "排队" } else { "在跑" })
+            })
+            .collect();
+        let more = if joins.is_empty() { String::new() } else { format!("；加入协作的有 {}，用 --id <派发编号> 指定其中一个", joins.join("、")) };
+        Err(BoardError::usage(format!("#{card} 没有排队或正在跑的派发{more}")))
+    }
+
+    /// 取消、停止时指定了派发编号又写了卡片：两个要对得上，免得把别的卡的派发停了
+    pub fn dispatch_on_card(&self, id: i64, board: &BoardRef, card: i64) -> Result<i64> {
+        let d = self.drow(id)?;
+        if d.board != board.id || d.card != card {
+            return Err(BoardError::new(ErrorCode::NotFound, format!("派发 {id} 不是 #{card} 的")));
+        }
+        Ok(id)
     }
 
     /// 请求停止正在跑的派发：记下是谁，board host 收到后结束 agent 进程树再上报结束
@@ -1185,7 +1308,8 @@ impl<'a> W<'a> {
             return Ok(());
         }
         self.tx.execute("UPDATE dispatches SET stop_by = ?2 WHERE id = ?1", params![id, who])?;
-        self.track_dispatch(d.board, d.card, by, "dispatch", &format!("停止派发：通知 {} 结束 agent 进程（{}）", d.host, Self::dispatch_words(&d)))?;
+        let what = if d.join() { "停止协作" } else { "停止派发" };
+        self.track_dispatch(d.board, d.card, by, "dispatch", &format!("{what}：通知 {} 结束 agent 进程（{}）", d.host, Self::dispatch_words(&d)))?;
         self.touch_hosts();
         Ok(())
     }
@@ -1200,6 +1324,26 @@ impl<'a> W<'a> {
             self.track(b, card, by, "dispatch", &format!("卡片被移走，排队的派发自动取消（{}）", Self::dispatch_words(&d)))?;
         }
         Ok(())
+    }
+
+    /// 卡片到了终点：还没开始的协作邀请取消（在跑的看到状态变化后自己收尾，见 board-skills 的 collaborate.md）
+    pub(crate) fn cancel_queued_joins(&mut self, b: i64, card: i64, by: &Actor) -> Result<()> {
+        let ids: Vec<i64> =
+            self.collect("SELECT id FROM dispatches WHERE board = ?1 AND card = ?2 AND state = 'queued' AND kind = 'join' ORDER BY id", params![b, card], |r| r.get(0))?;
+        for id in ids {
+            let d = self.drow(id)?;
+            self.close_dispatch(&d, "canceled", None)?;
+            self.track(b, card, by, "dispatch", &format!("卡片已经完成，排队的协作邀请自动取消，派发 {id}（{}）", Self::dispatch_words(&d)))?;
+        }
+        Ok(())
+    }
+
+    /// 名字现在是以协作者的身份在跑（[`KIND_JOIN`]）：在哪张卡上
+    pub(crate) fn joining(&self, name: &str) -> Result<Option<i64>> {
+        Ok(self
+            .tx
+            .query_row("SELECT card FROM dispatches WHERE name = ?1 AND state = 'running' AND kind = 'join' ORDER BY id DESC LIMIT 1", [name], |r| r.get(0))
+            .optional()?)
     }
 
     /// 卡片删除前：排队的派发取消，正在跑的请求停止（规则引擎调用）

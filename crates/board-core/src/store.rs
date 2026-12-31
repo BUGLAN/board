@@ -1076,7 +1076,7 @@ impl<'a> R<'a> {
         let mut st = self.conn.prepare(
             "SELECT id, at, actor_kind, actor_name, (SELECT a.agent FROM agents a WHERE a.name = activity.actor_name),
                     kind, action, text, edited_at FROM activity
-             WHERE board = ?1 AND card = ?2 ORDER BY id",
+             WHERE board = ?1 AND card = ?2 ORDER BY at, id",
         )?;
         let activity = st
             .query_map(params![board.id, id], |r| {

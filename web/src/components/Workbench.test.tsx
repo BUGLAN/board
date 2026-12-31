@@ -127,5 +127,12 @@ describe('侧栏最近动态的计时事件（default/main#753）', () => {
     expect(opText({ op: 'beat', text: '结束了心跳，第 2 次耗时 1 分 25 秒' })).toBe('结束第 2 次');
     expect(opText({ op: 'lost', text: '' })).toBe('心跳中断，释放了');
     expect(opText({ op: 'claim', text: '' })).toBe('领取了');
+    // 加入协作和普通派发是同一种动态，不写成「派发」（default/main#803）
+    expect(opText({ op: 'dispatch', text: '派发给 mac · 实现，派发 1（手动），排队' })).toBe('派发');
+    expect(opText({ op: 'dispatch', text: '邀请任意机器 · 审查 加入协作，派发 2（手动），排队' })).toBe('邀请协作');
+    expect(opText({ op: 'dispatch', text: '协作开始：mac 上的 Codex 以 mac/codex 加入（派发 2）' })).toBe('协作开始');
+    expect(opText({ op: 'dispatch', text: '停止协作：通知 mac 结束 agent 进程' })).toBe('停止协作');
+    expect(opText({ op: 'dispatch', text: '协作结束：已停止（派发 2）' })).toBe('协作结束');
+    expect(opText({ op: 'dispatch', text: '取消了协作邀请，派发 3' })).toBe('取消协作邀请');
   });
 });

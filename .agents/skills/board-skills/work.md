@@ -6,7 +6,7 @@
 
 每个会话开始时做一次（处理卡片、白板、一句话需求之前）。由 board host 启动的会话只做第 0、2、3 步（见 host.md）：
 
-0. **`board` 命令**：用 skill 自带的 `<skill 目录>/scripts/board`（Windows：`<skill 目录>\scripts\board.cmd`），本 skill 各文件里写的 `board` 都指它。它运行 skill 目录里本平台的二进制（`bin/<平台>/board`，平台是 darwin-arm64、darwin-x64、linux-x64、linux-arm64、windows-x64），没有时用 PATH 里的 `board`；两个都没有时它会报错，告诉用户用发版附件里的 `board-skills.zip` 重新安装 skill（或在 Board 仓库执行 `node scripts/build-skill-bin.mjs --host`），不要自己装。它说这个 `board`「是旧版，没有 start / submit / giveup / land / base」或「运行不了」时，同样停下来把这句话告诉用户，不要改用别的命令拼出同样的步骤。
+0. **`board` 命令**：用 skill 自带的 `<skill 目录>/scripts/board`（Windows：`<skill 目录>\scripts\board.cmd`），本 skill 各文件里写的 `board` 都指它。它运行 skill 目录里本平台的二进制（`bin/<平台>/board`，平台是 darwin-arm64、darwin-x64、linux-x64、linux-arm64、windows-x64），没有时用 PATH 里的 `board`；两个都没有时它会报错，告诉用户用发版附件里的 `board-skills.zip` 重新安装 skill（或在 Board 仓库执行 `node scripts/build-skill-bin.mjs --host`），不要自己装。它说这个 `board`「是旧版，没有 start / submit / giveup / land / base / wait」或「运行不了」时，同样停下来把这句话告诉用户，不要改用别的命令拼出同样的步骤。
 1. **名字和心跳**：处理卡片的会话第一次 `board start <ID> --agent <你实际运行的 agent 标识>`（claude、codex、dsh）时，Board 按这台机器的设置生成名字：`<机器名>/<模型名>-<推理强度>`（例如 `win/opus-5.5-high`），机器上没给这个 agent 设模型时第二段是 agent 标识（`mbp/codex`），认不出机器时是 `<agent>/<agent>`（`claude/claude`）；名字被别的在线会话用着时在末尾加 `-1`、`-2`……。名字记在本机，后台心跳随之启动（跟随你的进程，维持名字在线和你持有的卡片），输出里写着名字（`--json` 里是 `session.name`）；之后的命令不用再带 `--agent`、`--as`。输出说「没找到 agent 进程」（`session.follows` 为 false）时，心跳会一直跑到 `board heartbeat stop`：会话结束时一定要执行。
    - 不领卡的会话（只建卡、拆解、整理）：`board check --agent <标识>`，**单独执行、看结果**，成功后 `board heartbeat start`（整个会话一次）。
    - `--as` 自己起的名字得到 `NAME_TAKEN`（正被另一个在线会话用着）：加一个和本会话相关的后缀重新来；输出里有用了别人名字的提醒（`--json` 里是 `warning`）时，换成自己成功占用的名字。之后所有命令都用成功的那个。
@@ -95,6 +95,8 @@ worktree 不在这里创建：由「代码 → 开工」的 `board base` 建。
    - `FORBIDDEN_COLUMN`，原因里建议 `board giveup`：这块白板没有交审状态。按第 6 步 `board giveup`，评论里写明已经做完、推到了哪个提交，等人处理。
 
    交审之后卡片不再由你持有。worktree 留着做下一张卡。
+
+   这张卡邀请过协作者时，交审前先按 `collaborate.md`「结束」收尾：约定要验收的都同意了、协作者的分支用完删掉。
 6. **做不下去**（需要人确认，或者冲突解决不了、检查不过又修不好）：改了代码的先按「代码 → 做不下去」把没完成的改动推到 wip 分支。然后一条命令交给人：
 
    ```sh

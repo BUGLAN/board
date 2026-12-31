@@ -502,6 +502,10 @@ impl<'a> W<'a> {
                 if from != to && !(flow.is_claim(&from) && flow.is_claim(&to)) {
                     self.cancel_queued_on_move(b, id, actor)?;
                 }
+                // 卡片做完了：还没开始的协作邀请不再开始
+                if from != to && flow.is_final(&to) {
+                    self.cancel_queued_joins(b, id, actor)?;
+                }
                 // 人把「未整理」的条目整理进工作流：算看过（PRD §10.5）
                 if from == INBOX && from != to && actor.is_human() {
                     self.touch_seen(b, &[id])?;
@@ -545,6 +549,10 @@ impl<'a> W<'a> {
                     )
                     .with_detail(json!({ "holding": m }))
                 };
+                // 加入协作的会话不领卡：它结束时只收掉自己，领了的卡没有人释放（PRD §9.1「加入协作」）
+                if let Some(card) = self.joining(&actor.name)? {
+                    return Err(BoardError::usage(format!("{} 是以协作者的身份加入 #{card} 的，不能领取卡片", actor.name)));
+                }
                 let (target, from) = match id {
                     None => {
                         if let Some(m) = mine {
@@ -964,7 +972,14 @@ impl<'a> W<'a> {
                         params![id, b, f],
                     )?;
                     self.tx.execute("UPDATE attachments SET card = ?1 WHERE board = ?2 AND card = ?3", params![id, b, f])?;
-                    self.tx.execute("UPDATE activity SET card = ?1 WHERE board = ?2 AND card = ?3 AND kind = 'comment'", params![id, b, f])?;
+                    // 评论换成新编号（时间、作者不变，旧的随来源一起删）：沿用旧编号的话，`board wait --after` 已经读到
+                    // 更大编号的 agent 会漏掉它们。显示的先后按时间排，不受影响（见 card_detail）
+                    self.tx.execute(
+                        "INSERT INTO activity (board, card, at, actor_kind, actor_name, kind, action, text, edited_at)
+                         SELECT board, ?1, at, actor_kind, actor_name, kind, action, text, edited_at
+                           FROM activity WHERE board = ?2 AND card = ?3 AND kind = 'comment' ORDER BY id",
+                        params![id, b, f],
+                    )?;
                     self.on_card_delete(b, *f, actor)?;
                     self.event(b, *f, &r.title, actor, "delete", &format!("合并到 #{id}"))?;
                     self.tx.execute("DELETE FROM cards WHERE board = ?1 AND id = ?2", params![b, f])?;

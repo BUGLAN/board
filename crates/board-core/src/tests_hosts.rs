@@ -7214,3 +7214,249 @@ fn batch_dispatch_to_any_host_members_follow_the_head() {
     submit(&mut s, T0 + 3 * S, &name, cards[0]);
     assert_eq!(next(&mut s, T0 + 3 * S, &name).unwrap().card.id, cards[1]);
 }
+
+/* ------------------------------ 加入协作（default/main#803） ------------------------------ */
+
+/// 会接协作邀请、能同时跑几个会话的机器
+fn join_report(running: Vec<i64>) -> HostReport {
+    HostReport { joins: true, ..report("mbp", "i1", running) }
+}
+
+fn join_host(s: &mut Store) {
+    beat(s, T0, &join_report(vec![])).unwrap();
+    s.write(T0, Origin::ui(None), |w| w.host_update("mbp", &HostPatch { max: Some(4), ..Default::default() })).unwrap();
+}
+
+fn join(s: &mut Store, at: i64, card: i64, host: Option<&str>, by: &Actor) -> Result<Dispatch> {
+    s.write(at, Origin::cli(), |w| {
+        let b = w.resolve(B)?;
+        w.dispatch_join(&b, card, host, Some("claude"), None, by)
+    })
+}
+
+fn cancel(s: &mut Store, at: i64, id: i64) -> Dispatch {
+    s.write(at, Origin::ui(None), |w| w.dispatch_cancel(id, &Actor::human(), "buglan")).unwrap()
+}
+
+/// 手动会话领着的卡（名字在线、有心跳）
+fn held(s: &mut Store, at: i64, title: &str, who: &str) -> i64 {
+    let id = new_card(s, at, title);
+    s.write(at, Origin::cli(), |w| w.agent_check(who, None)).unwrap();
+    exec(s, at, &Actor::agent(who), Cmd::Claim { id: Some(id) }).unwrap();
+    exec(s, at, &Actor::agent(who), Cmd::Beat { id, done: false }).unwrap();
+    id
+}
+
+/// 协作者来去都不该改的几项：状态、持有者、领取时间、计时
+fn standing(s: &Store, id: i64) -> (String, Option<String>, Option<i64>, i64, Option<i64>) {
+    let c = card(s, id).card;
+    (c.column.clone(), c.holder.clone(), c.claimed_at, c.runs, c.run_started_at)
+}
+
+/// 手动领取的卡同时加入两个会话：停掉一个、另一个掉线，持有者、状态、计时都不动，互不影响
+#[test]
+fn joins_come_and_go_without_touching_a_manually_claimed_card() {
+    let mut s = store();
+    join_host(&mut s);
+    let a = held(&mut s, T0, "A", "me/lead");
+    let before = standing(&s, a);
+    assert_eq!((before.0.as_str(), before.1.as_deref()), ("doing", Some("me/lead")));
+
+    // 持有者自己就能邀请
+    let j1 = join(&mut s, T0 + S, a, Some("mbp"), &Actor::agent("me/lead")).unwrap();
+    let j2 = join(&mut s, T0 + S, a, Some("mbp"), &Actor::human()).unwrap();
+    assert_eq!((j1.kind.as_str(), j1.state.as_str(), j1.by.name.as_str()), (hosts::KIND_JOIN, "queued", "me/lead"));
+    assert_eq!(standing(&s, a), before, "排队时不动卡片");
+    let j1 = begin(&mut s, T0 + 2 * S, j1.id).unwrap();
+    let j2 = begin(&mut s, T0 + 2 * S, j2.id).unwrap();
+    assert_eq!((j1.state.as_str(), j2.state.as_str()), ("running", "running"));
+    assert_eq!(j1.path.as_deref(), Some("/tmp/default"), "记下目录：要用代码时按它备 worktree");
+    let (n1, n2) = (j1.name.clone().unwrap(), j2.name.clone().unwrap());
+    assert_ne!(n1, n2, "各用各的名字");
+    assert_eq!(standing(&s, a), before, "开始时不领取、不移动");
+    assert_eq!((j1.beat_at, get(&s, j1.id).beat_at), (Some(T0 + 2 * S), Some(T0 + 2 * S)), "心跳是协作者自己的，不是持有者的");
+    assert!(card(&s, a).activity.iter().any(|x| x.text.starts_with("协作开始") && x.text.contains(&n1) && x.text.contains(&format!("派发 {}", j1.id))));
+
+    // 协作者能评论；不能领取别的卡、不能动这张卡
+    exec(&mut s, T0 + 3 * S, &Actor::agent(&n1), Cmd::Comment { id: a, text: "看过了，根因在解析".into() }).unwrap();
+    let other = new_card(&mut s, T0 + 3 * S, "别的卡");
+    for id in [None, Some(other), Some(a)] {
+        assert_eq!(exec(&mut s, T0 + 3 * S, &Actor::agent(&n1), Cmd::Claim { id }).unwrap_err().code, ErrorCode::Usage, "{id:?}");
+    }
+    assert_eq!(exec(&mut s, T0 + 3 * S, &Actor::agent(&n1), mv(a, "review", None)).unwrap_err().code, ErrorCode::NotHolder);
+
+    // 单独停一个
+    assert_eq!(cancel(&mut s, T0 + 4 * S, j1.id).stop_by.as_deref(), Some("buglan"));
+    assert_eq!(get(&s, j2.id).stop_by, None);
+    let j1 = end(&mut s, T0 + 5 * S, j1.id, None, &[]);
+    assert_eq!(j1.result.as_deref(), Some("stopped"));
+    assert!(card(&s, a).activity.iter().any(|x| x.kind == "comment" && x.actor.name == n1 && x.text.contains("buglan 停止了它")), "等它回话的看得到它走了");
+    assert_eq!(standing(&s, a), before);
+    assert_eq!(get(&s, j2.id).state, "running");
+
+    // 另一个掉线：持有者照常心跳
+    for i in 1..=6 {
+        let at = T0 + (5 + 10 * i) * S;
+        s.write(at, Origin::cli(), |w| w.agent_beat("me/lead", false)).unwrap();
+        s.sweep(at).unwrap();
+    }
+    let j2 = get(&s, j2.id);
+    assert_eq!((j2.state.as_str(), j2.result.as_deref()), ("done", Some("lost")));
+    assert!(card(&s, a).activity.iter().any(|x| x.kind == "comment" && x.text.contains(&n2) && x.text.contains("掉线")));
+    assert_eq!(standing(&s, a), before, "协作者掉线不释放持有者的卡");
+
+    // 机器回来还报着它：接回，卡片照旧
+    beat(&mut s, T0 + 70 * S, &join_report(vec![j2.id])).unwrap();
+    assert_eq!(get(&s, j2.id).state, "running");
+    assert_eq!(standing(&s, a), before);
+    // 参与完正常退出：协作结束，不是没领到、也不是异常退出，不留评论
+    let comments = |s: &Store| card(s, a).activity.iter().filter(|x| x.kind == "comment").count();
+    let n = comments(&s);
+    let j2 = end(&mut s, T0 + 71 * S, j2.id, Some(0), &[]);
+    assert_eq!(j2.result.as_deref(), Some("joined"));
+    assert_eq!(hosts::result_words("joined"), "协作结束");
+    assert_eq!(comments(&s), n);
+    assert_eq!(standing(&s, a), before);
+}
+
+/// 普通派发在跑的卡照样能邀请；普通派发仍然互斥，只认自己那一个
+#[test]
+fn joins_do_not_take_the_plain_dispatch_slot() {
+    let mut s = store();
+    join_host(&mut s);
+    let a = new_card(&mut s, T0, "A");
+    // 普通派发还在排队（卡片在锁定状态里等它）：取消邀请不能把卡片挪回去
+    let d = dispatch(&mut s, T0, a, "mbp", None).unwrap();
+    let j0 = join(&mut s, T0, a, Some("mbp"), &Actor::human()).unwrap();
+    assert_eq!(card(&s, a).card.column, "doing");
+    assert_eq!(cancel(&mut s, T0, j0.id).result.as_deref(), Some("canceled"));
+    assert_eq!(card(&s, a).card.column, "doing", "占着卡片的是普通派发");
+    let d = begin(&mut s, T0 + S, d.id).unwrap();
+    // 第一次心跳开始计时：之后再取基准
+    beat(&mut s, T0 + S, &join_report(vec![d.id])).unwrap();
+    exec(&mut s, T0 + S, &Actor::agent(d.name.clone().unwrap()), Cmd::Beat { id: a, done: false }).unwrap();
+    let before = standing(&s, a);
+
+    let j = join(&mut s, T0 + 2 * S, a, Some("mbp"), &Actor::human()).unwrap();
+    let j = begin(&mut s, T0 + 2 * S, j.id).unwrap();
+    let e = dispatch(&mut s, T0 + 3 * S, a, "mbp", None).unwrap_err();
+    assert_eq!(e.code, ErrorCode::AlreadyDispatched, "重复普通派发仍被拒绝");
+    let find = |s: &mut Store| {
+        s.write(T0 + 3 * S, Origin::cli(), |w| {
+            let b = w.resolve(B)?;
+            w.card_dispatch_id(&b, a)
+        })
+    };
+    assert_eq!(find(&mut s).unwrap(), d.id, "按卡片找到的是普通派发");
+    beat(&mut s, T0 + 4 * S, &join_report(vec![d.id, j.id])).unwrap();
+    assert_eq!((get(&s, d.id).state, get(&s, j.id).state), ("running".into(), "running".into()));
+
+    // 协作者异常退出：不碰卡片，评论里带最后的日志
+    let j = end(&mut s, T0 + 5 * S, j.id, Some(3), &["boom"]);
+    assert_eq!(j.result.as_deref(), Some("crashed"));
+    assert!(card(&s, a).activity.iter().any(|x| x.kind == "comment" && x.text.contains("退出码 3") && x.text.contains("boom")));
+    assert_eq!(standing(&s, a), before);
+
+    // 普通派发结束后，在跑的协作者不挡着再派、再领
+    let j = join(&mut s, T0 + 6 * S, a, Some("mbp"), &Actor::human()).unwrap();
+    begin(&mut s, T0 + 6 * S, j.id).unwrap();
+    cancel(&mut s, T0 + 7 * S, d.id);
+    end(&mut s, T0 + 7 * S, d.id, None, &[]);
+    assert_eq!(get(&s, j.id).state, "running", "停普通派发不影响协作者");
+    let e = find(&mut s).unwrap_err();
+    assert!(e.message.contains(&format!("派发 {}", j.id)) && e.message.contains("--id"), "{}", e.message);
+    let col = card(&s, a).card.column;
+    if col != "todo" {
+        exec(&mut s, T0 + 8 * S, &Actor::human(), mv(a, "todo", None)).unwrap();
+    }
+    assert_eq!(dispatch(&mut s, T0 + 9 * S, a, "mbp", None).unwrap().state, "queued");
+}
+
+/// 有协作者在跑的卡片回到待办后，不带编号的领取照样能领到它
+#[test]
+fn a_card_with_joiners_is_still_claimable() {
+    let mut s = store();
+    join_host(&mut s);
+    let a = new_card(&mut s, T0, "A");
+    let j = join(&mut s, T0, a, Some("mbp"), &Actor::human()).unwrap();
+    begin(&mut s, T0, j.id).unwrap();
+    s.write(T0, Origin::cli(), |w| w.agent_check("me/lead", None)).unwrap();
+    assert_eq!(exec(&mut s, T0 + S, &Actor::agent("me/lead"), Cmd::Claim { id: None }).unwrap().card.id, a);
+}
+
+#[test]
+fn join_validation() {
+    let mut s = store();
+    // 旧版 board host 不认识它，会当成普通派发去做：不能派
+    beat(&mut s, T0, &report("mbp", "i1", vec![])).unwrap();
+    let a = new_card(&mut s, T0, "A");
+    for host in [Some("mbp"), None] {
+        let e = join(&mut s, T0, a, host, &Actor::human()).unwrap_err();
+        assert!(matches!(e.code, ErrorCode::AgentNotOnHost | ErrorCode::BoardNotOnHost), "{e:?}");
+        assert!(e.message.contains("协作邀请"), "{}", e.message);
+    }
+    assert!(!host(&s, T0).join);
+    join_host(&mut s);
+    assert!(host(&s, T0).join);
+    // 任意机器：旧版的那台空位再多也不挑
+    beat(&mut s, T0, &report("old", "i2", vec![])).unwrap();
+    s.write(T0, Origin::ui(None), |w| w.host_update("old", &HostPatch { max: Some(8), ..Default::default() })).unwrap();
+    let j = join(&mut s, T0, a, None, &Actor::human()).unwrap();
+    assert_eq!((j.host.as_str(), j.any), ("mbp", true));
+    assert!(card(&s, a).activity.iter().any(|x| x.text.starts_with("协作邀请：分给 mbp")), "看得出分的是协作邀请");
+    // 未整理、终点、不存在
+    let i = inbox_card(&mut s, T0, &Actor::human(), "一句话需求", None).unwrap().card.id;
+    assert_eq!(join(&mut s, T0, i, Some("mbp"), &Actor::human()).unwrap_err().code, ErrorCode::NotInTodo);
+    assert_eq!(join(&mut s, T0, 999, Some("mbp"), &Actor::human()).unwrap_err().code, ErrorCode::NotFound);
+    // 到了终点：排队的邀请取消，之后不能再邀请
+    exec(&mut s, T0 + S, &Actor::human(), mv(a, "done", None)).unwrap();
+    assert_eq!(get(&s, j.id).result.as_deref(), Some("canceled"));
+    assert_eq!(card(&s, a).card.column, "done");
+    assert_eq!(join(&mut s, T0 + S, a, Some("mbp"), &Actor::human()).unwrap_err().code, ErrorCode::NotInTodo);
+}
+
+/// 协作者不接着做下一张；留下的改动不写「未完成的改动：」（持有者的 board base 会照那一行切过去）
+#[test]
+fn joiners_never_take_the_next_card_and_their_leftovers_are_not_the_mainline() {
+    let mut s = store();
+    join_host(&mut s);
+    let a = held(&mut s, T0, "A", "me/lead");
+    let j = join(&mut s, T0, a, Some("mbp"), &Actor::human()).unwrap();
+    let j = begin(&mut s, T0, j.id).unwrap();
+    let name = j.name.clone().unwrap();
+    let e = s.write(T0 + S, Origin::cli(), |w| w.dispatch_next(&name)).unwrap().unwrap_err();
+    assert_eq!(e.code, ErrorCode::SessionDone);
+    assert_eq!(get(&s, j.id).state, "running", "只是告诉它结束，还没退出");
+    s.write(T0 + 2 * S, Origin::cli(), |w| w.dispatch_wip(j.id, "wip/main/1-join-1", "被停止", "1 个没提交的文件", &[])).unwrap();
+    let c = card(&s, a);
+    let t = &c.activity.iter().rfind(|x| x.kind == "comment").unwrap().text;
+    assert!(t.contains("wip/main/1-join-1") && !t.contains("未完成的改动："), "{t}");
+    // 重复邀请、指定别的卡的派发编号都不会误停
+    let b = new_card(&mut s, T0, "B");
+    let e = s.write(T0 + 3 * S, Origin::cli(), |w| {
+        let r = w.resolve(B)?;
+        w.dispatch_on_card(j.id, &r, b)
+    });
+    assert_eq!(e.unwrap_err().code, ErrorCode::NotFound);
+}
+
+/// 有角色时邀请要写明角色：按领取规则推出来的多半是持有者自己的那个
+#[test]
+fn join_needs_a_role_when_there_are_roles() {
+    let mut s = store();
+    join_host(&mut s);
+    let a = held(&mut s, T0, "A", "me/lead");
+    let p = crate::profiles::Profile { name: "审查".into(), agent: "claude".into(), ..Default::default() };
+    s.write(T0, Origin::ui(None), |w| w.profile_put(&p, "人")).unwrap();
+    let ask = |s: &mut Store, profile: Option<&str>| {
+        s.write(T0, Origin::cli(), |w| {
+            let b = w.resolve(B)?;
+            w.dispatch_join(&b, a, Some("mbp"), None, profile, &Actor::human())
+        })
+    };
+    let e = ask(&mut s, Some("")).unwrap_err();
+    assert!(e.code == ErrorCode::Usage && e.message.contains("审查"), "{e:?}");
+    assert_eq!(ask(&mut s, Some("没有的")).unwrap_err().code, ErrorCode::Usage);
+    let j = ask(&mut s, Some("审查")).unwrap();
+    assert_eq!((j.kind.as_str(), j.profile_name.as_str()), (hosts::KIND_JOIN, "审查"));
+}

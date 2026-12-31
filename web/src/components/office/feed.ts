@@ -6,6 +6,7 @@
    - 团队没有「发生了什么」的接口，只有现在的样子：派活、验收这些一次性的事由前后两次对比得出（teamEvents）
    ========================================================================== */
 import { builtinName } from '../../lib/agentMeta';
+import { isJoin } from '../../lib/hosts';
 import { toolKind } from '../../lib/runEvents';
 import { statusRoles } from '../../lib/review';
 import type { AgentInfo, CardDetail, Dispatch, DispatchResult, HeldCard, HostInfo, RunActivity, Status, Team, TeamMember, Workspace } from '../../lib/types';
@@ -100,6 +101,7 @@ function dispatchWorkers(ds: Dispatch[], hosts: HostInfo[], act: Map<number, Run
       work: a ? workOf(a.tool) : 'read',
       job: jobOf(d.board, d.card, d.title, path),
       foreign: d.board !== path,
+      ...(isJoin(d) && { join: true }),
       since: d.startedAt ?? d.createdAt,
     };
   });
@@ -327,6 +329,8 @@ const OUTCOME: Record<DispatchResult, Outcome> = {
   crashed: 'crashed', timeout: 'crashed', lost: 'crashed',
   stopped: 'gone', canceled: 'gone', unclaimed: 'gone', nosplit: 'gone',
   quota: 'quota',
+  // 协作的参与完就走，没有卡要交
+  joined: 'gone',
 };
 
 /** left：这个会话还有没有别的派发（有就是接着做下一张，人不下班） */
@@ -339,5 +343,5 @@ export function endEvent(d: Dispatch, result: DispatchResult, left: Dispatch[]):
 const WORK_TEXT: Record<Work, string> = { read: '在读', edit: '在改', run: '在跑命令' };
 const STATE_TEXT: Record<Exclude<WorkerState, 'working'>, string> = { queued: '排队中', idle: '待命', asking: '等主控答复', review: '等验收' };
 
-export const doingText = (w: Pick<OfficeWorker, 'state' | 'work' | 'kind'>) =>
-  w.state !== 'working' ? STATE_TEXT[w.state] : w.kind === 'member' ? '在干活' : w.kind === 'session' ? '在做' : WORK_TEXT[w.work];
+export const doingText = (w: Pick<OfficeWorker, 'state' | 'work' | 'kind' | 'join'>) =>
+  w.state !== 'working' ? STATE_TEXT[w.state] : w.join ? '在协作' : w.kind === 'member' ? '在干活' : w.kind === 'session' ? '在做' : WORK_TEXT[w.work];

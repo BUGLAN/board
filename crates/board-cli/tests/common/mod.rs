@@ -8,9 +8,10 @@ use board_server::{bind, serve_in_thread, AppState, Config};
 use serde_json::Value;
 use std::cell::RefCell;
 use std::collections::HashSet;
+use std::net::{Shutdown, TcpListener, TcpStream};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 
 /// 配置路径文案：Windows 是 %USERPROFILE%\\.board\\config.toml，其他系统是 ~/.board/config.toml
 pub fn config_shown() -> &'static str {
@@ -306,4 +307,82 @@ pub fn board_at(exe: &Path, home: &Path, env: &[(&str, String)], args: &[&str], 
         out: String::from_utf8_lossy(&o.stdout).into(),
         err: String::from_utf8_lossy(&o.stderr).into(),
     }
+}
+
+/// 客户端和服务端之间的 TCP 转发，可以随时「断网」（#765）：断开时切断已有的连接（连同连接池里的长连接），
+/// 新连接接受后马上关掉，客户端的请求都得到 UNREACHABLE；恢复后新连接照常转发
+pub struct Proxy {
+    pub url: String,
+    /// 断着；和它一起锁着的是转发中的连接（两头各一个）
+    state: Arc<Mutex<(bool, Vec<TcpStream>)>>,
+    /// 客户端发来的、服务端答的全部内容（已经转发出去的）
+    sent: Arc<Mutex<Vec<u8>>>,
+    got: Arc<Mutex<Vec<u8>>>,
+}
+
+impl Proxy {
+    pub fn start(to: &str) -> Proxy {
+        let to = to.trim_start_matches("http://").to_string();
+        let l = TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("http://{}", l.local_addr().unwrap());
+        let state = Arc::new(Mutex::new((false, vec![])));
+        let (sent, got) = (Arc::new(Mutex::new(vec![])), Arc::new(Mutex::new(vec![])));
+        let (st, up, down) = (state.clone(), sent.clone(), got.clone());
+        std::thread::spawn(move || {
+            for c in l.incoming() {
+                let Ok(client) = c else { continue };
+                let mut st = st.lock().unwrap();
+                if st.0 {
+                    let _ = client.shutdown(Shutdown::Both);
+                    continue;
+                }
+                let Ok(server) = TcpStream::connect(&to) else { continue };
+                st.1.push(client.try_clone().unwrap());
+                st.1.push(server.try_clone().unwrap());
+                pipe(client.try_clone().unwrap(), server.try_clone().unwrap(), up.clone());
+                pipe(server, client, down.clone());
+            }
+        });
+        Proxy { url, state, sent, got }
+    }
+
+    pub fn down(&self) {
+        let mut st = self.state.lock().unwrap();
+        st.0 = true;
+        for s in st.1.drain(..) {
+            let _ = s.shutdown(Shutdown::Both);
+        }
+    }
+
+    pub fn up(&self) {
+        self.state.lock().unwrap().0 = false;
+    }
+
+    /// 到现在为止，客户端发过几次这样的请求（例如 `GET /api/card`）
+    pub fn requests(&self, what: &str) -> usize {
+        String::from_utf8_lossy(&self.sent.lock().unwrap()).matches(what).count()
+    }
+
+    /// 发过的请求是不是都有回应了
+    pub fn answered(&self) -> bool {
+        let count = |x: &Mutex<Vec<u8>>, what: &str| String::from_utf8_lossy(&x.lock().unwrap()).matches(what).count();
+        count(&self.got, "HTTP/1.1 ") >= count(&self.sent, " HTTP/1.1\r\n")
+    }
+}
+
+fn pipe(mut from: TcpStream, mut to: TcpStream, log: Arc<Mutex<Vec<u8>>>) {
+    use std::io::{Read, Write};
+    std::thread::spawn(move || {
+        let mut buf = [0u8; 16 * 1024];
+        while let Ok(n) = from.read(&mut buf) {
+            if n == 0 {
+                break;
+            }
+            if to.write_all(&buf[..n]).is_err() {
+                break;
+            }
+            log.lock().unwrap().extend_from_slice(&buf[..n]);
+        }
+        let _ = to.shutdown(Shutdown::Both);
+    });
 }

@@ -156,6 +156,16 @@ describe('派发排队的卡片（在「进行中」里等，没有持有者）'
     expect(D.unqueuePatch('p/a', 5).ws!(w2)).toBe(w2);
   });
 
+  it('加入协作的派发（join）不动：只有它在排队时，去掉派发、移走卡片都不碰工作区', () => {
+    start();
+    const joined = workspace({ dispatches: [disp({ id: 6, card: 4, kind: 'join' }), disp({ id: 7, card: 4 })] });
+    expect(twice(D.unqueuePatch('p/a', 4).ws!, joined).dispatches!.map(d => d.id)).toEqual([6]);
+    const only = workspace({ dispatches: [disp({ id: 6, card: 4, kind: 'join' })] });
+    expect(D.unqueuePatch('p/a', 4).ws!(only)).toBe(only);
+    S.useData.setState({ ws: only });
+    expect(D.movePatch(4, 'todo', 0).ws).toBeUndefined();
+  });
+
   it('movePatch：拖出进行中时排队的派发一起去掉、claimedFrom 清空；在进行中里调顺序不动派发', () => {
     start();
     const p = D.movePatch(4, 'todo', 1);

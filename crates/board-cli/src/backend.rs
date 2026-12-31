@@ -93,7 +93,7 @@ impl Backend {
         Self::open_with_timeout(COMMAND_TIMEOUT)
     }
 
-    /// board host 用的连接：请求超时降到 10 秒（普通命令仍用 30 秒）
+    /// board host、`board wait` 用的连接：请求超时降到 10 秒（普通命令仍用 30 秒）
     pub fn open_host() -> Result<Backend> {
         Self::open_with_timeout(HOST_TIMEOUT)
     }
@@ -292,9 +292,10 @@ impl Backend {
 
     /// `board dispatch <ID> --host <机器名> | --any [--agent <标识>]`（host 为空 = 任意机器，服务端挑）
     /// 不带 agent 时总带上角色：空字符串表示「用按规则会交给的角色，规则都没命中时报错」（旧版服务端不认这一项，用机器的默认 agent）
-    pub fn dispatch(&mut self, path: &str, card: i64, host: &str, agent: Option<&str>, profile: Option<&str>, who: Option<&str>) -> Result<Dispatch> {
+    #[allow(clippy::too_many_arguments)]
+    pub fn dispatch(&mut self, path: &str, card: i64, host: &str, agent: Option<&str>, profile: Option<&str>, join: bool, who: Option<&str>) -> Result<Dispatch> {
         let profile = if agent.is_some() { profile } else { Some(profile.unwrap_or("")) };
-        self.0.post("/api/dispatches", json!({ "board": path, "card": card, "host": host, "agent": agent, "profile": profile, "as": who }))
+        self.0.post("/api/dispatches", json!({ "board": path, "card": card, "host": host, "agent": agent, "profile": profile, "join": join, "as": who }))
     }
 
     /// `board dispatch <ID> --move --host <机器名> | --any`：改派一条还在排队的派发（host 为空 = 交给任意机器）
@@ -302,9 +303,9 @@ impl Backend {
         self.0.post("/api/dispatches/move", json!({ "board": path, "card": card, "host": host, "agent": agent, "profile": profile, "as": who }))
     }
 
-    /// `board dispatch <ID> --cancel`：取消排队中的派发，或停止正在跑的派发
-    pub fn cancel_dispatch(&mut self, path: &str, card: i64, who: Option<&str>) -> Result<Dispatch> {
-        self.0.post("/api/dispatches/cancel", json!({ "board": path, "card": card, "as": who }))
+    /// `board dispatch <ID> --cancel [--id <派发编号>]`：取消排队中的派发，或停止正在跑的派发；加入协作的要写派发编号
+    pub fn cancel_dispatch(&mut self, path: &str, card: i64, id: Option<i64>, who: Option<&str>) -> Result<Dispatch> {
+        self.0.post("/api/dispatches/cancel", json!({ "board": path, "card": card, "id": id, "as": who }))
     }
 
     /// `board host rename <新机器名>`：把这台机器的记录改名（设置和历史派发记录保留）

@@ -55,6 +55,12 @@ describe('派送', () => {
     ]);
     expect(s.hosts).toEqual([{ id: 1, name: 'a', seats: 2 }, { id: 2, name: 'b', seats: 3 }]);
   });
+  it('加入协作的也坐在那台机器、占一个会话位，写「在协作」；参与完就走，不演交审', () => {
+    const w = ws([host(1, 'a', 3)], [run(1), run(2, { card: 10, kind: 'join' })]);
+    expect(state(w).workers.map(x => [x.key, x.join, doingText(x)])).toEqual([['s:1', undefined, '在读'], ['s:2', true, '在协作']]);
+    expect(usedSeats(w, [], 1)).toBe(2);
+    expect(endEvent(run(2, { kind: 'join' }), 'joined', [])).toMatchObject({ outcome: 'gone', last: true });
+  });
   it('同一个会话排着几张卡只是一个人，手上是正在跑的那张', () => {
     const s = state(ws([host(1, 'a', 2)], [run(5, { session: 4 }), run(6, { session: 4, state: 'queued' })]));
     expect(s.workers).toHaveLength(1);

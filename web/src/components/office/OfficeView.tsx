@@ -289,10 +289,10 @@ function Office({ board, f, labels, hit, room }: Props & { room: number }) {
 
 /* ---------------- 墙上的卡片 ---------------- */
 
-/** 每个要显示的状态一列，顺序和白板上看到的一样；正在做、排队的卡带上是谁 */
+/** 每个要显示的状态一列，顺序和白板上看到的一样；正在做、排队的卡带上是谁（加入协作的不算在做它） */
 export function wallColumns(board: BoardSnapshot, labels: Label[], hit: Props['hit'], workers: OfficeWorker[]): WallColumn[] {
   const by = new Map<number, OfficeWorker>();
-  for (const w of workers) if (w.job?.card && w.job.board === board.path) by.set(w.job.card, w);
+  for (const w of workers) if (w.job?.card && w.job.board === board.path && !w.join) by.set(w.job.card, w);
   const cols = shownCols(board, labels, serverNow());
   const card = (id: number): WallCard => {
     const c = board.cards[id];

@@ -176,6 +176,7 @@ board host --name mbp --workspace ~/repo   # 在这台机器上常驻接任务�
 board host --install --name mbp --workspace ~/repo   # 装成开机自启的服务（异常退出 10 秒后自动重启）；board host --uninstall 卸载
 board skills push ~/.claude/skills/my-skill   # 传进 skills 共用库，所有机器的 board host 自动装到各 agent 的 skill 目录；ls / rm / sync
 board dispatch 2 --host mbp --profile 修复   # 按角色「修复」把 #2 派给 mbp（不带 --profile 用按规则会交给的角色）；--cancel 取消或停止
+board dispatch 2 --host win --profile 审查 --join   # 邀请协作：另开一个会话加入正在做的 #2，在评论里讨论；不领取、不移动它
 board dispatch 3 --any                       # 不指定机器，服务端在能跑这个角色的机器里挑空位最多的一台；--move --host <机器名> 改派排队中的派发
 ```
 

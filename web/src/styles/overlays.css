@@ -323,9 +323,10 @@
 
 .d-actions { display: flex; align-items: center; flex: none; gap: 10px; padding: 14px 0 18px; margin: 0 22px; border-top: 1px solid var(--line); font-size: var(--fs-sm); color: var(--text-3); }
 .d-actions .d-move { margin-left: auto; flex: none; }
-/* 窄屏手机：「复制为新卡片」只留图标，四个按钮一行放得下 */
+.d-actions .d-join i { font-style: normal; }
+/* 窄屏手机：「删除卡片」「复制为新卡片」只留图标、「邀请协作」写短一点，五个按钮一行放得下 */
 @media (max-width: 520px) {
-  .d-actions .d-copy-t { display: none; }
+  .d-actions :is(.d-del span, .d-copy-t, .d-join i) { display: none; }
 }
 
 /* ---------------- 命令面板 ---------------- */

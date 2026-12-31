@@ -2405,6 +2405,37 @@ fn inbox_merge() {
     assert_eq!(snapshot(&s, B, T0).cols["inbox"], vec![1, 6]);
 }
 
+/// 动态编号给 `board wait --after` 当游标用：只增不减，删掉的评论的编号不再用；合并进来的评论换成更大的编号
+/// （沿用旧编号的话，读到过更大编号的 agent 会漏掉），显示时照旧按时间排
+#[test]
+fn activity_ids_only_grow() {
+    let mut s = store();
+    let inbox = |t: &str| Cmd::New { title: t.into(), body: None, column: Some("inbox".into()), top: false, labels: vec![], from: None };
+    let say = |id: i64, t: &str| Cmd::Comment { id, text: t.into() };
+    exec(&mut s, B, &human(), T0, inbox("一")).unwrap();
+    exec(&mut s, B, &human(), T0, inbox("二")).unwrap();
+    exec(&mut s, B, &alpha(), T0 + MIN, say(2, "来源的早")).unwrap();
+    exec(&mut s, B, &human(), T0 + 2 * MIN, say(1, "目标的")).unwrap();
+    exec(&mut s, B, &human(), T0 + 3 * MIN, say(2, "来源的晚")).unwrap();
+
+    // 编号最大的评论删掉之后，新评论不会用回它的编号
+    let last = exec(&mut s, B, &human(), T0 + 4 * MIN, say(1, "要删的")).unwrap().activity.iter().map(|a| a.id).max().unwrap();
+    exec(&mut s, B, &human(), T0 + 5 * MIN, Cmd::DeleteComment { id: 1, activity: last }).unwrap();
+    let d = exec(&mut s, B, &human(), T0 + 6 * MIN, say(1, "再说")).unwrap();
+    let last = d.activity.iter().map(|a| a.id).max().inspect(|n| assert!(*n > last)).unwrap();
+
+    let d = exec(&mut s, B, &human(), T0 + 7 * MIN, Cmd::Merge { id: 1, from: vec![2], title: None, body: None }).unwrap();
+    let mut new: Vec<_> = d.activity.iter().filter(|a| a.id > last && a.kind == "comment").collect();
+    new.sort_by_key(|a| a.id);
+    assert_eq!(
+        new.iter().map(|a| (a.text.as_str(), a.at, a.actor.name.as_str())).collect::<Vec<_>>(),
+        [("来源的早", T0 + MIN, "alpha"), ("来源的晚", T0 + 3 * MIN, human().name.as_str())],
+        "并进来的评论都比之前读到的编号大，作者和时间不变"
+    );
+    let texts: Vec<_> = d.activity.iter().filter(|a| a.kind == "comment").map(|a| a.text.as_str()).collect();
+    assert_eq!(texts, ["来源的早", "目标的", "来源的晚", "再说"], "显示照旧按时间排");
+}
+
 /* ------------------------------ 复制为新卡片（PRD §10.8） ------------------------------ */
 
 /// 复制为新卡片：新卡干净（不带动态、领取、耗时），描述里引用的附件复制一份、只在评论里的不复制，两边互相记下；

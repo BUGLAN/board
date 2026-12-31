@@ -57,6 +57,12 @@ describe('墙上的列', () => {
     const doing = wallColumns(board(), [], null, [worker])[1].cards;
     expect(doing.map(c => [c.id, c.who?.key, c.who?.name, c.who?.text])).toEqual([[2, 's:9', 'gpt-5', '在改'], [3, 'h:mbp/opus-5-high', 'mbp/opus-5-high', '在做']]);
   });
+  it('加入协作的不写成在做这张卡：派送、自己开的会话在做的照样是它们', () => {
+    const helper = { ...worker, key: 's:10', join: true };
+    expect(wallColumns(board(), [], null, [worker, helper])[1].cards[0].who?.key).toBe('s:9');
+    const beside = { ...helper, job: { ...worker.job, card: 3 } };
+    expect(wallColumns(board(), [], null, [beside])[1].cards.map(c => c.who?.key)).toEqual([undefined, 'h:mbp/opus-5-high']);
+  });
   it('别的白板上同一个编号的卡不会贴错人', () => {
     const other = { ...worker, foreign: true, job: { ...worker.job, board: 'q/dev' } };
     expect(wallColumns(board(), [], null, [other])[1].cards[0].who).toBeUndefined();

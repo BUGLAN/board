@@ -49,7 +49,7 @@ const SHELLS: [&str; 18] = [
 ];
 
 /// 两次心跳的间隔：`BOARD_HEARTBEAT_INTERVAL`（秒，只给测试用），默认 10 秒
-fn interval() -> Duration {
+pub(crate) fn interval() -> Duration {
     let secs = std::env::var("BOARD_HEARTBEAT_INTERVAL").ok().and_then(|s| s.trim().parse::<f64>().ok()).filter(|s| *s > 0.0);
     secs.map(Duration::from_secs_f64).unwrap_or(Duration::from_millis(BEAT_MS as u64))
 }
@@ -395,6 +395,17 @@ pub fn session_for(name: &str, force: bool) -> Result<Option<String>> {
         }
     }
     Ok(st.session)
+}
+
+/// `board wait` 等待期间用：名字是这个会话自己 check 的、后台心跳却没在跑时，补发一次 agent 级心跳（带着会话标识）。
+/// 别的会话的名字、没 check 过的名字不管：不替别人维持在线。名字已经离线时服务端拒绝（`NAME_OFFLINE`），不会被它复活
+pub fn beat_unattended(be: &mut Backend, name: &str) -> Result<()> {
+    let Some(st) = read_state(name) else { return Ok(()) };
+    let me = Caller::now();
+    if !me.owns(&st) || mine_and_beating(&st, &me) {
+        return Ok(());
+    }
+    be.agent_beat(name, false, st.session.as_deref()).map(|_| ())
 }
 
 /// `board check` 成功后：记下这个名字属于调用它的会话（agent 进程、会话号）和服务端发的会话标识。

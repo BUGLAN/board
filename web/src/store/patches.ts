@@ -1,6 +1,7 @@
 /* 乐观更新的纯函数补丁：每次刷新都会重新叠到新数据上，所以要能重复执行（结果不变），
    目标不在了原样返回。保存完之前不能再改同一个对象（busy），见 data.ts 的写队列。 */
 import { FINAL_RECENT, recentIds } from '../lib/earlier';
+import { isJoin } from '../lib/hosts';
 import { removePrompt, updatePrompt, type Prompt } from '../lib/prompts';
 import { boardFlow, INBOX } from '../lib/schema';
 import type {
@@ -65,9 +66,9 @@ export function editCard(id: number, change: Partial<Card> | ((c: Card) => Parti
   };
 }
 
-/** 一张卡片排队中的派发去掉（卡片被人移走、取消派发时服务端随之取消）。没有这一条时原样返回 */
+/** 一张卡片排队中的派发去掉（卡片被人移走、取消派发时服务端随之取消），加入协作的不动。没有这一条时原样返回 */
 export function unqueuePatch(board: string, card: number): Patch {
-  const hit = (d: Dispatch) => d.board === board && d.card === card && d.state === 'queued';
+  const hit = (d: Dispatch) => d.board === board && d.card === card && d.state === 'queued' && !isJoin(d);
   return { ws: ws => (ws.dispatches?.some(hit) ? { ...ws, dispatches: ws.dispatches.filter(d => !hit(d)) } : ws) };
 }
 
@@ -97,7 +98,7 @@ function leavesQueue(id: number, to: ColumnKey) {
   if (!c || c.holder || c.column === to) return false;
   const f = boardFlow(board);
   if (f.get(c.column)?.claim && f.get(to)?.claim) return false;
-  return !!ws?.dispatches?.some(d => d.board === path && d.card === id && d.state === 'queued');
+  return !!ws?.dispatches?.some(d => d.board === path && d.card === id && d.state === 'queued' && !isJoin(d));
 }
 
 /** 把卡片放到 to 的第 index 位（按去掉它之后的列表算；省略时放最后）。order：排序状态下拖动时整块的新顺序（与服务端规则一致：没列出的补在后面）。

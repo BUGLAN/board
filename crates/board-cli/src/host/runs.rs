@@ -2,6 +2,7 @@
 
 use super::*;
 use crate::proctree::Job;
+use board_core::hosts::KIND_JOIN;
 
 /// 写 dsh 一次性派发的 profile 补丁（内容固定，每次派发覆盖写）
 pub(super) fn write_dsh_patch(path: &Path) -> std::io::Result<()> {
@@ -91,6 +92,8 @@ pub(super) struct Run {
     pub(super) output_at: Instant,
     /// 上一次看到的日志长度（判断有没有新的输出）
     pub(super) seen_len: u64,
+    /// 上一次看到的等待标记（`board wait` 等待期间一直在改，见 [`crate::wait::mark_file`]）
+    pub(super) wait_mark: Option<String>,
 }
 
 impl Run {
@@ -149,6 +152,7 @@ impl Run {
         let _ = std::fs::remove_file(self.conf.with_extension("prompt"));
         let _ = std::fs::remove_file(&self.procfile);
         let _ = std::fs::remove_file(self.quota_file());
+        let _ = std::fs::remove_file(crate::wait::mark_file(&self.conf));
         if let Some(dir) = self.conf.parent() {
             remove_secret_files(dir, self.d.id);
         }
@@ -251,6 +255,8 @@ pub(super) struct RunSummary {
     pub(super) why: Option<String>,
     /// 派发 ID
     pub(super) id: i64,
+    /// 加入协作的：留下的改动保存到它自己的分支，不占这张卡接着做用的那条
+    pub(super) join: bool,
     /// agent 在哪里跑的；`managed` 时是 board host 备好的 worktree
     pub(super) cwd: PathBuf,
     pub(super) managed: bool,
@@ -460,6 +466,16 @@ pub(super) fn write_secret(path: &Path, text: &str) -> std::io::Result<()> {
 }
 
 pub(super) fn dispatch_prompt(d: &Dispatch, project: &str, board: &str, name: &str, host: &str, ready: Option<&str>) -> String {
+    if d.kind == KIND_JOIN {
+        let card = d.card;
+        let code = match ready {
+            Some(branch) => format!("；要用代码时：当前目录就是你这个会话的 worktree，停在刚拉下来的 origin/{branch} 上，不要另建 worktree，会话结束时也不要删它"),
+            None => String::new(),
+        };
+        return format!(
+            "/board-skills 加入 {project}项目之中的{board}白板中的#{card}协作（board host 派发：BOARD_AS={name}，BOARD_HOST={host}；名字已经上线，不要 check、不要心跳；你是协作者，这张卡不由你持有：不要领取任何卡片，不要 board start、base、land、submit、giveup、next，不要创建 goal{code}；先读 board-skills 的 collaborate.md，再 board show {card} --json 读描述和全部动态，按卡片上给你的分工做，结论写成评论，空闲时用 board wait {card} --after <编号> --json 等新留言；参与完、或者卡片已经收尾时直接结束）"
+        );
+    }
     if d.kind == board_core::hosts::KIND_SPLIT {
         let card = d.card;
         return format!(
@@ -701,7 +717,8 @@ impl Host<'_> {
     ///
     /// - 单次最长运行：从启动算起
     /// - 没输出多久算卡住：只有已经输出过内容的派发生效。内置模板都用结构化输出，运行中每一步都写日志；配置文件里改成
-    ///   只在结束时打印的（例如 Claude Code 的 `-p` 文本输出）运行中一行都没有，所以这条不适用于一行都还没输出的派发
+    ///   只在结束时打印的（例如 Claude Code 的 `-p` 文本输出）运行中一行都没有，所以这条不适用于一行都还没输出的派发。
+    ///   agent 在 `board wait` 里等留言时没有输出，但等待标记一直在变，也算有动静；wait 没了标记就不再变
     pub(super) fn enforce_timeouts(&mut self) -> bool {
         let (max_run, idle_run) = self.limits();
         let min = minute();
@@ -712,6 +729,11 @@ impl Host<'_> {
             let len = std::fs::metadata(&r.log).map(|m| m.len()).unwrap_or(0);
             if len > r.seen_len {
                 r.seen_len = len;
+                r.output_at = Instant::now();
+            }
+            let mark = std::fs::read_to_string(crate::wait::mark_file(&r.conf)).ok();
+            if mark.is_some() && mark != r.wait_mark {
+                r.wait_mark = mark;
                 r.output_at = Instant::now();
             }
             // 原因只写「运行超过 30 分钟」「20 分钟没有任何输出」：服务端在评论里补上「，board host 停止了它」
@@ -815,6 +837,7 @@ impl Host<'_> {
             lost: r.lost,
             why: r.timeout.clone(),
             id: r.d.id,
+            join: r.d.kind == KIND_JOIN,
             cwd: r.cwd.clone(),
             managed: r.managed,
             stopped: r.term_at.is_some(),
@@ -1071,7 +1094,11 @@ impl Host<'_> {
                 // 先记进 runs 再打印：之后无论发生什么，退出流程都会结束它
                 let env = r.env.name.clone();
                 self.runs.push(r);
-                let what = if d.kind == board_core::hosts::KIND_SPLIT { format!("拆解：{}", d.title) } else { d.title.clone() };
+                let what = match d.kind.as_str() {
+                    board_core::hosts::KIND_SPLIT => format!("拆解：{}", d.title),
+                    KIND_JOIN => format!("加入协作：{}", d.title),
+                    _ => d.title.clone(),
+                };
                 self.say(format!(
                     "{} {}  {}  {}  {}",
                     self.p.green("▶"),
@@ -1288,8 +1315,8 @@ impl Host<'_> {
         let prompt_file = self.run.join(format!("{}.prompt", d.id));
         let _ = std::fs::create_dir_all(&self.run);
         std::fs::write(&prompt_file, &prompt).map_err(|e| format!("无法写 {}：{e}", prompt_file.display()))?;
-        // 拆解不领卡：不续轮；做卡的这一轮结束时卡片还在手里就续（#454）
-        let turns = if d.kind == board_core::hosts::KIND_SPLIT { 0 } else { crate::acp::EXTRA_TURNS };
+        // 拆解、加入协作不领卡：不续轮；做卡的这一轮结束时卡片还在手里就续（#454）
+        let turns = if d.kind.is_empty() { crate::acp::EXTRA_TURNS } else { 0 };
         // board acp 把这次看到的额度写在这里，结束时随派发上报（#668）
         let quota_file = quota_file_of(&self.run, d.id);
         let _ = std::fs::remove_file(&quota_file);
@@ -1375,6 +1402,7 @@ impl Host<'_> {
             timeout: None,
             output_at: now,
             seen_len: 0,
+            wait_mark: None,
         };
         secret_files.keep();
         Ok(run)
@@ -1475,8 +1503,13 @@ pub(super) fn save_run_wip(ended: &RunSummary, name: &str) -> std::result::Resul
         return Ok(None);
     }
     let key = ended.board.split_once('/').map_or(ended.board.as_str(), |(_, b)| b);
-    let branch = format!("wip/{key}/{}", ended.card);
+    // 加入协作的带上派发编号：`wip/<白板>/<ID>` 是这张卡接着做用的，协作者的改动不能推到那里去
+    let (branch, what) = if ended.join {
+        (format!("wip/{key}/{}-join-{}", ended.card, ended.id), "协作者留下的改动")
+    } else {
+        (format!("wip/{key}/{}", ended.card), "没做完的改动")
+    };
     let alt = format!("{branch}-{name}");
-    let message = format!("wip: {}#{} 没做完的改动（board host 在派发结束时保存）", ended.board, ended.card);
+    let message = format!("wip: {}#{} {what}（board host 在派发结束时保存）", ended.board, ended.card);
     crate::code::save_wip(&ended.cwd, &branch, &alt, &message)
 }

@@ -333,6 +333,9 @@ export const api = {
   hostRecent: (name: string) => req<Dispatch[]>('GET', `/api/hosts/${q(name)}/recent`).then(normDispatches),
   /** host 是空的 = 任意机器：服务端在能接的机器里挑空位最多的一台 */
   dispatch: (board: string, card: number, host: string, agent?: string, profile?: string) => req<Dispatch>('POST', '/api/dispatches', { board, card, host, agent, profile }),
+  /** 邀请一个会话加入这张卡的协作（default/main#803）：返回的派发 kind 是 join，id 就是这次加入的编号 */
+  join: (board: string, card: number, host: string, agent?: string, profile?: string) =>
+    req<Dispatch>('POST', '/api/dispatches', { board, card, host, agent, profile, join: true }),
   /** 批量派发（default/main#737）：一次请求派整批（按选中的顺序），服务端按机器「一个会话最多做几张」排成几个会话；
       校验不过的卡在 failed，其余照常派 */
   dispatchBatch: (board: string, cards: number[], host: string, agent?: string, profile?: string) =>

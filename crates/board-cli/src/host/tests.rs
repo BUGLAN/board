@@ -1204,6 +1204,7 @@ fn test_run(log: &Path, fmt: Option<Stream>) -> Run {
         timeout: None,
         output_at: Instant::now(),
         seen_len: 0,
+        wait_mark: None,
     }
 }
 
@@ -1279,6 +1280,7 @@ fn host_exit_handoff_saves_wip_for_managed_worktree() {
     git(&repo, &["worktree", "add", "-q", "--detach", wt.to_str().unwrap(), "HEAD"]);
 
     let ended = |cwd: &Path, managed: bool| RunSummary {
+        join: false,
         board: "default/main".into(),
         card: 9,
         name: Some("win/codex".into()),
@@ -1298,6 +1300,11 @@ fn host_exit_handoff_saves_wip_for_managed_worktree() {
     assert!(w.changes.contains("half.txt"), "{}", w.changes);
     assert!(crate::code::unpushed(&wt).is_none(), "保存后 worktree 算干净的");
     git(&remote, &["rev-parse", "--verify", "wip/main/9"]);
+
+    // 加入协作的存到带派发编号的分支，不动这张卡自己的 wip 分支
+    std::fs::write(wt.join("joiner.txt"), "协作者的草稿").unwrap();
+    let w = save_run_wip(&RunSummary { join: true, ..ended(&wt, true) }, "win/test").unwrap().unwrap();
+    assert_eq!(w.branch, "wip/main/9-join-77");
 
     std::fs::write(wt.join("not-managed.txt"), "x").unwrap();
     assert_eq!(save_run_wip(&ended(&wt, false), "win/test").unwrap(), None, "不是 board host 备的目录不保存");

@@ -172,7 +172,7 @@ interface UIState {
   hostsView: HostsView;
   /** 卡片详情里的「派发」对话框，或白板批量条的「派送」：卡片编号 */
   /** move：改派这条还在排队的派发（派发 ID），不是新派 */
-  dispatchOf: { cards: number[]; move?: number } | null;
+  dispatchOf: { cards: number[]; move?: number; join?: boolean } | null;
   /** 卡片详情里的「复制为新卡片」面板：原卡编号（PRD §10.8） */
   copyOf: number | null;
   /** 打开的「会话」弹窗：会话里任一次派发的 ID；card 是要定位到的那张卡 */
@@ -349,7 +349,9 @@ export const setHostsView = (v: HostsView) => {
   pref.set('hosts.view', v);
   set({ hostsView: v });
 };
-export const openDispatch = (card: number | null, { move }: { move?: number } = {}) => set({ dispatchOf: card == null ? null : { cards: [card], move } });
+/** 打开「派发」对话框；move 是改派这条排队的派发，join 是邀请一个会话加入这张卡的协作 */
+export const openDispatch = (card: number | null, { move, join }: { move?: number; join?: boolean } = {}) =>
+  set({ dispatchOf: card == null ? null : { cards: [card], move, join } });
 /** 批量派送：选中的卡片一起去排队；不可派的在对话框里说明并跳过 */
 export const openDispatchMany = (cards: number[]) => {
   const list = [...new Set(cards.filter(id => id > 0))];
@@ -419,7 +421,7 @@ const ERROR_TITLES: Record<string, string> = {
   IN_TRASH: '卡片在回收站里',
 };
 /** 操作被拒绝的提示；extra 可以补充说明或加一个按钮（例如「恢复草稿」） */
-export function toastError(err: unknown, extra: Partial<Pick<Toast, 'text' | 'action' | 'duration'>> = {}) {
+export function toastError(err: unknown, extra: Partial<Pick<Toast, 'title' | 'text' | 'action' | 'duration'>> = {}) {
   const e = err as ApiError;
   return toast({ type: 'error', title: ERROR_TITLES[e.code] || '操作被拒绝', code: e.code, text: e.message, ...extra });
 }

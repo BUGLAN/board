@@ -213,6 +213,9 @@ button.pf-hw:hover { box-shadow: inset 0 0 0 1px var(--line-3); }
 .pfz-foot { display: flex; align-items: center; gap: var(--sp-4); margin-top: 10px; }
 .pfz-foot .pfd-say { flex: 1; min-width: 0; margin: 0 4px 0 0; padding: 0; background: none; font-size: var(--fs-md); color: var(--text-2); }
 .pfz-foot .pfd-say:is(.t-ok, .t-wait) { background: none; }
+.pfz-foot .pfd-say.t-bad { color: var(--danger-text); }
+/* 邀请协作：底栏这句固定占两行，长短、报错都不改变弹窗的高度 */
+.pfd.join .pfd-say { display: -webkit-box; height: 3.2em; line-height: 1.6; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
 @media (max-width: 640px) {
   .pfz-map { grid-template-columns: minmax(0, 1fr); row-gap: 10px; }
   .pfz-card { width: 100%; }

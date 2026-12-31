@@ -870,6 +870,9 @@ pub struct HostInfo {
     /// 从这台机器导入 skills：本机有哪些 skill、等 board host 做的请求、最近一次的结果；旧版服务端没有这一项
     #[serde(default)]
     pub skill_import: SkillImport,
+    /// 会接「加入协作」的派发（[`KIND_JOIN`]）；旧版 board host 不会，界面上不能选它
+    #[serde(default)]
+    pub join: bool,
     /// 资源（CPU、内存、GPU、磁盘）：最近一次采样和最近几次的使用率；旧版 board host 不报，没有
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub res: Option<crate::hostres::HostRes>,

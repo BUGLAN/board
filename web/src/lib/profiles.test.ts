@@ -90,6 +90,16 @@ describe('推算一块白板', () => {
     ]);
   });
 
+  it('有普通派发的卡不推算；只有加入协作的照常推算，但它占着机器的会话位', () => {
+    const w = ws();
+    w.dispatches = [{ board: 'oss/main', card: 1, state: 'queued', hostId: 1, host: 'mac', kind: 'join' }] as never;
+    expect(forecast(w, board(), 0).get(1)?.kind).toBe('start');
+    w.dispatches = [{ board: 'oss/main', card: 4, state: 'running', hostId: 1, host: 'mac', kind: 'join' }] as never;
+    expect(forecast(w, board(), 0).get(1)?.kind).toBe('wait');
+    w.dispatches = [{ board: 'oss/main', card: 1, state: 'queued', hostId: 1, host: 'mac', kind: '' }] as never;
+    expect(forecast(w, board(), 0).has(1)).toBe(false);
+  });
+
   it('白板不参与自动领取：命中的也写「不参与」；没有角色时不推算', () => {
     expect(forecast(ws(false), board(), 0).get(1)?.kind).toBe('off');
     const none = ws();

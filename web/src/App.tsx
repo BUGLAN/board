@@ -27,6 +27,7 @@ import { openBoard } from './lib/actions';
 import { aimBeam } from './lib/beam';
 import { globalKey } from './lib/globalKeys';
 import { installCardInteractions } from './lib/drag';
+import { joinEvent } from './lib/hosts';
 import { installBoardSelect } from './lib/boardSelect';
 import { observeAppInert } from './lib/modal';
 import { parseRoute } from './lib/route';
@@ -224,7 +225,7 @@ function BoardApp() {
           if (ev.board === path) {
             const color = ev.actor.kind === 'agent' ? agentColor(ev.actor.name) : ev.actor.kind === 'system' ? 'var(--danger)' : 'var(--brand)';
             const who = ev.actor.kind === 'agent' ? `${agentGlyph(ev.actor.name)} ${ev.actor.name}` : ev.actor.kind === 'system' ? SYSTEM_NAME : '另一个窗口';
-            if (ev.op !== 'delete') flash(ev.cardId, color, `${who}${ev.via === 'cli' ? ' · CLI' : ''} · ${OP_LABEL[ev.op] || ev.op}`);
+            if (ev.op !== 'delete') flash(ev.cardId, color, `${who}${ev.via === 'cli' ? ' · CLI' : ''} · ${joinEvent(ev) || OP_LABEL[ev.op] || ev.op}`);
             // 心跳中断（异常退出）或没开始心跳：服务端写好的原因直接给人看
             if (ev.op === 'timeout' || ev.op === 'lost')
               toast({

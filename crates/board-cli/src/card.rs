@@ -1,4 +1,5 @@
-//! 读写一张卡的命令：show、edit、move、claim、next、comment、beat <ID>、files，以及 start、submit / giveup（在 session.rs）。
+//! 读写一张卡的命令：show、edit、move、claim、next、comment、beat <ID>、files，以及 start、submit / giveup（在 session.rs）、
+//! wait（在 wait.rs）。
 //!
 //! 它们不先取白板快照：服务端在卡片命令、读一张卡的返回里带上白板的工作流、仓库、时间和标签（`CardResp.board`），
 //! 输出就用它画，一条命令一个请求（default/main#549；线上一个请求要 2–3 秒）。旧服务端的返回里没有，
@@ -9,7 +10,7 @@ use crate::backend::{env, needs_labels, Backend, View};
 use crate::output::{clock, human_size, saved_json, Fmt, Output, Paint};
 use crate::session::{save_files, start_cmd, submit_cmd};
 use board_core::*;
-use serde_json::Value;
+use serde_json::{json, Value};
 
 /// 读写一张卡的命令要的东西。`raw` 是命令行里写的白板（可以只写项目标识），服务端认
 pub(crate) struct Ctx<'a> {
@@ -126,7 +127,18 @@ pub(crate) fn run(c: &Ctx, be: &mut Backend, started: &Option<(String, bool)>) -
                 Some(t) => t,
                 None => a.pos[2..].join(" "),
             };
-            wrote(be, Cmd::Comment { id, text }, &|d, _, fmt| format!("{} 已评论 {}{}\n", p.green("✓"), p.cyan(&format!("#{}", d.card.id)), fmt.renewed(d, name)))
+            let d = be.exec_full(raw, actor, Cmd::Comment { id, text })?;
+            let v = be.view(raw, &d, c.labels())?;
+            Ok(render(&v, origin, p, |fmt| {
+                if !json {
+                    return Output::Text(format!("{} 已评论 {}{}\n", p.green("✓"), p.cyan(&format!("#{}", d.card.id)), fmt.renewed(&d, name)));
+                }
+                // 新评论的编号：返回和写入在同一个事务里，自己的评论里编号最大的就是它
+                let mine = d.activity.iter().filter(|a| a.kind == "comment" && a.actor.is_agent() && a.actor.name == name);
+                let mut out = fmt.full(&d);
+                out["comment_id"] = json!(mine.map(|a| a.id).max());
+                Output::Json(out)
+            }))
         }
         "beat" => {
             let id = a.id(sub)?;
@@ -161,6 +173,7 @@ pub(crate) fn run(c: &Ctx, be: &mut Backend, started: &Option<(String, bool)>) -
                 Ok(Output::Text(s))
             }
         }
+        "wait" => crate::wait::run(c),
         "start" => start_cmd(c, be, started),
         "giveup" | "submit" => submit_cmd(c, be),
         other => Err(BoardError::usage(format!("命令「{other}」还没有实现"))),

@@ -1,5 +1,5 @@
 /* 机器详情「概况」里的一行：正在跑的（会话里排着的卡挂在它下面）、排队的 */
-import { agentMark, queueReason, sessionQueue, sourceOf } from '../../lib/hosts';
+import { agentMark, isJoin, queueReason, sessionQueue, sourceOf } from '../../lib/hosts';
 import type { Dispatch, HostInfo } from '../../lib/types';
 import { durWords } from '../../lib/util';
 import { useData } from '../../store/data';
@@ -7,7 +7,7 @@ import { openSession } from '../../store/ui';
 import { Title } from '../bits';
 import { Icon } from '../Icon';
 import { cancel, goCard } from './Dispatch';
-import { Beat, Mark } from './bits';
+import { KindTag, Mark, RunBeat } from './bits';
 
 export function RunRow({ r, now }: { r: Dispatch; now: number }) {
   // 这个会话开会话时排好、还没开始的卡片：按顺序挂在这一行下面，每张可以单独取消
@@ -20,6 +20,7 @@ export function RunRow({ r, now }: { r: Dispatch; now: number }) {
         <button type="button" className="hp-cid link" onClick={() => goCard(r)}>
           #{r.card}
         </button>
+        <KindTag d={r} />
         <span className="hp-run-title">
           <Title text={r.title} />
         </span>
@@ -30,7 +31,7 @@ export function RunRow({ r, now }: { r: Dispatch; now: number }) {
         {r.envName && <span>{r.envName}</span>}
         {(r.model || r.effort) && <span>{[r.model, r.effort].filter(Boolean).join(' · ')}</span>}
         <span>{r.startedAt != null ? durWords(now - r.startedAt) : '刚开始'}</span>
-        <Beat at={r.beatAt} now={now} />
+        <RunBeat d={r} now={now} />
         <span>{sourceOf(r)}</span>
         {r.stopBy && <span className="hp-stopping">正在停止</span>}
         <span className="hp-sp" />
@@ -78,6 +79,7 @@ export function QueueRow({ r, h, now }: { r: Dispatch; h: HostInfo; now: number 
         <button type="button" className="hp-cid link" onClick={() => goCard(r)}>
           #{r.card}
         </button>
+        <KindTag d={r} />
         <span className="hp-run-title">
           <Title text={r.title} />
         </span>
@@ -90,7 +92,7 @@ export function QueueRow({ r, h, now }: { r: Dispatch; h: HostInfo; now: number 
         <span className="hp-sp" />
         <button className="hp-link danger" type="button" onClick={() => cancel(r)}>
           <Icon name="close" />
-          取消派发
+          {isJoin(r) ? '取消邀请' : '取消派发'}
         </button>
       </div>
     </div>

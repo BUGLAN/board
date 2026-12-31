@@ -130,14 +130,7 @@ impl Fmt<'_> {
             "attachments": d.attachments.iter().map(attachment_json).collect::<Vec<_>>(),
             "created_at": iso(Some(c.created_at)),
             "updated_at": iso(Some(c.updated_at)),
-            "activity": d.activity.iter().map(|a| json!({
-                "at": iso(Some(a.at)),
-                "actor": a.actor.display(),
-                "actor_kind": a.actor.kind,
-                "type": a.kind,
-                "action": a.action,
-                "text": a.text,
-            })).collect::<Vec<_>>(),
+            "activity": d.activity.iter().map(activity_json).collect::<Vec<_>>(),
         })
     }
 
@@ -229,8 +222,16 @@ impl Fmt<'_> {
             }
         }
         s += &format!("{}\n", p.dim("动态"));
-        let aw = d.activity.iter().map(|a| width(a.actor.display())).max().unwrap_or(0).max(6) + 2;
-        for a in &d.activity {
+        s += &self.activities(&d.activity);
+        s
+    }
+
+    /// 动态，一条一行
+    pub(crate) fn activities(&self, list: &[Activity]) -> String {
+        let p = self.p;
+        let mut s = String::new();
+        let aw = list.iter().map(|a| width(a.actor.display())).max().unwrap_or(0).max(6) + 2;
+        for a in list {
             let who = pad(a.actor.display(), aw);
             let who = match a.actor.kind {
                 ActorKind::Agent => p.yellow(&who),
@@ -242,6 +243,19 @@ impl Fmt<'_> {
         }
         s
     }
+}
+
+/// 一条动态的 JSON（`show`、`start` 这些的 `activity`，`wait` 的 `comments`）。`id` 是动态的编号，不会变、不会重用
+pub(crate) fn activity_json(a: &Activity) -> Value {
+    json!({
+        "id": a.id,
+        "at": iso(Some(a.at)),
+        "actor": a.actor.display(),
+        "actor_kind": a.actor.kind,
+        "type": a.kind,
+        "action": a.action,
+        "text": a.text,
+    })
 }
 
 /// `board check` / 不带 ID 的 `board beat` 的 JSON

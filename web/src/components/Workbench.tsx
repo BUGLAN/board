@@ -6,6 +6,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type UIEvent } from 'react';
 import { newProject, openBoard, openCard } from '../lib/actions';
 import { api } from '../lib/api';
+import { joinEvent } from '../lib/hosts';
 import { labelDragJustEnded, labelPointerDown } from '../lib/labelDrag';
 import { hiddenRules, sidebarLabels } from '../lib/sidebarLabels';
 import type { BoardEvent, Card, Label } from '../lib/types';
@@ -252,7 +253,7 @@ export function opText(ev: Pick<BoardEvent, 'op' | 'text'>): string {
     if (verb) return n ? `${verb}第 ${n} 次` : verb;
     return ev.text || '计时';
   }
-  return OP[ev.op] || ev.op;
+  return joinEvent(ev) || OP[ev.op] || ev.op;
 }
 
 /** n 为 'loading'：数量还不知道，计数位置放骨架，标题不跳 */

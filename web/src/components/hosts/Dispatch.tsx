@@ -1,12 +1,13 @@
 /* 卡片的派发：白板卡片上的状态行、卡片详情里的派发说明、「派发」对话框（单卡和批量）、取消派发。
-   「未整理」里的条目派出去是拆解（kind = split）：不领取、不移动它，拆出的卡记回未整理（PRD §9.1） */
+   「未整理」里的条目派出去是拆解（kind = split）：不领取、不移动它，拆出的卡记回未整理（PRD §9.1）。
+   「邀请协作」（kind = join，default/main#803）用同一个对话框，卡片详情里每个加入者一行，单独看、单独停 */
 import { profilesOf } from '../../lib/profiles';
 import { DispatchFlow } from '../profiles/DispatchFlow';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { openBoard, openCard } from '../../lib/actions';
 import { api } from '../../lib/api';
 import { bulkDispatchResult, bulkDispatchToast, dispatchPlan } from '../../lib/boardSelect';
-import { agentMark, agentUsable, agentWhy, blockOf, cardDispatch, dispatchRoute, envName, hostLoad, hostWords, hostsOf, inSession, isSplit, queueReason, sessionRunning, skillMiss, sourceOf } from '../../lib/hosts';
+import { agentMark, agentUsable, agentWhy, blockOf, cardDispatch, cardJoins, dispatchedCards, dispatchRoute, envName, hostLoad, hostWords, hostsOf, inSession, isJoin, isSplit, JOIN_FAILED, joinBlock, kindWord, queueReason, sessionRunning, skillMiss, sourceOf } from '../../lib/hosts';
 import type { Dispatch, HostInfo } from '../../lib/types';
 import { cx, durWords, hhmm, isImeKey } from '../../lib/util';
 import { joinPatch, optimistic, unqueueCard, useData, type Patch } from '../../store/data';
@@ -14,7 +15,7 @@ import { confirm, openDispatch, openHost, openSession, toast, toastError, useUI 
 import { DialogHead, Tip, useNow } from '../bits';
 import { Icon } from '../Icon';
 import { usePresence } from '../overlays/presence';
-import { AgentChip, Dot, Mark } from './bits';
+import { AgentChip, Dot, KindTag, Mark } from './bits';
 import { partState, partTook } from './Session';
 
 /** 打开卡片：切到它的白板，打开详情 */
@@ -27,10 +28,13 @@ export function goCard(d: Dispatch) {
 export async function cancel(d: Dispatch) {
   const running = d.state === 'running';
   const split = isSplit(d);
+  const join = isJoin(d);
   if (running) {
     const yes = await confirm({
-      title: split ? `停止拆解 #${d.card}？` : `停止 #${d.card}？`,
-      text: split
+      title: join ? `停止 #${d.card} 的这个协作会话？` : split ? `停止拆解 #${d.card}？` : `停止 #${d.card}？`,
+      text: join
+        ? `${d.host} 会结束 ${d.name ?? '它'} 的进程（先 SIGTERM，10 秒后强制结束）。卡片、持有者和其他会话不受影响。`
+        : split
         ? `${d.host} 会结束 agent 进程（先 SIGTERM，10 秒后强制结束）。这一条留在未整理，已经拆出的卡不动，评论写明是你停止的。`
         : `${d.host} 会结束 agent 进程（先 SIGTERM，10 秒后强制结束），卡片移到需要人处理的状态，评论写明是你停止的。`,
       ok: '停止',
@@ -49,10 +53,11 @@ export async function cancel(d: Dispatch) {
     }),
     keys: [`dispatch:${d.id}`],
   };
-  const patch = running ? mark : joinPatch(mark, unqueueCard(d.board, d.card));
+  // 取消协作邀请不动卡片，也不动它的普通派发
+  const patch = running || join ? mark : joinPatch(mark, unqueueCard(d.board, d.card));
   try {
     await optimistic(patch, () => api.cancelDispatch(d.id));
-    toast({ type: 'success', title: running ? `已通知 ${d.host} 停止 #${d.card}` : split ? `已取消 #${d.card} 的拆解` : `已取消 #${d.card} 的派发` });
+    toast({ type: 'success', title: running ? `已通知 ${d.host} 停止 #${d.card}${join ? ' 的协作会话' : ''}` : join ? `已取消 #${d.card} 的协作邀请` : `已取消 #${d.card} 的${kindWord(d)}` });
   } catch (e) {
     toastError(e);
   }
@@ -78,67 +83,95 @@ export function CardDispatchBadge({ card }: { card: number }) {
  *  `live`：详情开着（关着时留着上一张卡给关闭动画用，「排了 / 已跑多久」不用再走） */
 export function DispatchNote({ board, card, live = true }: { board: string; card: number; live?: boolean }) {
   const d = useData(s => cardDispatch(s.ws, board, card));
-  const h = useData(s => (d ? hostsOf(s.ws).find(x => x.id === d.hostId) : undefined));
-  const lead = useData(s => (d && inSession(d) ? sessionRunning(s.ws, d) : undefined));
-  const block = useData(s => (d && d.host && d.state === 'queued' ? blockOf(s.ws, d.host, d.board) : undefined));
-  // 没有排队、在跑的派发时不计时（#698）
-  const now = useNow(d && live ? 1000 : null);
   if (!d) return null;
-  const queued = d.state === 'queued';
-  const split = isSplit(d);
   return (
     <section className="d-section" data-part="dispatch" style={{ ['--i' as string]: 1 }}>
-      <div className={cx('dispatch-note', queued && 'queued')} style={{ ['--ac' as string]: agentMark(d.agent).color }}>
-        <Mark id={d.agent} title={d.agentLabel} />
-        <div className="dn-text">
-          <b>
-            {split ? (queued ? '排队拆解' : '拆解中') : queued ? '排队' : '在跑'} → {hostWords(d)} · {d.agentLabel}
-          </b>
-          <span>
-            {queued ? (
-              <>
-                {queueReason(h, d, block)} · {sourceOf(d)}{split ? '拆解' : '派发'} · 排了 {durWords(now - d.createdAt)}
-              </>
-            ) : (
-              <>
-                {d.name}
-                {d.envName && ` · ${d.envName}`}
-                {d.model && ` · ${d.model}`}
-                {d.effort && ` · 强度 ${d.effort}`} · {sourceOf(d)}{split ? '拆解' : '派发'} · 已跑 {d.startedAt != null ? durWords(now - d.startedAt) : '0 秒'}
-                {d.stopBy && ' · 正在停止'}
-              </>
-            )}
-          </span>
-          {lead && (
-            <span className="dn-lead">
-              {lead.name} 正在做 #{lead.card}
-            </span>
-          )}
-        </div>
-        {!queued && (
-          <button className="btn sm ghost" type="button" onClick={() => openSession({ id: d.session || d.id, card: d.card, known: [d] })}>
-            <Icon name="log" />
-            会话
-          </button>
-        )}
-        {queued && !inSession(d) && (
-          <button className="btn sm ghost" type="button" onClick={() => openDispatch(d.card, { move: d.id })}>
-            <Icon name="move" />
-            改派
-          </button>
-        )}
-        {!d.stopBy && (
-          <button className="btn sm danger" type="button" onClick={() => cancel(d)}>
-            <Icon name={queued ? 'close' : 'stop'} />
-            {queued ? (split ? '取消拆解' : '取消派发') : '停止'}
-          </button>
-        )}
+      <NoteRow d={d} live={live} />
+    </section>
+  );
+}
+
+/** 卡片详情里：这张卡排队、在跑的协作邀请，每个加入者一行，各看各的会话、各停各的。结束的在「派发记录」里 */
+export function JoinNotes({ board, card, live = true }: { board: string; card: number; live?: boolean }) {
+  const ws = useData(s => s.ws);
+  const list = useMemo(() => cardJoins(ws, board, card), [ws, board, card]);
+  if (!list.length) return null;
+  return (
+    <section className="d-section" data-part="joins" style={{ ['--i' as string]: 1 }}>
+      <div className="d-label">
+        协作 <span className="count">{list.length}</span>
+      </div>
+      <div className="dn-list">
+        {list.map(d => (
+          <NoteRow key={d.id} d={d} live={live} />
+        ))}
       </div>
     </section>
   );
 }
 
-/** 卡片详情「派发记录」：这张卡结束过的每一次派发，新的在前（时间、机器、agent、结果、用时）；点一行打开那个会话、定位到这张卡。
+/** 一条排队或正在跑的派发：在哪台机器、用什么、多久了，和它的「会话」「改派」「取消」「停止」。没有这一行时不计时（#698） */
+function NoteRow({ d, live }: { d: Dispatch; live: boolean }) {
+  const h = useData(s => hostsOf(s.ws).find(x => x.id === d.hostId));
+  const lead = useData(s => (inSession(d) ? sessionRunning(s.ws, d) : undefined));
+  const block = useData(s => (d.host && d.state === 'queued' ? blockOf(s.ws, d.host, d.board) : undefined));
+  const now = useNow(live ? 1000 : null);
+  const queued = d.state === 'queued';
+  const split = isSplit(d);
+  const join = isJoin(d);
+  // 加入者写角色名（邀请时选的就是它）；「正在停止」写在最前面，窄屏上不会被截掉
+  const state = split ? (queued ? '排队拆解' : '拆解中') : queued ? '排队' : join && d.stopBy ? '正在停止' : '在跑';
+  return (
+    <div className={cx('dispatch-note', queued && 'queued')} style={{ ['--ac' as string]: agentMark(d.agent).color }}>
+      <Mark id={d.agent} title={d.agentLabel} />
+      <div className="dn-text">
+        <b>
+          {state} → {hostWords(d)} · {(join && d.profileName) || d.agentLabel}
+        </b>
+        <span>
+          {queued ? (
+            <>
+              {queueReason(h, d, block)} · {join ? '' : `${sourceOf(d)}${kindWord(d)} · `}排了 {durWords(now - d.createdAt)}
+            </>
+          ) : (
+            <>
+              {d.name}
+              {d.envName && ` · ${d.envName}`}
+              {d.model && ` · ${d.model}`}
+              {d.effort && ` · 强度 ${d.effort}`} · {join ? '' : `${sourceOf(d)}${kindWord(d)} · `}已跑 {d.startedAt != null ? durWords(now - d.startedAt) : '0 秒'}
+              {!join && d.stopBy && ' · 正在停止'}
+            </>
+          )}
+        </span>
+        {lead && (
+          <span className="dn-lead">
+            {lead.name} 正在做 #{lead.card}
+          </span>
+        )}
+      </div>
+      {!queued && (
+        <button className="btn sm ghost" type="button" onClick={() => openSession({ id: d.session || d.id, card: d.card, known: [d] })}>
+          <Icon name="log" />
+          会话
+        </button>
+      )}
+      {queued && !join && !inSession(d) && (
+        <button className="btn sm ghost" type="button" onClick={() => openDispatch(d.card, { move: d.id })}>
+          <Icon name="move" />
+          改派
+        </button>
+      )}
+      {!d.stopBy && (
+        <button className="btn sm danger" type="button" onClick={() => cancel(d)}>
+          <Icon name={queued ? 'close' : 'stop'} />
+          {queued ? (join ? '取消邀请' : `取消${kindWord(d)}`) : '停止'}
+        </button>
+      )}
+    </div>
+  );
+}
+
+/** 卡片详情「派发记录」：这张卡结束过的每一次派发（拆解、协作标出来），新的在前（时间、机器、agent、结果、用时）；点一行打开那个会话、定位到这张卡。
  *  打开时取一次，派发有变化（推送）时再取 */
 export function DispatchHistory({ board, card }: { board: string; card: number }) {
   const [list, setList] = useState<Dispatch[] | null>(null);
@@ -169,8 +202,9 @@ export function DispatchHistory({ board, card }: { board: string; card: number }
             <button key={d.id} type="button" className="dh-row" onClick={() => openSession({ id: d.session || d.id, card: d.card, known: [d] })} title="打开这个会话">
               <Mark id={d.agent} title={d.agentLabel} />
               <span className="dh-when">{d.endedAt != null ? new Date(d.endedAt).toLocaleString('zh-CN', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' }) : ''}</span>
+              <KindTag d={d} />
               <span className="dh-where">
-                {hostWords(d)} · {d.agentLabel}
+                {hostWords(d)} · {(isJoin(d) && d.profileName) || d.agentLabel}
               </span>
               <em style={{ ['--c' as string]: st.color }}>{st.label}</em>
               <span className="dh-took">{took != null ? durWords(took) : ''}</span>
@@ -183,21 +217,21 @@ export function DispatchHistory({ board, card }: { board: string; card: number }
   );
 }
 
-/** 「派发」对话框（卡片详情的单卡、白板批量条的多张）：有角色时选角色和机器（profiles/DispatchFlow.tsx），没有时选机器、选 agent */
+/** 「派发」「邀请协作」对话框（卡片详情的单卡、白板批量条的多张）：有角色时选角色和机器（profiles/DispatchFlow.tsx），没有时选机器、选 agent */
 export function DispatchDialog() {
   const req = useUI(s => s.dispatchOf);
   const { mounted, on } = usePresence(req != null, 220);
   const last = useRef(req);
   if (req != null) last.current = req;
   if (!mounted || last.current == null) return null;
-  const { cards, move } = last.current;
-  const key = `${cards.join(',')}-${move ?? ''}`;
+  const { cards, move, join } = last.current;
+  const key = `${cards.join(',')}-${move ?? ''}-${join ? 'join' : ''}`;
   // 有角色时单卡、批量都按角色派（分工页定的那一套）；还没有角色时选机器和 agent
-  if (profilesOf(useData.getState().ws).length) return <DispatchFlow key={key} cards={cards} move={move} on={on && req != null} />;
-  return <DispatchBody key={key} cards={cards} move={move} on={on && req != null} />;
+  if (profilesOf(useData.getState().ws).length) return <DispatchFlow key={key} cards={cards} move={move} join={join} on={on && req != null} />;
+  return <DispatchBody key={key} cards={cards} move={move} join={join} on={on && req != null} />;
 }
 
-function DispatchBody({ cards, move, on }: { cards: number[]; move?: number; on: boolean }) {
+function DispatchBody({ cards, move, join, on }: { cards: number[]; move?: number; join?: boolean; on: boolean }) {
   const ws = useData(s => s.ws);
   const path = useData(s => s.path);
   const board = useData(s => s.board);
@@ -205,17 +239,18 @@ function DispatchBody({ cards, move, on }: { cards: number[]; move?: number; on:
   const entry = single != null ? board?.cards[single] : undefined;
   const title = entry?.title ?? '';
   // 「未整理」里的条目：派给 agent 拆解
-  const split = entry?.column === 'inbox';
+  const split = !join && entry?.column === 'inbox';
   // 不在可领取状态（待审核、错误节点……）：排队时一步移进锁定状态（#498），这里写明会从哪里移出
   const statuses = board?.statuses;
-  const route = entry && statuses && move == null ? dispatchRoute(statuses, entry.column, entry.holder) : null;
-  const active = new Set((ws?.dispatches ?? []).filter(d => d.board === path && d.state !== 'done').map(d => d.card));
-  const plan = single == null ? dispatchPlan(statuses ?? [], board?.cards ?? {}, cards, active) : null;
+  const route = entry && statuses && move == null && !join ? dispatchRoute(statuses, entry.column, entry.holder) : null;
+  const plan = single == null ? dispatchPlan(statuses ?? [], board?.cards ?? {}, cards, dispatchedCards(ws, path)) : null;
   const skipped = plan?.skipped ?? [];
   const hosts = hostsOf(ws);
   // 接不了这块白板的机器不能选（PRD §9.1「能不能接」）：没有工作空间、目录不对。
   // 原因是服务端给的（工作区数据里的 blocks），这里不自己再判断
-  const block = (h: HostInfo) => blockOf(ws, h.name, path);
+  // 邀请协作时，旧版 board host 不会接，也不能选
+  const block = (h: HostInfo): { why: string; short?: string } | undefined =>
+    blockOf(ws, h.name, path) ?? (join && joinBlock(h) ? { why: joinBlock(h), short: '要升级 board' } : undefined);
   const usable = (h: HostInfo) => !block(h);
   // 预先选中的 agent：机器的默认 agent 能用就是它，否则第一个能用的
   const agentOf = (h: HostInfo | null | undefined) => h?.agents.find(a => a.id === h.agent && agentUsable(a))?.id ?? h?.agents.find(agentUsable)?.id ?? null;
@@ -237,8 +272,9 @@ function DispatchBody({ cards, move, on }: { cards: number[]; move?: number; on:
   // 看不到 board-skills 的 agent 照样能派，只提醒
   const miss = h && chosen ? skillMiss(h, chosen) : null;
   const [sending, setSending] = useState(false);
+  const [err, setErr] = useState('');
   const close = () => openDispatch(null);
-  const heading = move != null ? `改派 #${single}` : split ? `拆解 #${single}` : single != null ? `派发 #${single}` : `派发 ${cards.length} 张卡片`;
+  const heading = join ? `邀请协作 #${single}` : move != null ? `改派 #${single}` : split ? `拆解 #${single}` : single != null ? `派发 #${single}` : `派发 ${cards.length} 张卡片`;
 
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
@@ -262,18 +298,19 @@ function DispatchBody({ cards, move, on }: { cards: number[]; move?: number; on:
     if (any ? agent == null : !h || !agent) return;
     if (plan && !plan.ids.length) return;
     setSending(true);
+    setErr('');
     try {
       // 派发要服务端排进队列才有记录：按钮进行中（转圈、禁用）直到请求返回、随后的刷新也完成，机器页的旧轮询不会把派发画回去
       const to = any ? '' : h!.name;
       if (single != null) {
         const d = await optimistic(null, () =>
-          move != null ? api.moveDispatch(move, to, agent || undefined) : api.dispatch(path, single, to, agent || undefined),
+          join ? api.join(path, single, to, agent || undefined) : move != null ? api.moveDispatch(move, to, agent || undefined) : api.dispatch(path, single, to, agent || undefined),
         );
         close();
         const got = hosts.find(x => x.name === d.host);
         toast({
           type: 'success',
-          title: move != null ? `#${single} 已改派到 ${hostWords(d)} · ${d.agentLabel}` : split ? `#${single} 已派给 ${hostWords(d)} · ${d.agentLabel} 拆解` : `#${single} 已派发到 ${hostWords(d)} · ${d.agentLabel}`,
+          title: join ? `已邀请 ${hostWords(d)} · ${d.agentLabel} 协作 #${single}` : move != null ? `#${single} 已改派到 ${hostWords(d)} · ${d.agentLabel}` : split ? `#${single} 已派给 ${hostWords(d)} · ${d.agentLabel} 拆解` : `#${single} 已派发到 ${hostWords(d)} · ${d.agentLabel}`,
           text: !got ? '排队：等一台能接的机器' : busy(got) ? `排队：${queueReason(got)}` : split ? '机器有空位，马上开始；拆出的卡会记到未整理' : '机器有空位，马上开始',
         });
         return;
@@ -286,7 +323,8 @@ function DispatchBody({ cards, move, on }: { cards: number[]; move?: number; on:
       const where = !any && result.ok[0] ? `派给 ${hostWords(result.ok[0])} · ${result.ok[0].agentLabel}` : '';
       toast(bulkDispatchToast(result, skipped, where));
     } catch (e) {
-      toastError(e);
+      if (join) setErr((e as Error).message);
+      toastError(e, join ? { title: JOIN_FAILED } : undefined);
     } finally {
       setSending(false);
     }
@@ -294,7 +332,7 @@ function DispatchBody({ cards, move, on }: { cards: number[]; move?: number; on:
 
   return (
     <div className={cx('dialog-wrap', on && 'on')} onClick={e => e.target === e.currentTarget && close()}>
-      <div className="dialog dp-dialog" role="dialog" aria-modal="true" aria-label={heading}>
+      <div className={cx('dialog dp-dialog', join && 'join')} role="dialog" aria-modal="true" aria-label={heading}>
         <DialogHead icon="dispatch" title={heading} onClose={close} />
         <p className="dp-sub">{single != null ? title : `共 ${cards.length} 张卡片，按会话分组排队`}</p>
         {route?.from && route.into && (
@@ -368,7 +406,7 @@ function DispatchBody({ cards, move, on }: { cards: number[]; move?: number; on:
                     <span className="hp-sp" />
                     {!ok ? (
                       <em className="bad" title={block(x)?.why}>
-                        {block(x)?.why}
+                        {block(x)?.short ?? block(x)?.why}
                       </em>
                     ) : why ? (
                       <em>会排队</em>
@@ -414,12 +452,17 @@ function DispatchBody({ cards, move, on }: { cards: number[]; move?: number; on:
                     {miss}
                   </p>
                 )}
-                {busy(h) && <p className="dp-note">{h.name} {!h.online ? '离线' : h.paused ? '暂停接单' : '没有空位'}：{split ? '拆解' : '派发'}会排队，{queueReason(h)}后开始。</p>}
+                {busy(h) && !join && <p className="dp-note">{h.name} {!h.online ? '离线' : h.paused ? '暂停接单' : '没有空位'}：{split ? '拆解' : '派发'}会排队，{queueReason(h)}后开始。</p>}
               </>
             )}
           </>
         )}
         <div className="dialog-actions">
+          {join && (
+            <p className="dp-err" role="alert" title={err || undefined}>
+              {err}
+            </p>
+          )}
           <button className="btn" type="button" onClick={close}>
             取消
           </button>
@@ -431,7 +474,7 @@ function DispatchBody({ cards, move, on }: { cards: number[]; move?: number; on:
             onClick={submit}
           >
             <Icon name="dispatch" />
-            {move != null ? '改派' : split ? '拆解' : single != null ? '派发' : `派送 ${plan?.ids.length ?? cards.length} 张`}
+            {join ? '邀请' : move != null ? '改派' : split ? '拆解' : single != null ? '派发' : `派送 ${plan?.ids.length ?? cards.length} 张`}
           </button>
         </div>
       </div>

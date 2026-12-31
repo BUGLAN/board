@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { agentIdFor, agentIdOf, agentMark, agentMarkOf, agentUsable, agentWhy, blockOf, dispatchRoute, missWord, boardHosts, boardTakers, hostWords, dirFresh, hostDirFor, hostLoad, hostNameError, inSession, installCommand, isLocalHost, RESULT, resultOf, SELFTEST_STALE_MS, selftestBusy, selftestLive, selftestState, selftestWhole, queueReason, sessionGroups, sessionQueue, sessionRunning, sessionSlots, skillGaps, sourceOf, quotaWords, whenWords, authWords } from './hosts';
+import { agentIdFor, agentIdOf, agentMark, agentMarkOf, agentUsable, agentWhy, blockOf, canJoin, cardDispatch, joinEvent, cardJoins, dispatchedCards, dispatchRoute, joinBlock, kindWord, missWord, boardHosts, boardTakers, hostWords, dirFresh, hostDirFor, hostLoad, hostNameError, inSession, installCommand, isLocalHost, RESULT, resultOf, SELFTEST_STALE_MS, selftestBusy, selftestLive, selftestState, selftestWhole, queueReason, sessionGroups, sessionQueue, sessionRunning, sessionSlots, skillGaps, sourceOf, quotaWords, whenWords, authWords } from './hosts';
 import type { Dispatch, HostAgent, HostInfo, Status, Workspace } from './types';
 
 const agent = (id: string, x: Partial<HostAgent> = {}): HostAgent => ({ id, name: id, version: '1', found: true, ...x });
@@ -400,6 +400,56 @@ describe('任意机器的派发', () => {
     expect(hostWords(got)).toBe('mac');
     expect(queueReason(host([]), got)).toBe('等空位');
     expect(queueReason(undefined, d({ host: 'gone', hostId: 9 }))).toBe('机器已移除');
+  });
+});
+
+describe('加入协作的派发（default/main#803）', () => {
+  const j2 = disp(12, { card: 5, kind: 'join', state: 'queued' });
+  const j1 = disp(11, { card: 5, kind: 'join', state: 'running', session: 11 });
+  const main = disp(13, { card: 5, state: 'running', session: 13, kind: '' });
+  const ws = (...dispatches: Dispatch[]) => ({ hosts: [host([])], dispatches }) as unknown as Workspace;
+
+  it('不算这张卡的派发：只有加入者时没有，和普通派发同时在时取到的是普通派发', () => {
+    expect(cardDispatch(ws(j2, j1), 'default/main', 5)).toBeUndefined();
+    expect(cardDispatch(ws(j2, j1, main), 'default/main', 5)?.id).toBe(13);
+    expect([...dispatchedCards(ws(j1, j2), 'default/main')]).toEqual([]);
+    expect([...dispatchedCards(ws(j1, main), 'default/main')]).toEqual([5]);
+  });
+
+  it('cardJoins：只列这张卡的加入者，先邀请的在前', () => {
+    expect(cardJoins(ws(j2, main, j1, disp(14, { kind: 'join', card: 6 })), 'default/main', 5).map(d => d.id)).toEqual([11, 12]);
+  });
+
+  it('机器的在跑、排队算上它：占一个会话位', () => {
+    const load = hostLoad(ws(j1, j2, main), host([]));
+    expect([load.running.map(d => d.id), load.queued.map(d => d.id)]).toEqual([[11, 13], [12]]);
+  });
+
+  it('叫法、结果；机器没报会接协作邀请就是不会', () => {
+    expect([main, disp(1, { kind: 'split' }), j1, disp(1)].map(kindWord)).toEqual(['派发', '拆解', '协作', '派发']);
+    expect(resultOf(disp(1, { state: 'done', result: 'joined' })).label).toBe('协作结束');
+    expect([joinBlock({ join: true }), !!joinBlock({ join: false }), !!joinBlock({})]).toEqual(['', true, true]);
+  });
+
+  it('canJoin：未整理、终点状态、不认识的状态不能邀请，其余都能（含进行中）', () => {
+    const st = (key: string, o: Partial<Status> = {}): Status => ({ key, name: key, color: 'todo', claim: false, lock: false, final: false, layout: null, to: [], ...o });
+    const flow = [st('todo', { claim: true }), st('doing', { lock: true }), st('review'), st('done', { final: true })];
+    expect(['inbox', 'todo', 'doing', 'review', 'done', 'gone'].filter(k => canJoin(flow, k))).toEqual(['todo', 'doing', 'review']);
+  });
+});
+
+describe('joinEvent（协作的动态和普通派发是同一种，按开头认）', () => {
+  it('邀请、分到机器、开始、结束、停止、取消都认得出；普通派发的不算', () => {
+    const w = (text: string, op = 'dispatch') => joinEvent({ op, text });
+    expect(w('邀请 mbp · 审查（Codex） 加入协作，派发 3（手动），排队')).toBe('邀请协作');
+    expect(w('协作邀请：分给 mbp · 审查（能接的机器里空位最多，还有 2 个）')).toBe('协作邀请');
+    expect(w('协作开始：mbp 上的 Codex 以 mbp/codex 加入（派发 3）')).toBe('协作开始');
+    expect(w('协作结束：机器掉线，超过 50 秒没有收到 mbp 的上报')).toBe('协作结束');
+    expect(w('停止协作：通知 mbp 结束 agent 进程')).toBe('停止协作');
+    expect(w('取消了协作邀请，派发 3（mbp）')).toBe('取消协作邀请');
+    expect(w('任意机器：分给 mbp · 修复')).toBeNull();
+    expect(w('派发结束：已停止')).toBeNull();
+    expect(w('协作开始之前先说一声', 'comment')).toBeNull();
   });
 });
 

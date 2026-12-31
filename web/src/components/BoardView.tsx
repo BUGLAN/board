@@ -11,6 +11,7 @@ import { groupRuns, sessionOrder, type SessGroup } from '../lib/sessionGroups';
 import { setShownCols } from '../lib/drag';
 import { api } from '../lib/api';
 import * as flip from '../lib/flip';
+import { isJoin } from '../lib/hosts';
 import { flowOf, INBOX, statusColor, viewOf, type FlowQ } from '../lib/schema';
 import { statusRoles } from '../lib/review';
 import { orderDir, orderName, orderOf, orderOption, shownCols } from '../lib/sort';
@@ -171,7 +172,7 @@ export function BoardView() {
   const moving = new Set([...(drag ? [drag.id] : []), ...landing.map(l => l.id)]);
   const nextId = f.nextCard(
     prio && moving.size ? Object.fromEntries(Object.entries(prio).map(([k, v]) => [k, v.filter(id => !moving.has(id))])) : prio,
-    id => !!queued?.some(d => d.state === 'queued' && d.board === path && d.card === id),
+    id => !!queued?.some(d => d.state === 'queued' && d.board === path && d.card === id && !isJoin(d)),
     id => urgentLabels.length > 0 && !!board?.cards[id]?.labels.some(l => urgentLabels.includes(l)),
   );
 

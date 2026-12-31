@@ -409,7 +409,7 @@ impl<'a> W<'a> {
                 continue;
             }
             self.close_dispatch(&d, "canceled", None)?;
-            let back = self.unreserve(d.board, d.card, by)?;
+            let back = self.give_back(&d, by)?;
             let text = format!("移除了机器 {}，派发取消（{}）{back}", h.name, Self::dispatch_words(&d));
             self.track_dispatch(d.board, d.card, by, "dispatch", &text)?;
         }

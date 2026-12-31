@@ -124,6 +124,7 @@ CREATE TABLE IF NOT EXISTS hosts (
   sync_git INTEGER NOT NULL DEFAULT 0,-- Git 凭据用服务器的（1）还是不改（0，新机器默认）
   config_sync TEXT,                   -- 同步配置（JSON，见 ConfigSync）：等 board host 做的请求、最近一次的结果
   teams    INTEGER NOT NULL DEFAULT 0,-- board host 支持团队任务
+  joins    INTEGER NOT NULL DEFAULT 0,-- board host 会接「加入协作」的派发
   res      TEXT                       -- 资源（JSON，见 HostRes）：最近一次采样和最近几次的使用率；旧版 board host 不报，为空
 );
 
@@ -292,6 +293,7 @@ pub(crate) fn migrate(conn: &rusqlite::Connection) -> rusqlite::Result<()> {
         ("hosts", "sync_mcp", "INTEGER NOT NULL DEFAULT 0"),
         ("hosts", "config_sync", "TEXT"),
         ("hosts", "res", "TEXT"),
+        ("hosts", "joins", "INTEGER NOT NULL DEFAULT 0"),
     ] {
         if !has(table, col)? {
             conn.execute_batch(&format!("ALTER TABLE {table} ADD COLUMN {col} {def}"))?;

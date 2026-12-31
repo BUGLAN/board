@@ -35,6 +35,13 @@ describe('sessionOrder', () => {
     expect(r.groups[8]).toBeUndefined();
   });
 
+  it('加入协作的派发不参与：不成组，也不顶掉这张卡自己的派发', () => {
+    const waiting = [d(1, 3, { state: 'queued', kind: 'join' }), d(2, 9, { state: 'queued', kind: 'join' })];
+    expect(sessionOrder([3, 8, 9], waiting, 'p/a')).toEqual({ ids: [3, 8, 9], groups: {} });
+    const ds = [d(1, 5, { kind: 'join' }), d(2, 5), d(3, 6, { state: 'queued', session: 2, seq: 2 })];
+    expect(sessionOrder([6, 5], ds, 'p/a').ids).toEqual([5, 6]);
+  });
+
   it('一张不成组；别的白板、结束了的派发不算', () => {
     const ds = [d(1, 3), d(2, 4, { state: 'queued', session: 1, board: 'p/b' }), d(3, 5, { state: 'done', session: 1 })];
     const r = sessionOrder([3, 4, 5], ds, 'p/a');

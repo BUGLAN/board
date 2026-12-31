@@ -29,7 +29,7 @@ rem [agent_env]: agents that filter the environment they give to commands (Codex
 rem so board.exe reads them from there itself (see crates/board-cli/src/config.rs from_agent_env).
 rem Only when BOARD_CONFIG is set, same as scripts/board (bash): a plain ~/.board/config.toml is not one.
 if defined BOARD_CONFIG set "BOARD_AGENT_ENV=1"
-rem start / submit / giveup / land / base were added later: an older board does not know them. Say so instead of
+rem start / submit / giveup / land / base / wait were added later: an older board does not know them. Say so instead of
 rem letting the agent rebuild the same steps from older commands. The command is the first argument that does not
 rem start with - and is not the value of --board / --as (those two may come before the command). Case-sensitive,
 rem like scripts/board.
@@ -41,6 +41,7 @@ if "%CMD%"=="submit" goto newcmd
 if "%CMD%"=="giveup" goto newcmd
 if "%CMD%"=="land" goto newcmd
 if "%CMD%"=="base" goto newcmd
+if "%CMD%"=="wait" goto newcmd
 goto exec
 :newcmd
 rem A board that cannot run (broken file, wrong architecture) is not an old version: say so, with its error output.
@@ -60,7 +61,7 @@ del "%HELP%" 2>nul
 exit /b 126
 :old
 del "%HELP%" 2>nul
-echo board: "%BIN%" is an old version without the start / submit / giveup / land / base commands. Upgrade it and try again: run board update, or reinstall the skill from the board-skills.zip release asset; on a machine running board host, upgrade it from the Machines page. 1>&2
+echo board: "%BIN%" is an old version without the start / submit / giveup / land / base / wait commands. Upgrade it and try again: run board update, or reinstall the skill from the board-skills.zip release asset; on a machine running board host, upgrade it from the Machines page. 1>&2
 exit /b 1
 :exec
 "%BIN%" %*

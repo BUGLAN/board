@@ -26,7 +26,7 @@ import { Markdown, Tip, useNow } from '../bits';
 import { Icon, type IconName } from '../Icon';
 import { usePresence } from '../overlays/presence';
 import { Skeleton, SkeletonText } from '../Skeleton';
-import { Mark } from './bits';
+import { KindTag, Mark } from './bits';
 import { cancel, goCard } from './Dispatch';
 
 type Part = SessionView['parts'][number];
@@ -326,6 +326,7 @@ export function SessionBody({ id, card, known, on, close }: { id: number; card?:
           {first.name && <span className="hp-mono">{first.name}</span>}
           {first.envName && <span>{first.envName}</span>}
           {(first.model || first.effort) && <span>{[first.model, first.effort && `强度 ${first.effort}`].filter(Boolean).join(' · ')}</span>}
+          <KindTag d={first} />
           {lead ? <span>{sourceOf(lead)}</span> : <Skeleton w={28} h={10} />}
           {exact ? (
             <>

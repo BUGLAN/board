@@ -1441,7 +1441,7 @@ impl R<'_> {
         let mut picked: HashMap<(i64, i64, String), Vec<(i64, String)>> = HashMap::new();
         {
             let mut st = conn.prepare(
-                "SELECT name, agent, host, board, card, started_at, profile, profile_name FROM dispatches WHERE name IS NOT NULL ORDER BY id",
+                "SELECT name, agent, host, board, card, started_at, profile, profile_name, kind = 'join' FROM dispatches WHERE name IS NOT NULL ORDER BY id",
             )?;
             let rows = st.query_map([], |r| {
                 Ok((
@@ -1453,11 +1453,13 @@ impl R<'_> {
                     r.get::<_, Option<i64>>(5)?,
                     r.get::<_, String>(6)?,
                     r.get::<_, String>(7)?,
+                    r.get::<_, bool>(8)?,
                 ))
             })?;
             for row in rows {
-                let (name, agent, host, board, card, started, profile, profile_name) = row?;
-                if let (Some(t), false) = (started, profile.is_empty()) {
+                let (name, agent, host, board, card, started, profile, profile_name, join) = row?;
+                // 加入协作的没领过这张卡：不拿它的角色去认后来同名会话的领取
+                if let (Some(t), false) = (started, profile.is_empty() || join) {
                     profiles.insert(profile.clone(), (if profile_name.is_empty() { profile.clone() } else { profile_name }, false));
                     picked.entry((board, card, name.clone())).or_default().push((t, profile));
                 }

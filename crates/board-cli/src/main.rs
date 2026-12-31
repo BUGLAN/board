@@ -45,6 +45,7 @@ mod text;
 mod touched;
 mod update;
 mod versions;
+mod wait;
 
 use args::{text_arg, Args};
 use attach::LocalFile;
@@ -59,7 +60,7 @@ use text::{pad, truncate, width};
 
 /// 全部命令：（命令、参数、说明）。认不认识一个命令、board help 的内容都只看这张表；
 /// 新加命令时在这里加一行，再在 run() 里处理（测试 every_command_is_dispatched 会检查）
-const COMMANDS: [(&str, &str, &str); 35] = [
+const COMMANDS: [(&str, &str, &str); 36] = [
         ("login", "[--url <地址>] [--token <令牌>]", "校验令牌后把服务端地址和令牌写进 ~/.board/config.toml；不带 --token 时从标准输入读一行"),
         ("logout", "", "从 ~/.board/config.toml 删掉令牌，保留服务端地址"),
         ("update", "[--latest]", "把单独安装的 board 原地升级到服务端的版本（--latest：最新发版）：下载发版附件、校验 SHA-256 后替换；桌面端自带的 board 跟着桌面端升级，不能用它"),
@@ -108,6 +109,11 @@ const COMMANDS: [(&str, &str, &str); 35] = [
         ),
         ("hold", "<ID> [--wait <秒>]", "推集成分支前确认领取仍有效：这张卡仍由你持有、在锁定状态，否则 NOT_HOLDER（不要推集成分支，改推 wip 分支）；连不上服务端时每 30 秒重试，最多等 --wait 秒（默认 300），还连不上就 UNREACHABLE"),
         ("comment", "<ID> \"<内容>\" | <ID> --comment-file <文件>", "追加评论；多行内容用 --comment-file（- 读标准输入）"),
+        (
+            "wait",
+            "<ID> [--after <编号>] [--timeout <秒>]",
+            "等这张卡片的新留言（只读，不用持有卡片）：有别人的评论（别的 agent、人、系统），或者状态、持有者变了（自己造成的不算）就返回，写明现在的状态、持有者和 last；下次带 --after <last> 接着等，不漏不重复。不带 --after 时从已有留言开始。默认等 540 秒，最多 3600 秒；到时间没有新消息退出码也是 0（--json 里 timeout 为 true）",
+        ),
         ("label", "<ID> +<标签> -<标签> …", "加标签（+ 或不带前缀）、去标签（-）；仅人可打的标签不能给已有卡片加、去（建卡时可以带上）"),
         ("labels", "", "列出项目的标签、类型（agent 可打 / 仅人可打）、是否优先，以及每个标签被多少张卡片使用"),
         ("attach", "<ID> <文件>… [--comment \"<说明>\" | --comment-file <文件>]", "上传附件（图片、日志等），连同说明作为一条评论"),
@@ -120,7 +126,7 @@ const COMMANDS: [(&str, &str, &str); 35] = [
             "[<提交>] [--base <提交>] [--upstream <分支>] [--card <项目/白板#ID>] [--dir <仓库>]",
             "推送前检查（只用 git，不用 --as、--board，不连服务端）：要推的提交（默认 HEAD）删掉了别的卡最近加的行、或加回了别的卡最近删的行时，按卡列出提交、文件和例子，退出码 1。「最近」= 开工时的基点（--base；不写时从本 worktree 的 reflog 认开工时所在的提交，认不出就往前 20 个提交）之后集成分支（--upstream，默认 origin/HEAD）上的提交；这次的卡（--card，不写时取提交说明里的「卡片：」）自己的提交不算。最后一行「碰到的别的卡：…」写进交审评论",
         ),
-        ("dispatch", "<ID> --host <机器名> | --any [--profile <角色>] [--move] | <ID> --cancel", "按角色把卡片派给一台机器（--profile 写角色的名字；不带时用按规则会交给的角色，规则都没命中时要带上 --profile；--agent <标识> 是旧写法：用机器上这个 agent 自己的配置）；--any 不指定机器，由服务端在能接的机器里挑空位最多的；卡片在「未整理」时是派给 agent 拆解：不领取、不移动它，拆出的卡记回「未整理」；--move 把还在排队的派发改派到 --host 的机器或 --any；--cancel 取消排队或停止正在跑的派发"),
+        ("dispatch", "<ID> --host <机器名> | --any [--profile <角色>] [--move | --join] | <ID> --cancel [--id <派发编号>]", "按角色把卡片派给一台机器（--profile 写角色的名字；不带时用按规则会交给的角色，规则都没命中时要带上 --profile；--agent <标识> 是旧写法：用机器上这个 agent 自己的配置）；--any 不指定机器，由服务端在能接的机器里挑空位最多的；卡片在「未整理」时是派给 agent 拆解：不领取、不移动它，拆出的卡记回「未整理」；--move 把还在排队的派发改派到 --host 的机器或 --any；--join 邀请协作：在那台机器上按角色另开一个会话加入这张卡（正在进行中、别人持有的也行），不领取、不移动它，可以邀请多个，输出里有派发编号；--cancel 取消排队或停止正在跑的派发，加入协作的用 --id <派发编号> 指定是哪一个"),
         ("team", "<子命令> [参数]", "团队主控：列机器和角色、建立团队、添加成员、派工、读收件箱、验收；运行 board team help 查看用法"),
         ("help", "", "显示这段说明"),
 ];
@@ -556,7 +562,7 @@ fn run(tokens: &[String], p: &Paint) -> Result<Output> {
     let origin = be.remote().url().trim_end_matches('/').to_string();
     // 读写一张卡的命令：不先取白板，工作流这些在返回里，一个请求做完（card.rs）
     match sub {
-        "show" | "edit" | "move" | "claim" | "next" | "comment" | "beat" | "files" | "start" | "giveup" | "submit" => {
+        "show" | "edit" | "move" | "claim" | "next" | "comment" | "beat" | "files" | "wait" | "start" | "giveup" | "submit" => {
             let c = card::Ctx { a: &a, sub, json, p, raw: &raw, name: &name, actor: &actor, origin: &origin };
             return card::run(&c, &mut be, &started);
         }
@@ -819,7 +825,8 @@ fn run(tokens: &[String], p: &Paint) -> Result<Output> {
 
 /* ------------------------------ 派发 ------------------------------ */
 
-/// `board dispatch <ID> --host <机器名> [--agent <标识>]`、`board dispatch <ID> --cancel`（任务下发需求 §五）
+/// `board dispatch <ID> --host <机器名> [--agent <标识>]`、`board dispatch <ID> --cancel`（任务下发需求 §五）；
+/// 带 `--join` 是邀请协作：另开一个会话加入这张卡，不领取、不移动它
 fn dispatch(a: &Args, json: bool, p: &Paint) -> Result<Output> {
     let id = a.id("dispatch")?;
     let raw = a.value("--board").map(|s| s.to_string()).or_else(|| env("BOARD"));
@@ -828,17 +835,33 @@ fn dispatch(a: &Args, json: bool, p: &Paint) -> Result<Output> {
     };
     let who = a.value("--as").map(|s| s.trim().to_string()).filter(|s| !s.is_empty()).or_else(|| env("BOARD_AS"));
     let mut be = Backend::open()?;
+    let join = a.flag("--join");
     if a.flag("--cancel") {
-        let d = be.cancel_dispatch(&path, id, who.as_deref())?;
+        let which = match a.value("--id").map(str::trim) {
+            Some(s) => Some(s.parse::<i64>().map_err(|_| BoardError::usage(format!("派发编号应该是数字：{s}")))?),
+            None if join => return Err(BoardError::usage("停止协作要写明是哪一个：board dispatch <ID> --cancel --id <派发编号>")),
+            None => None,
+        };
+        let d = be.cancel_dispatch(&path, id, which, who.as_deref())?;
         if json {
             return Ok(Output::Json(serde_json::to_value(&d).unwrap_or_default()));
         }
-        let what = if d.state == "done" {
+        let what = if d.kind == board_core::hosts::KIND_JOIN {
+            let host = if d.host.is_empty() { "任意机器" } else { d.host.as_str() };
+            if d.state == "done" {
+                format!("协作邀请已取消（派发 {}，{host} · {}）", d.id, d.agent_label)
+            } else {
+                format!("已通知 {host} 停止这个协作者（派发 {}）：只结束它自己，卡片和持有者不受影响", d.id)
+            }
+        } else if d.state == "done" {
             format!("派发已取消（{} · {}）", d.host, d.agent_label)
         } else {
             format!("已通知 {} 停止这次派发：结束 agent 进程后卡片移到需要人处理的状态", d.host)
         };
         return Ok(Output::Text(format!("{} {}  {what}\n", p.green("✓"), p.cyan(&format!("#{id}")))));
+    }
+    if a.value("--id").is_some() {
+        return Err(BoardError::usage("--id 只和 --cancel 一起用：board dispatch <ID> --cancel --id <派发编号>"));
     }
     // --any：不指定机器，由服务端挑（发给服务端的 host 是空的）
     let any = a.flag("--any");
@@ -848,16 +871,19 @@ fn dispatch(a: &Args, json: bool, p: &Paint) -> Result<Output> {
         (None, true) => "",
         (None, false) => {
             return Err(BoardError::usage(
-                "用法：board dispatch <ID> --host <机器名> | --any [--profile <角色>] [--move]，或 board dispatch <ID> --cancel",
+                "用法：board dispatch <ID> --host <机器名> | --any [--profile <角色>] [--move | --join]，或 board dispatch <ID> --cancel [--id <派发编号>]",
             ))
         }
     };
     let moved = a.flag("--move");
+    if moved && join {
+        return Err(BoardError::usage("--move 和 --join 只能写一个：要换机器就停掉这个协作者，再邀请一次"));
+    }
     let profile = a.value("--profile").map(str::trim).filter(|s| !s.is_empty());
     let d = if moved {
         be.move_dispatch(&path, id, host, a.value("--agent"), profile, who.as_deref())?
     } else {
-        be.dispatch(&path, id, host, a.value("--agent"), profile, who.as_deref())?
+        be.dispatch(&path, id, host, a.value("--agent"), profile, join, who.as_deref())?
     };
     // 谁来做：按角色派的写角色名
     let who_words = if d.profile_name.is_empty() { d.agent_label.clone() } else { format!("{}（{}）", d.profile_name, d.agent_label) };
@@ -872,7 +898,10 @@ fn dispatch(a: &Args, json: bool, p: &Paint) -> Result<Output> {
     }
     // 「未整理」里的条目是派给 agent 拆解：不领取、不移动它
     let split = d.kind == board_core::hosts::KIND_SPLIT;
-    let (what, after, tail) = if split {
+    let invited = format!("派发 {}，排队，机器有空位时开始；它读卡片加入，卡片和持有者不变", d.id);
+    let (what, after, tail) = if d.kind == board_core::hosts::KIND_JOIN {
+        ("已邀请", " 加入协作", invited.as_str())
+    } else if split {
         ("已派给", " 拆解", "排队，机器有空位时开始；这一条留在「未整理」，拆出的卡也记到「未整理」")
     } else {
         ("已派发到", "", "排队，机器有空位时开始")
@@ -1098,7 +1127,7 @@ mod tests {
 
     use crate::args::{BOOL_FLAGS, VALUE_FLAGS};
 
-    const SKILL: [(&str, &str); 7] = [
+    const SKILL: [(&str, &str); 8] = [
         ("SKILL.md", include_str!("../../../.agents/skills/board-skills/SKILL.md")),
         ("work.md", include_str!("../../../.agents/skills/board-skills/work.md")),
         ("plan.md", include_str!("../../../.agents/skills/board-skills/plan.md")),
@@ -1106,6 +1135,7 @@ mod tests {
         ("reference.md", include_str!("../../../.agents/skills/board-skills/reference.md")),
         ("release.md", include_str!("../../../.agents/skills/board-skills/release.md")),
         ("team.md", include_str!("../../../.agents/skills/board-skills/team.md")),
+        ("collaborate.md", include_str!("../../../.agents/skills/board-skills/collaborate.md")),
     ];
 
     /// 文字里写到的 board 命令：（行号，命令）。行内代码和代码块里以 `board ` 开头的（前面可以有 `BOARD=… ` 这类环境变量），

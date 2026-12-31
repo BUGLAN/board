@@ -12,6 +12,7 @@ import { createPortal } from 'react-dom';
 import { create } from 'zustand';
 import { api } from '../../lib/api';
 import { builtinName, metaColor, setAgentMeta, useAgentMeta } from '../../lib/agentMeta';
+import { isJoin } from '../../lib/hosts';
 import { localChoices, OP_WORDS, SUBSCRIPTION, subscribable } from '../../lib/profiles';
 import type { ClaimRule, HostInfo, Label, Profile, Provider, Workspace } from '../../lib/types';
 import { cx, isImeKey } from '../../lib/util';
@@ -78,7 +79,7 @@ export function Slots({ h, ws }: { h: HostInfo; ws: Workspace | null }) {
     <span className={cx('pf-slots', !h.online && 'off')} style={{ ['--n' as string]: h.max }}>
       {Array.from({ length: h.max }, (_, i) => {
         const d = running[i];
-        return <i key={i} className={cx(d && 'on')} style={d ? { ['--c' as string]: metaColor(d.agent) ?? 'var(--text-3)' } : undefined} title={d ? `${d.profileName || d.agentLabel} · #${d.card} ${d.title}` : '空位'} />;
+        return <i key={i} className={cx(d && 'on')} style={d ? { ['--c' as string]: metaColor(d.agent) ?? 'var(--text-3)' } : undefined} title={d ? `${d.profileName || d.agentLabel} · ${isJoin(d) ? '协作 ' : ''}#${d.card} ${d.title}` : '空位'} />;
       })}
     </span>
   );

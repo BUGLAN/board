@@ -6,7 +6,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState, type SetStat
 import { create } from 'zustand';
 import { cardBack, cardFwd, copyCardPrompt, openLink, triage } from '../lib/actions';
 import { fileSize, stillUploading, useAttach } from '../lib/attach';
-import { cardDispatch, dispatchRoute } from '../lib/hosts';
+import { canJoin, cardDispatch, dispatchRoute } from '../lib/hosts';
 import { detailPrompt } from '../lib/prompt';
 import { api, ApiError } from '../lib/api';
 import { cardUrl } from '../lib/route';
@@ -22,7 +22,7 @@ import { isVideoFile } from '../lib/videoFile';
 import { ActorAvatar, AgentAvatar, Avatar, DescTabs, LabelChip, Markdown, Tip, useNow } from './bits';
 import { RunPill } from './Card';
 import { Skeleton, SkeletonText } from './Skeleton';
-import { DispatchHistory, DispatchNote } from './hosts/Dispatch';
+import { DispatchHistory, DispatchNote, JoinNotes } from './hosts/Dispatch';
 import { CardNext } from './profiles/Next';
 import { TaskBody } from './TaskBody';
 import { Icon, type IconName } from './Icon';
@@ -389,6 +389,7 @@ function Body({ card: c, on, loading, error }: { card: Detail; on: boolean; load
             </section>
             <CardNext card={c.id} live={on} />
             <DispatchNote board={useData.getState().path} card={c.id} live={on} />
+            <JoinNotes board={useData.getState().path} card={c.id} live={on} />
             <DispatchHistory board={useData.getState().path} card={c.id} />
             <ClaimPart card={c} on={on} busy={saving} />
             <section className="d-section" data-part="desc" style={{ ['--i' as string]: 2 }}>
@@ -401,8 +402,9 @@ function Body({ card: c, on, loading, error }: { card: Detail; on: boolean; load
           {/* 底部操作栏（不跟内容滚，描述再长也一直看得到）：左边删除（不可恢复写在二次确认框里），右边「移动到」（拖拽的快捷方式） */}
           <div className="d-actions">
             <button
-              className="btn sm danger"
+              className="btn sm danger d-del"
               type="button"
+              aria-label="删除卡片"
               disabled={saving}
               onClick={async () => {
                 const yes = await confirm({
@@ -417,7 +419,7 @@ function Body({ card: c, on, loading, error }: { card: Detail; on: boolean; load
               }}
             >
               <Icon name="trash" />
-              删除卡片
+              <span>删除卡片</span>
             </button>
             {/* 复制为新卡片（PRD §10.8）：换个做法从头来，新卡不带这张的动态、领取、wip */}
             <button className="btn sm d-copy" type="button" aria-label="复制为新卡片" disabled={saving} onClick={() => openCopy(c.id)}>
@@ -448,6 +450,17 @@ function Body({ card: c, on, loading, error }: { card: Detail; on: boolean; load
                 {c.column === 'inbox' ? '拆解' : '派发'}
               </button>
             </Tip>
+            {/* 邀请别的会话加入这张卡（default/main#803）：有人持有、已经派发过也能邀请，不改变卡片 */}
+            {canJoin(f.list, c.column) && (
+              <Tip text="请另一台机器或另一个角色的 agent 加入这张卡，不影响持有者">
+                <button className="btn sm d-join" type="button" aria-label="邀请协作" disabled={saving} onClick={() => openDispatch(c.id, { join: true })}>
+                  <Icon name="user" />
+                  <span>
+                    邀请<i>协作</i>
+                  </span>
+                </button>
+              </Tip>
+            )}
             <button
               className="btn sm"
               type="button"

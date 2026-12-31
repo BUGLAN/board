@@ -4,6 +4,7 @@
    每组虚线连到它按规则会交给的角色。按规则会交给的角色预先选中（多张时取按规则交给它的卡最多的那个）；
    点一个角色换，悬停先看它会去哪。多张也只选一个角色，能派的卡都派给它。
    机器栏最上面是「随机」（默认）：在能跑这个角色的机器里挑空位最多的，都满就排队；点一台机器指定它，点「随机」换回去。
+   「邀请协作」（join，default/main#803）也用它：不看规则，左栏是卡片，旧版 board host 不会接、不能选。
    手动派发不看接单时段。复制提示词在卡片上就有，这里不放。弹出框高度不随选择变
    派发要服务端排进队列才有记录：按钮转圈、禁用直到请求返回、随后的刷新也完成，机器页的旧轮询不会把派发画回去。
    多张时按单卡同一套规则跳过不能派的（lib/boardSelect dispatchPlan），其余一次请求派整批（服务端按会话分组），单张失败不影响别的
@@ -11,7 +12,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { api } from '../../lib/api';
 import { bulkDispatchResult, bulkDispatchToast, dispatchPlan } from '../../lib/boardSelect';
-import { blockOf, dirFresh, hostsOf } from '../../lib/hosts';
+import { blockOf, dirFresh, dispatchedCards, hostsOf, JOIN_FAILED, joinBlock } from '../../lib/hosts';
 import { groupPick, hostsFor, OP_WORDS, pickHost, profilesOf, ruleGroups, short, soonest, type HostWhy, type RuleGroup } from '../../lib/profiles';
 import { serverMinute } from '../../lib/sched';
 import type { Dispatch, HostInfo } from '../../lib/types';
@@ -39,7 +40,7 @@ function failedClone(h: HostInfo, board: string): { board: string; url: string }
   return null;
 }
 
-export function DispatchFlow({ cards, move, on }: { cards: number[]; move?: number; on: boolean }) {
+export function DispatchFlow({ cards, move, join, on }: { cards: number[]; move?: number; join?: boolean; on: boolean }) {
   const ws = useData(s => s.ws);
   const path = useData(s => s.path);
   const board = useData(s => s.board);
@@ -55,13 +56,12 @@ export function DispatchFlow({ cards, move, on }: { cards: number[]; move?: numb
   // 多张：能派的和跳过的（锁定、被持有、已有排队或在跑的……），按单卡同一套规则
   const plan = useMemo(() => {
     if (!many) return null;
-    const active = new Set((ws?.dispatches ?? []).filter(d => d.board === path && d.state !== 'done').map(d => d.card));
-    return dispatchPlan(board?.statuses ?? [], board?.cards ?? {}, cards, active);
-  }, [many, ws?.dispatches, path, board, cards]);
-  // 「卡片」栏：一张时就是它命中的规则；多张时是能派的卡按规则分组（跳过的不算）
+    return dispatchPlan(board?.statuses ?? [], board?.cards ?? {}, cards, dispatchedCards(ws, path));
+  }, [many, ws, path, board, cards]);
+  // 「卡片」栏：一张时就是它命中的规则；多张时是能派的卡按规则分组（跳过的不算）；邀请协作不看规则，只是这张卡
   const groups = useMemo(
-    () => ruleGroups(ws, path, (plan ? plan.ids : [card]).map(id => ({ id, labels: board?.cards[id]?.labels ?? [] }))),
-    [ws, path, board, plan, card],
+    () => (join ? [{ rule: null, profile: null, ids: [card] }] : ruleGroups(ws, path, (plan ? plan.ids : [card]).map(id => ({ id, labels: board?.cards[id]?.labels ?? [] })))),
+    [ws, path, board, plan, card, join],
   );
   const ruleWords = (i: number | null) => {
     if (i == null) return '没有命中的规则：自己挑一个角色';
@@ -71,20 +71,22 @@ export function DispatchFlow({ cards, move, on }: { cards: number[]; move?: numb
   // 按规则交给这个角色的卡有几张
   const byRule = (id: string) => groups.reduce((n, g) => n + (g.profile === id ? g.ids.length : 0), 0);
   const moving = move != null ? (ws?.dispatches ?? []).find(d => d.id === move) : undefined;
-  const split = !many && entry?.column === 'inbox';
+  const split = !many && !join && entry?.column === 'inbox';
 
   // 这块白板接不了的机器（没有工作空间、目录不对）也跑不了
   const list = (p: string): HostWhy[] =>
     hostsFor(ws, p, minute, false).map(x => {
       const b = blockOf(ws, x.host.name, path);
-      return b && x.can ? { ...x, can: false, ok: false, why: b.why, tone: 'bad' } : x;
+      if (b && x.can) return { ...x, can: false, ok: false, why: b.why, tone: 'bad' };
+      const old = join && x.can ? joinBlock(x.host) : '';
+      return old ? { ...x, can: false, ok: false, why: '要升级 board', tip: old, tone: 'bad' } : x;
     });
   const [prof, setProf] = useState<string>(
     () =>
       moving?.profile ||
       groupPick(groups) ||
-      // 多张都没命中规则：先选第一个有机器能跑的
-      (many ? profiles.find(x => list(x.id).some(h => h.can))?.id : undefined) ||
+      // 多张都没命中规则、邀请协作：先选第一个有机器能跑的
+      (many || join ? profiles.find(x => list(x.id).some(h => h.can))?.id : undefined) ||
       profiles[0]?.id ||
       '',
   );
@@ -92,12 +94,16 @@ export function DispatchFlow({ cards, move, on }: { cards: number[]; move?: numb
   const [host, setHost] = useState<number>(moving && !moving.any ? moving.hostId : 0);
   const [hover, setHover] = useState<string | null>(null);
   const [sending, setSending] = useState(false);
+  // 邀请没成功的原因：留在底栏，换一个选择、再发一次时清掉
+  const [err, setErr] = useState('');
   // 正在请求重新克隆的机器 id（这一行按钮转圈、禁用）
   const [rcBusy, setRcBusy] = useState<number | null>(null);
   const map = useRef<HTMLDivElement>(null);
   const [paths, setPaths] = useState<(ZEdge & { d: string; k: string })[]>([]);
   const close = () => openDispatch(null);
 
+  // 一台能选的机器都没有时怎么说
+  const none = join ? '没有机器能接：跑不了这个角色，或要升级 board' : '没有机器能跑这个角色';
   const focus = hover ?? prof;
   const fp = profiles.find(x => x.id === focus);
   const fhw = fp ? list(fp.id) : [];
@@ -168,18 +174,18 @@ export function DispatchFlow({ cards, move, on }: { cards: number[]; move?: numb
   const got = pinned ? (pinned.ok ? pinned : null) : pickHost(ws, hw);
   // 多张时能派几张
   const n = plan ? plan.ids.length : 1;
-  const where = p ? `派给「${p.name}」· ${pinned ? pinned.host.name : '随机'}` : '';
+  const where = p ? `${join ? '邀请' : '派给'}「${p.name}」· ${pinned ? pinned.host.name : '随机'}` : '';
   const say = !p
     ? '先选一个角色'
     : !n
       ? '没有可派发的卡片'
       : !hw.some(x => x.can)
-        ? '没有机器能跑这个角色'
+        ? none
         : many
           ? `${n} 张${where}：按会话分组排队，${got ? `${got.host.name} ${got.why}，有空位的马上开始。` : pinned ? `${pinned.host.name} ${pinned.why}，排队等它。` : `都要排队，${soonest(hw)}。`}`
           : `${where}：${got ? `${got.host.name} ${got.why}，马上开始。` : pinned ? `${pinned.host.name} ${pinned.why}，排队等它。` : `排队，${soonest(hw)}。`}`;
-  const verb = move != null ? '改派' : split ? '拆解' : '派发';
-  const heading = many ? `派发 ${cards.length} 张卡片` : `${verb} #${card}`;
+  const verb = join ? '邀请' : move != null ? '改派' : split ? '拆解' : '派发';
+  const heading = many ? `派发 ${cards.length} 张卡片` : `${join ? '邀请协作' : verb} #${card}`;
 
   // 这台机器上这块白板的目录克隆失败了：就地点「重新克隆」，不用再翻到机器详情。请求发出后服务端会把它记成
   // 「正在克隆」，这一行的原因跟着变、按钮消失；克隆好以后这台机器就能选了
@@ -198,6 +204,7 @@ export function DispatchFlow({ cards, move, on }: { cards: number[]; move?: numb
   const submit = async () => {
     if (!p || !n) return;
     setSending(true);
+    setErr('');
     try {
       const to = pinned ? pinned.host.name : '';
       if (plan) {
@@ -209,16 +216,17 @@ export function DispatchFlow({ cards, move, on }: { cards: number[]; move?: numb
         return;
       }
       const d = await optimistic(null, () =>
-        move != null ? api.moveDispatch(move, to, undefined, p.id) : api.dispatch(path, card, to, undefined, p.id),
+        join ? api.join(path, card, to, undefined, p.id) : move != null ? api.moveDispatch(move, to, undefined, p.id) : api.dispatch(path, card, to, undefined, p.id),
       );
       close();
       toast({
         type: 'success',
-        title: move != null ? `#${card} 已改派到 ${hostWords(d)} · ${p.name}` : split ? `#${card} 已派给 ${hostWords(d)} · ${p.name} 拆解` : `#${card} 已派发到 ${hostWords(d)} · ${p.name}`,
+        title: join ? `已邀请 ${hostWords(d)} · ${p.name} 协作 #${card}` : move != null ? `#${card} 已改派到 ${hostWords(d)} · ${p.name}` : split ? `#${card} 已派给 ${hostWords(d)} · ${p.name} 拆解` : `#${card} 已派发到 ${hostWords(d)} · ${p.name}`,
         text: got ? '机器有空位，马上开始' : '排队：等一台能跑这个角色的机器空出来',
       });
     } catch (e) {
-      toastError(e);
+      if (join) setErr((e as Error).message);
+      toastError(e, join ? { title: JOIN_FAILED } : undefined);
     } finally {
       setSending(false);
     }
@@ -229,17 +237,17 @@ export function DispatchFlow({ cards, move, on }: { cards: number[]; move?: numb
       key={g.rule ?? 'none'}
       data-k={`g${i}`}
       className="pfz-card"
-      title={many ? `${ruleWords(g.rule)}\n${g.ids.map(id => `#${id} ${board?.cards[id]?.title ?? ''}`).join('\n')}` : ruleWords(g.rule)}
+      title={join ? entry?.title : many ? `${ruleWords(g.rule)}\n${g.ids.map(id => `#${id} ${board?.cards[id]?.title ?? ''}`).join('\n')}` : ruleWords(g.rule)}
     >
-      <Icon name="filter" />
-      <b>{g.rule != null ? `规则 ${g.rule + 1}` : '没命中规则'}</b>
+      <Icon name={join ? 'user' : 'filter'} />
+      <b>{join ? `#${card}` : g.rule != null ? `规则 ${g.rule + 1}` : '没命中规则'}</b>
       {many && <small>{g.ids.length} 张</small>}
     </div>
   );
 
   return (
     <div className={cx('dialog-wrap', on && 'on')} onClick={e => e.target === e.currentTarget && close()}>
-      <div className="dialog dp-dialog pfd flow" role="dialog" aria-modal="true" aria-label={heading}>
+      <div className={cx('dialog dp-dialog pfd flow', join && 'join')} role="dialog" aria-modal="true" aria-label={heading}>
         <h3>
           {heading}
           <small className="pfz-title">{many ? '逐张排队派发' : entry?.title}</small>
@@ -277,8 +285,8 @@ export function DispatchFlow({ cards, move, on }: { cards: number[]; move?: numb
                     className={cx('pfz-prof', prof === x.id && 'on', focus === x.id && 'lit')}
                     style={{ ['--c' as string]: colorOf(x) }}
                     disabled={!able}
-                    title={able ? undefined : '没有机器能跑这个角色'}
-                    onClick={() => (setProf(x.id), setHost(0))}
+                    title={able ? undefined : none}
+                    onClick={() => (setProf(x.id), setHost(0), setErr(''))}
                     onMouseEnter={() => setHover(x.id)}
                   >
                     <PMark p={x} />
@@ -297,7 +305,7 @@ export function DispatchFlow({ cards, move, on }: { cards: number[]; move?: numb
                 style={{ ['--c' as string]: colorOf(fp) }}
                 disabled={focus !== prof || !can}
                 title="在能跑这个角色的机器里挑空位最多的；都满了就排队，谁先空出来给谁"
-                onClick={() => setHost(0)}
+                onClick={() => (setHost(0), setErr(''))}
               >
                 <Dice />
                 <b>随机</b>
@@ -340,8 +348,8 @@ export function DispatchFlow({ cards, move, on }: { cards: number[]; move?: numb
                     className={cx('pfz-host', !x.host.online && 'off', focus === prof && host === x.host.id && 'on', !x.can && 'cant', `t-${x.tone}`)}
                     style={{ ['--c' as string]: colorOf(fp) }}
                     disabled={!x.can || focus !== prof}
-                    title={`${x.host.name}：${x.why}`}
-                    onClick={() => setHost(x.host.id)}
+                    title={`${x.host.name}：${x.tip ?? x.why}`}
+                    onClick={() => (setHost(x.host.id), setErr(''))}
                   >
                     {inner}
                   </button>
@@ -351,7 +359,9 @@ export function DispatchFlow({ cards, move, on }: { cards: number[]; move?: numb
           </div>
         )}
         <div className="pfz-foot">
-          <p className={cx('dp-note pfd-say', got && n ? 't-ok' : 't-wait')}>{say}</p>
+          <p className={cx('dp-note pfd-say', err ? 't-bad' : got && n ? 't-ok' : 't-wait')} role={err ? 'alert' : undefined} title={join ? err || say : undefined}>
+            {err || say}
+          </p>
           <button className="btn sm" type="button" onClick={close}>
             取消
           </button>

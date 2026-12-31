@@ -103,6 +103,13 @@ case "$(cat "$FAKE_DIR/mode")" in
   split0)
     echo "没拆出来 #$need"
     end ;;
+  joiner)
+    # 加入协作：在卡片上说一句，等测试放行（$FAKE_DIR/go）再正常结束
+    card=$(echo "$1" | sed -n 's/^\/board-skills 加入 .*#\([0-9]*\)协作.*/\1/p')
+    env -u BOARD_TOKEN "$BOARD_BIN" comment "$card" "$BOARD_AS 到了" >/dev/null || exit 9
+    n=0; while [ ! -f "$FAKE_DIR/go" ] && [ $n -lt 300 ]; do sleep 0.1; n=$((n+1)); done
+    echo "参与完了"
+    end ;;
   chat)
     # 机器对话：第一轮答完、留在同一个会话里等第二轮；第二轮收到后直接退出，让 board host 回报 exit
     upd '{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"第一轮回答"}}'
@@ -193,6 +200,18 @@ case "$(cat "$FAKE_DIR/mode")" in
     # 输出一行就再也不输出：到「没输出多久算卡住」的时间该被停止
     echo "working"
     echo $$ > "$FAKE_DIR/agent.pid"
+    exec sleep 120 ;;
+  wait)
+    # 在 board wait 里等留言（没有输出）等到超时；再等一次，测试放行（$FAKE_DIR/go）后被 kill -9，从此再也不动。
+    # 几个会话同时跑（一张卡一个），文件名都带卡片的 ID
+    card=$(echo "$1" | sed 's/^[^#]*#\([0-9]*\).*/\1/')
+    env -u BOARD_TOKEN "$BOARD_BIN" wait "$card" --timeout 6 --json > "$FAKE_DIR/waited.tmp$card"
+    mv "$FAKE_DIR/waited.tmp$card" "$FAKE_DIR/waited.$card"
+    env -u BOARD_TOKEN "$BOARD_BIN" wait "$card" --timeout 3600 > /dev/null 2>&1 &
+    w=$!
+    n=0; while [ ! -f "$FAKE_DIR/go" ] && [ $n -lt 600 ]; do sleep 0.1; n=$((n+1)); done
+    kill -9 $w
+    echo $$ > "$FAKE_DIR/agent.pid$card"
     exec sleep 120 ;;
   stubborn)
     # board host 退出时不要马上结束：让旧 host 和新 host 的启动撞在一起
@@ -1187,60 +1206,6 @@ fn new_host_waits_for_the_previous_host_to_finish() {
     assert_eq!(code, 0, "{out}");
 }
 
-/// board host 和服务端之间的 TCP 转发，可以随时「断网」（#765）：断开时切断已有的连接（连同连接池里的长连接），
-/// 新连接接受后马上关掉，board host 的请求都得到 UNREACHABLE；恢复后新连接照常转发
-struct Proxy {
-    url: String,
-    /// 断着；和它一起锁着的是转发中的连接（两头各一个）
-    state: std::sync::Arc<std::sync::Mutex<(bool, Vec<std::net::TcpStream>)>>,
-}
-
-impl Proxy {
-    fn start(to: &str) -> Proxy {
-        use std::net::{TcpListener, TcpStream};
-        let to = to.trim_start_matches("http://").to_string();
-        let l = TcpListener::bind("127.0.0.1:0").unwrap();
-        let url = format!("http://{}", l.local_addr().unwrap());
-        let state = std::sync::Arc::new(std::sync::Mutex::new((false, vec![])));
-        let st = state.clone();
-        std::thread::spawn(move || {
-            for c in l.incoming() {
-                let Ok(client) = c else { continue };
-                let mut st = st.lock().unwrap();
-                if st.0 {
-                    let _ = client.shutdown(std::net::Shutdown::Both);
-                    continue;
-                }
-                let Ok(server) = TcpStream::connect(&to) else { continue };
-                st.1.push(client.try_clone().unwrap());
-                st.1.push(server.try_clone().unwrap());
-                pipe(client.try_clone().unwrap(), server.try_clone().unwrap());
-                pipe(server, client);
-            }
-        });
-        Proxy { url, state }
-    }
-
-    fn down(&self) {
-        let mut st = self.state.lock().unwrap();
-        st.0 = true;
-        for s in st.1.drain(..) {
-            let _ = s.shutdown(std::net::Shutdown::Both);
-        }
-    }
-
-    fn up(&self) {
-        self.state.lock().unwrap().0 = false;
-    }
-}
-
-fn pipe(mut from: std::net::TcpStream, mut to: std::net::TcpStream) {
-    std::thread::spawn(move || {
-        let _ = std::io::copy(&mut from, &mut to);
-        let _ = to.shutdown(std::net::Shutdown::Both);
-    });
-}
-
 /// 在后台逐行读 board host 的标准输出：测试中途就看得到它打印了什么
 fn collect(out: std::process::ChildStdout) -> std::sync::Arc<std::sync::Mutex<String>> {
     let buf = std::sync::Arc::new(std::sync::Mutex::new(String::new()));
@@ -1778,6 +1743,57 @@ fn idle_run_stops_agents_that_go_quiet() {
     let quiet = rig.pid("agent.pid");
     wait_until("#2 超时", Duration::from_secs(40), || ended(&rig.show(2), "超时"));
     assert!(!running(quiet));
+    let (code, out) = stop(host);
+    assert_eq!(code, 0, "{out}");
+}
+
+/// #803：agent 在 board wait 里等留言时没有输出，等得比「没输出多久算卡住」久也不算卡住；
+/// wait 被杀掉、之后真的卡住了，照样到时间停止。普通派发（#1）和加入协作（#2，持有者是别人）都一样
+#[test]
+fn board_wait_is_not_a_hang() {
+    let rig = Rig::new();
+    for t in ["一", "二"] {
+        assert_eq!(rig.board(&["new", t]).code, 0);
+    }
+    rig.minute_ms_short();
+    rig.ws_ready();
+    let ws = format!("--workspace={}", rig.ws().display());
+    let host = rig.spawn_host_env(&["host", "--name", "mbp", &ws], false, &[("BOARD_HEARTBEAT_INTERVAL", "0.2")]);
+    rig.online("mbp");
+    // 没输出 10 分钟（2 秒）算卡住；第一次 wait 等 6 秒，第二次一直等
+    rig.set_host("mbp", serde_json::json!({ "max": 2, "idleRun": 10, "maxRun": 0 }));
+    rig.mode("wait");
+    let work = rig.dispatch_running(1);
+    assert_eq!(rig.board(&["claim", "2"]).code, 0);
+    let r = rig.board(&["dispatch", "2", "--host", "mbp", "--agent", "claude", "--join", "--json"]);
+    assert_eq!(r.code, 0, "{}{}", r.out, r.err);
+    let join = r.json()["id"].as_i64().unwrap();
+    let result = |id: i64| board_core::Store::open(&rig.s.db).unwrap().read(|r| r.dispatch(id)).unwrap().result;
+
+    let file = |name: &str| rig.fake.with_file_name(name);
+    let run = rig.s.home.join(".board").join("host").join("run").join("mbp");
+    for (card, id, holder) in [(1, work, "mbp/opus-5.5"), (2, join, "test/maker")] {
+        let waited = file(&format!("waited.{card}"));
+        wait_until(&format!("#{card} 第一次 wait 等到超时"), Duration::from_secs(40), || waited.exists());
+        let v: Value = serde_json::from_str(&std::fs::read_to_string(&waited).unwrap()).unwrap();
+        assert_eq!((&v["timeout"], &v["holder"], &v["warning"]), (&true.into(), &holder.into(), &Value::Null), "{v}");
+        // 第二次更新标记（0.2 秒一次）15 次以上：没输出已经超过 2 秒，还在跑
+        let mark = run.join(format!("{id}.wait"));
+        wait_until(&format!("#{card} 第二次 wait 一直在更新标记"), Duration::from_secs(20), || {
+            waited.metadata().unwrap().modified().unwrap().elapsed().unwrap() > Duration::from_secs(3)
+                && std::fs::read_to_string(&mark).is_ok_and(|s| s.trim().split(' ').nth(1).and_then(|n| n.parse::<u32>().ok()).is_some_and(|n| n >= 15))
+        });
+        assert_eq!(result(id), None, "#{card} 还在跑");
+    }
+    // 杀掉 wait，agent 从此不动
+    std::fs::write(file("go"), "").unwrap();
+    for (card, id) in [(1, work), (2, join)] {
+        wait_until(&format!("#{card} 超时"), Duration::from_secs(40), || result(id).as_deref() == Some("timeout"));
+        assert!(activity(&rig.show(card)).iter().any(|t| t.contains("10 分钟没有任何输出")), "{:?}", activity(&rig.show(card)));
+        assert!(!running(rig.pid(&format!("agent.pid{card}"))));
+        assert!(!run.join(format!("{id}.wait")).exists(), "结束后删掉标记");
+    }
+    assert_eq!(rig.show(2)["holder"], "test/maker", "停掉协作者不影响持有者");
     let (code, out) = stop(host);
     assert_eq!(code, 0, "{out}");
 }
@@ -2993,4 +3009,87 @@ fn host_keeps_reporting_while_a_dispatch_prepares_code() {
     assert!(out.contains("准备代码期间buglan 请求停止，没有启动 agent"), "{out}");
     assert!(!agent.exists(), "退出时还在准备的派发不该启动 agent");
     wait_until("#3 结束", Duration::from_secs(10), || activity(&rig.show(3)).iter().any(|t| t.contains("board host（mbp）退出，停止了这次派发")));
+}
+
+/// 加入协作（default/main#803）：手动会话领着的卡，另外两个会话加入进来，各在自己的 worktree 里；停掉一个、另一个正常结束，
+/// 卡片一直在持有者手里。停掉的那个留下的改动存到它自己的分支，不占这张卡接着做用的 `wip/<白板>/<ID>`
+#[test]
+fn two_sessions_join_a_held_card_and_leave_on_their_own() {
+    let rig = Rig::new();
+    assert_eq!(rig.board(&["new", "一"]).code, 0);
+    let root = rig.repo.parent().unwrap().to_path_buf();
+    let origin = root.join("origin.git");
+    std::fs::create_dir(&origin).unwrap();
+    git_in(&origin, &["init", "-q", "--bare", "-b", "main"]);
+    git_in(&root, &["clone", "-q", origin.to_str().unwrap(), "up"]);
+    let up = root.join("up");
+    std::fs::write(up.join("AGENTS.md"), "v1\n").unwrap();
+    git_in(&up, &["add", "."]);
+    git_in(&up, &["commit", "-q", "-m", "v1"]);
+    git_in(&up, &["push", "-q", "origin", "HEAD:main"]);
+    git_in(&root, &["clone", "-q", origin.to_str().unwrap(), rig.repo.to_str().unwrap()]);
+    let host = rig.host("mbp");
+    rig.online("mbp");
+    rig.set_host("mbp", serde_json::json!({ "max": 4 }));
+    assert_eq!(rig.workspace()["hosts"][0]["join"], true, "新版 board host 会接协作邀请");
+    let r = rig.board(&["claim", "1"]);
+    assert_eq!(r.code, 0, "{}{}", r.out, r.err);
+    let held = |c: &Value| (c["column"].as_str().unwrap().to_string(), c["holder"].as_str().unwrap_or_default().to_string());
+    assert_eq!(held(&rig.show(1)), ("doing".into(), "test/maker".into()));
+
+    // 持有者自己邀请；第一个会在 worktree 里留下没提交的改动
+    rig.mode("joiner");
+    let leave = rig.fake.with_file_name("leave");
+    std::fs::write(&leave, "协作者的草稿\n").unwrap();
+    let invite = || {
+        let r = rig.board(&["dispatch", "1", "--host", "mbp", "--agent", "claude", "--join", "--json"]);
+        assert_eq!(r.code, 0, "{}{}", r.out, r.err);
+        assert_eq!((r.json()["kind"].as_str(), r.json()["card"].as_i64()), (Some("join"), Some(1)));
+        r.json()["id"].as_i64().unwrap()
+    };
+    let said = |n: usize| activity(&rig.show(1)).iter().filter(|t| t.ends_with(" 到了")).count() == n;
+    let j1 = invite();
+    wait_until("第一个协作者加入", Duration::from_secs(20), || said(1));
+    std::fs::remove_file(&leave).unwrap();
+    let j2 = invite();
+    wait_until("第二个协作者加入", Duration::from_secs(20), || said(2));
+    assert_eq!(held(&rig.show(1)), ("doing".into(), "test/maker".into()), "加入不领取、不移动");
+    let local = std::fs::read_to_string(log_file(&rig.s.home, j1)).unwrap();
+    assert!(local.contains("prompt: /board-skills 加入 default项目之中的main白板中的#1协作（board host 派发：BOARD_AS=mbp/opus-5.5，BOARD_HOST=mbp"), "{local}");
+    assert!(local.contains("collaborate.md") && local.contains("停在刚拉下来的 origin/main 上"), "{local}");
+    let second = std::fs::read_to_string(log_file(&rig.s.home, j2)).unwrap();
+    assert!(second.contains("BOARD_AS=mbp/opus-5.5-1"), "各用各的名字：{second}");
+
+    // 不写编号不会停到协作者；写了编号只停那一个
+    let r = rig.board(&["dispatch", "1", "--cancel"]);
+    assert!(r.code == 1 && r.err.contains(&format!("派发 {j1}")) && r.err.contains(&format!("派发 {j2}")), "{}{}", r.out, r.err);
+    let r = rig.board(&["dispatch", "1", "--cancel", "--id", &j1.to_string()]);
+    assert_eq!(r.code, 0, "{}{}", r.out, r.err);
+    let over = |id: i64, words: &str| activity(&rig.show(1)).iter().any(|t| t.starts_with(words) && t.contains(&format!("派发 {id}，")));
+    wait_until("第一个停下", Duration::from_secs(30), || over(j1, "协作结束：已停止"));
+    let branch = format!("wip/main/1-join-{j1}");
+    let c = rig.show(1);
+    let texts = activity(&c);
+    let note = texts.iter().find(|t| t.contains(&branch)).unwrap_or_else(|| panic!("{texts:?}"));
+    assert!(!note.contains("未完成的改动："), "持有者的 board base 不能切到它那里：{note}");
+    git_in(&up, &["fetch", "-q", "origin"]);
+    let out = common::git_cmd(&up).args(["show", &format!("origin/{branch}:half.txt")]).output().unwrap();
+    assert_eq!(String::from_utf8_lossy(&out.stdout), "协作者的草稿\n");
+    assert!(!common::git_cmd(&up).args(["rev-parse", "--verify", "-q", "origin/wip/main/1"]).output().unwrap().status.success());
+    assert_eq!(held(&c), ("doing".into(), "test/maker".into()));
+    assert!(!over(j2, "协作结束"), "另一个还在");
+
+    // 另一个参与完，正常结束
+    std::fs::write(rig.fake.with_file_name("go"), "").unwrap();
+    wait_until("第二个结束", Duration::from_secs(20), || over(j2, "协作结束（"));
+    let c = rig.show(1);
+    assert_eq!(held(&c), ("doing".into(), "test/maker".into()));
+    let list = rig.ui_get("/api/dispatches?board=default/main&card=1");
+    let results: Vec<(i64, &str)> = list.as_array().unwrap().iter().map(|d| (d["id"].as_i64().unwrap(), d["result"].as_str().unwrap_or_default())).collect();
+    assert_eq!(results, vec![(j2, "joined"), (j1, "stopped")]);
+    // 持有者照常交审
+    assert_eq!(rig.board(&["submit", "1", "--comment", "做完了", "--no-code"]).code, 0);
+    assert_eq!(rig.show(1)["column"], "review");
+    let (code, out) = stop(host);
+    assert_eq!(code, 0, "{out}");
 }
