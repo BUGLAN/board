@@ -1,6 +1,7 @@
 //! 卡片规则引擎（PRD §8）。所有规则只在同一块白板内生效。
 //!
-//! 规则按状态的角色和连线判断，而不是按固定的列名：可领取、锁定、终点（PRD §7）。agent 只能沿连线移动卡片。
+//! 规则按状态的角色和连线判断，而不是按固定的列名：可领取、锁定、终点（PRD §7）。agent 只能沿连线移动卡片，
+//! 例外是在「未整理」和首个可领取状态之间来回移（规则 11）。
 //! 每条命令在写事务里执行：先释放这块白板上到期的领取（规则 7），再执行命令。
 //! 违反规则返回 BoardError，事务整体回滚。
 
@@ -430,6 +431,11 @@ impl<'a> W<'a> {
                         .with_detail(json!({ "host": host })));
                     }
                 }
+                // 规则 11：「未整理」没有连线，agent 只能在它和首个可领取状态之间移动；下面的锁定、终点、错误节点照样检查
+                let inbox = from != to && (from == INBOX || to == INBOX);
+                if inbox && actor.is_agent() {
+                    self.check_agent_inbox_move(board, id, &r, &to, &flow)?;
+                }
                 // 规则 4：进入锁定状态只能靠领取；持有者可以在锁定状态之间移动
                 let keep_claim = is_holder(&r) && flow.is_lock(&from);
                 if flow.is_lock(&to) && from != to && !keep_claim {
@@ -451,22 +457,13 @@ impl<'a> W<'a> {
                 if actor.is_agent() && from != to && flow.is_error(&from) {
                     return Err(BoardError::new(ErrorCode::ForbiddenColumn, format!("只有人能把卡片移出错误节点「{}」", flow.name(&from))));
                 }
-                if actor.is_agent() && from != to {
-                    // 规则 11：「未整理」只归人管
-                    if from == INBOX || to == INBOX {
-                        return Err(BoardError::new(
-                            ErrorCode::ForbiddenColumn,
-                            format!("只有人能把卡片移入或移出「{INBOX_NAME}」"),
-                        ));
-                    }
-                    // 规则 12：agent 只能沿连线移动
-                    if !flow.has_edge(&from, &to) {
-                        return Err(BoardError::new(
-                            ErrorCode::ForbiddenColumn,
-                            format!("「{}」没有连到「{}」，不能这样移动。「{}」能去：{}", flow.name(&from), flow.name(&to), flow.name(&from), flow.outs(&from)),
-                        )
-                        .with_detail(json!({ "from": from, "to": flow.get(&from).map(|s| s.to.clone()).unwrap_or_default() })));
-                    }
+                // 规则 12：agent 只能沿连线移动
+                if actor.is_agent() && from != to && !inbox && !flow.has_edge(&from, &to) {
+                    return Err(BoardError::new(
+                        ErrorCode::ForbiddenColumn,
+                        format!("「{}」没有连到「{}」，不能这样移动。「{}」能去：{}", flow.name(&from), flow.name(&to), flow.name(&from), flow.outs(&from)),
+                    )
+                    .with_detail(json!({ "from": from, "to": flow.get(&from).map(|s| s.to.clone()).unwrap_or_default() })));
                 }
                 // 锚点：终点状态的快照省略了更早的卡片（不一定在一头），界面算不出整列里的位置，按看到的相邻卡片定位
                 let anchor = match (before, after) {
@@ -1638,6 +1635,38 @@ impl<'a> W<'a> {
             if human_only {
                 return Err(BoardError::usage(format!("标签「{name}」只有人能打（仅人可打）：agent 不能给已有卡片加、去，只能在建卡时按人的要求带上")));
             }
+        }
+        Ok(())
+    }
+
+    /// 规则 11：agent 把已有卡片移入、移出「未整理」（`r.col` 和 `to` 有一边是它）之前的检查，逐条拒绝：
+    /// 另一边要是首个可领取状态；卡片没有人持有；没有排队或在跑的派发（拆解、加入协作都算）。
+    /// 什么时候该移由 board-skills 约束，这里不判断
+    fn check_agent_inbox_move(&self, board: &BoardRef, id: i64, r: &Row, to: &str, flow: &Flow) -> Result<()> {
+        let home = flow.home();
+        let other = if r.col == INBOX { to } else { r.col.as_str() };
+        if other != home.key {
+            return Err(BoardError::new(
+                ErrorCode::ForbiddenColumn,
+                format!("agent 只能在「{INBOX_NAME}」和「{}」之间移动卡片，不能从「{}」移到「{}」", home.name, flow.name(&r.col), flow.name(to)),
+            ));
+        }
+        // 首个可领取状态同时打开了锁定：自己持有着的也不能这样移（别人持有的在规则 5 已经拒绝）
+        if r.holder.is_some() {
+            return Err(BoardError::new(ErrorCode::ForbiddenColumn, format!("#{id} 正由你持有，不能移到「{}」", flow.name(to))));
+        }
+        let read = self.read();
+        let active = match read.card_dispatch(board, id)? {
+            Some(d) => Some(d),
+            None => read.card_joins(board, id)?.into_iter().next(),
+        };
+        if let Some(d) = active {
+            let what = if d.state == "queued" { "排队" } else { "在跑" };
+            return Err(BoardError::new(
+                ErrorCode::Dispatched,
+                format!("#{id} 已经派发给 {} · {}，正在{what}：等它结束，或请人先取消派发", d.host, d.agent_label),
+            )
+            .with_detail(json!({ "host": d.host })));
         }
         Ok(())
     }

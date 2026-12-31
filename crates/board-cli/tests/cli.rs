@@ -84,9 +84,29 @@ fn new_inbox_creates_unfiled_entry() {
     // 不带 --inbox 时行为不变：进入首个可领取状态最上面
     let r = s.run(ALPHA, &["new", "任务", "--top", "--json"]);
     assert_eq!(r.json()["column"], "todo");
-    // 已有卡片仍不能移入未整理
-    let r = s.run(ALPHA, &["move", "2", "inbox", "--json"]);
-    assert_eq!((r.code, r.error_code().as_str()), (1, "FORBIDDEN_COLUMN"));
+}
+
+/// 未整理 → 待办 → 未整理：agent 用 board move 来回移，卡号不变，动态写着谁移的；移进待办才能领取，退回后又不能
+#[test]
+fn move_between_inbox_and_home() {
+    let s = start();
+    s.run(ALPHA, &["new", "想法", "--inbox"]);
+    let claim_1 = || s.run(ALPHA, &["claim", "1", "--json"]);
+    assert_eq!(claim_1().error_code(), "NOT_IN_TODO");
+    let r = s.run(ALPHA, &["move", "1", "待办", "--json"]);
+    assert_eq!((r.code, r.json()["column"].as_str()), (0, Some("todo")), "{}{}", r.out, r.err);
+    let r = s.run(ALPHA, &["move", "1", "inbox", "--json"]);
+    assert_eq!((r.code, r.json()["column"].as_str(), r.json()["id"].as_i64()), (0, Some("inbox"), Some(1)), "{}{}", r.out, r.err);
+    let last = r.json()["activity"].as_array().unwrap().last().unwrap().clone();
+    assert_eq!((last["actor"].as_str(), last["text"].as_str()), (Some("test/alpha"), Some("从「待办」移到「未整理」")));
+    assert_eq!(claim_1().error_code(), "NOT_IN_TODO");
+    // 未整理和别的状态之间不能直接移
+    for to in ["doing", "rework", "review"] {
+        assert_eq!(s.run(ALPHA, &["move", "1", to, "--json"]).error_code(), "FORBIDDEN_COLUMN", "{to}");
+    }
+    s.run(ALPHA, &["move", "1", "todo"]);
+    let r = claim_1();
+    assert_eq!((r.code, r.json()["column"].as_str()), (0, Some("doing")), "{}{}", r.out, r.err);
 }
 
 /// 拆解：board new --inbox --from <ID> 记下拆自哪张，board show 两边都显示（PRD §9）

@@ -1067,9 +1067,78 @@ fn agent_moves_follow_edges() {
     // 同一状态内调整顺序不受连线影响
     exec(&mut s, B, &alpha(), T0, Cmd::Move { id: 3, column: "todo".into(), top: true, index: None, order: None, before: None, after: None }).unwrap();
     assert_eq!(snapshot(&s, B, T0).cols["todo"], vec![3, 2]);
-    // §13 34：「未整理」只归人管
-    assert_eq!(code(exec(&mut s, B, &alpha(), T0, mv(2, "inbox"))), ErrorCode::ForbiddenColumn);
-    exec(&mut s, B, &human(), T0, mv(2, "inbox")).unwrap();
+}
+
+/// §13 34、规则 11：agent 能在「未整理」和首个可领取状态之间来回移；「未整理」里的不能领取，移进去之后才能
+#[test]
+fn agent_moves_between_inbox_and_home() {
+    let mut s = store();
+    exec(&mut s, B, &human(), T0, Cmd::New { title: "想法".into(), body: None, column: Some("inbox".into()), top: false, labels: vec![], from: None }).unwrap();
+    let no_claim = |s: &mut Store| {
+        assert_eq!(code(exec(s, B, &alpha(), T0, claim(Some(1)))), ErrorCode::NotInTodo);
+        assert_eq!(code(exec(s, B, &alpha(), T0, claim(None))), ErrorCode::EmptyTodo);
+    };
+    no_claim(&mut s);
+    let c = exec(&mut s, B, &alpha(), T0, mv(1, "todo")).unwrap();
+    assert_eq!((c.card.id, c.card.column.as_str()), (1, "todo"));
+    let c = exec(&mut s, B, &beta(), T0, mv(1, "未整理")).unwrap();
+    assert_eq!((c.card.id, c.card.column.as_str()), (1, "inbox"));
+    let moves: Vec<(String, String)> = c.activity.iter().filter(|a| a.action == "move").map(|a| (a.actor.name.clone(), a.text.clone())).collect();
+    assert_eq!(
+        moves,
+        vec![
+            (alpha().name, "整理好了，从「未整理」移到「待办」".to_string()),
+            (beta().name, "从「待办」移到「未整理」".to_string()),
+        ]
+    );
+    no_claim(&mut s);
+    // 首个可领取状态按工作流认，不看名称和标识：改名、换成别的状态都行
+    ui(&mut s, |w| w.update_status(B, "todo", StatusPatch { name: Some("准备好了".into()), ..Default::default() })).unwrap();
+    assert_eq!(exec(&mut s, B, &alpha(), T0, mv(1, "准备好了")).unwrap().card.column, "todo");
+    exec(&mut s, B, &alpha(), T0, mv(1, "inbox")).unwrap();
+    ui(&mut s, |w| w.update_status(B, "todo", StatusPatch { claim: Some(false), ..Default::default() })).unwrap();
+    assert_eq!(code(exec(&mut s, B, &alpha(), T0, mv(1, "todo"))), ErrorCode::ForbiddenColumn);
+    exec(&mut s, B, &alpha(), T0, mv(1, "rework")).unwrap();
+    assert_eq!(exec(&mut s, B, &alpha(), T0, claim(None)).unwrap().card.id, 1);
+}
+
+/// 规则 11：「未整理」和其他状态之间 agent 不能直接移；被持有的不能借此移走，领取不受影响
+#[test]
+fn agent_inbox_moves_reject_other_statuses_and_held_cards() {
+    let mut s = store();
+    exec(&mut s, B, &human(), T0, new("a")).unwrap();
+    for key in ["rework", "review", "done", "check"] {
+        exec(&mut s, B, &human(), T0, mv(1, key)).unwrap();
+        assert_eq!(code(exec(&mut s, B, &alpha(), T0, mv(1, "inbox"))), ErrorCode::ForbiddenColumn, "{key} → 未整理");
+        assert_eq!(card(&s, B, 1).card.column, key);
+    }
+    exec(&mut s, B, &human(), T0, mv(1, "inbox")).unwrap();
+    for key in ["doing", "rework", "review", "done", "check"] {
+        assert_eq!(code(exec(&mut s, B, &alpha(), T0, mv(1, key))), ErrorCode::ForbiddenColumn, "未整理 → {key}");
+        assert_eq!(card(&s, B, 1).card.column, "inbox");
+    }
+    let e = err(exec(&mut s, B, &alpha(), T0, mv(1, "rework")));
+    assert!(e.message.contains("只能在「未整理」和「待办」之间"), "{}", e.message);
+    // 移动之前被别人抢先领走：别人动不了，持有者自己也不能退回「未整理」
+    exec(&mut s, B, &alpha(), T0, mv(1, "todo")).unwrap();
+    exec(&mut s, B, &beta(), T0, claim(Some(1))).unwrap();
+    assert_eq!(code(exec(&mut s, B, &alpha(), T0, mv(1, "inbox"))), ErrorCode::NotHolder);
+    assert_eq!(code(exec(&mut s, B, &beta(), T0, mv(1, "inbox"))), ErrorCode::ForbiddenColumn);
+    let c = card(&s, B, 1).card;
+    assert_eq!((c.column.as_str(), c.holder), ("doing", Some(beta().name)));
+    // 首个可领取状态同时打开了锁定：里面被持有的照样不能移，也不能从「未整理」直接移进去
+    let mut s = store();
+    ui(&mut s, |w| w.update_status(B, "todo", StatusPatch { lock: Some(true), ..Default::default() })).unwrap();
+    exec(&mut s, B, &human(), T0, new("a")).unwrap();
+    exec(&mut s, B, &beta(), T0, claim(Some(1))).unwrap();
+    s.write(T0, Origin::ui(None), |w| {
+        w.tx.execute("UPDATE cards SET col = 'todo' WHERE id = 1", [])?;
+        Ok(())
+    })
+    .unwrap();
+    assert_eq!(code(exec(&mut s, B, &beta(), T0, mv(1, "inbox"))), ErrorCode::ForbiddenColumn);
+    assert_eq!(card(&s, B, 1).card.holder, Some(beta().name));
+    exec(&mut s, B, &human(), T0, Cmd::New { title: "b".into(), body: None, column: Some("inbox".into()), top: false, labels: vec![], from: None }).unwrap();
     assert_eq!(code(exec(&mut s, B, &alpha(), T0, mv(2, "todo"))), ErrorCode::ForbiddenColumn);
 }
 

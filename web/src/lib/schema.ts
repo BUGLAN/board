@@ -110,7 +110,7 @@ export const ERRORS: [ErrorCode, string][] = [
   ['NOT_IN_TODO', '带 ID 领取的卡片不在可领取状态，且不是自己持有的卡片'],
   ['ALREADY_HOLDING', '该 agent 在这块白板上已经持有另一张卡片'],
   ['NOT_HOLDER', '编辑或移动被持有卡片的不是持有者'],
-  ['FORBIDDEN_COLUMN', '把卡片直接移进锁定状态；agent 把卡片移入、移出终点状态或「未整理」；agent 把卡片移出错误节点；agent 不沿连线移动卡片；从没有连到锁定状态的可领取状态领取'],
+  ['FORBIDDEN_COLUMN', '把卡片直接移进锁定状态；agent 把卡片移入、移出终点状态；agent 在「未整理」和返工、待审核这类状态（首个可领取状态除外）之间移动卡片；agent 把卡片移出错误节点；agent 不沿连线移动卡片；从没有连到锁定状态的可领取状态领取'],
   ['USAGE', '命令格式或参数不正确：未知的命令、未知的状态、项目里不存在的标签、缺少必需的参数、评论内容为空'],
   ['NOT_LOGGED_IN', '没有登录：界面没有登录会话；CLI 还没有 board login（环境变量和 ~/.board/config.toml 里都没有服务端地址或令牌）；用访问令牌做只有人能在界面上做的操作'],
   ['INVALID_TOKEN', '访问令牌不存在或已吊销'],
@@ -123,7 +123,7 @@ export const ERRORS: [ErrorCode, string][] = [
   ['NO_SUCH_HOST', '机器不存在（含已移除的机器）'],
   ['AGENT_NOT_ON_HOST', '机器上没有这种 agent，或标为没找到'],
   ['BOARD_NOT_ON_HOST', '机器没有这块白板的目录'],
-  ['DISPATCHED', '卡片有排队中的派发：别的 agent 不能领取、移动它'],
+  ['DISPATCHED', '卡片有排队或正在跑的派发：别的 agent 不能领取、移动它'],
   ['SESSION_DONE', 'board next：这个会话不再接着做（排着的卡片做完了、手动派发、有人停止、暂停接单或机器已移除、没有领取规则）：结束会话'],
 ];
 

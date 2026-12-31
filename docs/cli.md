@@ -805,7 +805,7 @@ worktree 里有没推的改动时退出码 1，没有切换，`step` 是 `save`�
 
 ### `board move`
 
-返回移动后的整张卡片。移到非锁定状态后 `holder`、`claimed_at` 清空；只能沿 `board flow` 里的连线移动：
+返回移动后的整张卡片。移到非锁定状态后 `holder`、`claimed_at` 清空；只能沿 `board flow` 里的连线移动，或在「未整理」（`inbox`）和首个可领取状态之间来回移（没有人持有、没有排队或在跑的派发时；有派发时报 `DISPATCHED`）：
 
 ```json
 {

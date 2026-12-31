@@ -4900,8 +4900,65 @@ fn split_dispatch_checks_host_and_cron_never_takes_inbox() {
     beat(&mut s, T0, &report("mbp", "i1", vec![])).unwrap();
     inbox_card(&mut s, T0, &Actor::human(), "只在未整理", None).unwrap();
     s.write(T0, Origin::ui(None), |w| w.create_label("default", "全部", None, false)).unwrap();
-    s.write(T0, Origin::ui(None), |w| w.host_update("mbp", &HostPatch { rules: Some(vec![cond("not_in", &["全部"], "claude")]), ..Default::default() })).unwrap();
+    s.write(T0, Origin::ui(None), |w| w.host_update("mbp", &HostPatch { rules: Some(vec![cond("not_in", &["全部"], "claude")]), auto: Some(true), ..Default::default() })).unwrap();
     assert!(s.write(T0 + 2 * S, Origin::cli(), |w| w.dispatch_pull("mbp", "i1", None)).unwrap().is_none(), "定时领取不会派发未整理里的条目");
+}
+
+/// 规则 11：agent 在「未整理」和首个可领取状态之间移动时，有排队或在跑的派发（拆解、做卡、加入协作）都拒绝，
+/// 派发和卡片都不变；派发结束后才能移
+#[test]
+fn agent_inbox_moves_leave_dispatched_cards_alone() {
+    let me = Actor::agent("me/sorter");
+    let refuse = |s: &mut Store, id: i64, to: &str, d: i64, state: &str| {
+        let before = card(s, id).card;
+        assert_eq!(exec(s, T0 + S, &me, mv(id, to, None)).unwrap_err().code, ErrorCode::Dispatched, "{state} → {to}");
+        let after = card(s, id).card;
+        assert_eq!((after.column, after.holder), (before.column, before.holder));
+        assert_eq!(get(s, d).state, state, "派发不受影响");
+    };
+    let mut s = store();
+    join_host(&mut s);
+    // 拆解：排队、在跑
+    let a = inbox_card(&mut s, T0, &Actor::human(), "需求", None).unwrap().card.id;
+    let d = dispatch(&mut s, T0, a, "mbp", None).unwrap();
+    refuse(&mut s, a, "todo", d.id, "queued");
+    begin(&mut s, T0, d.id).unwrap();
+    refuse(&mut s, a, "todo", d.id, "running");
+    end(&mut s, T0 + S, d.id, Some(0), &[]);
+    exec(&mut s, T0 + S, &me, mv(a, "todo", None)).unwrap();
+    // 做卡：排队（卡片已经在锁定状态里）、领走之后
+    let d = dispatch(&mut s, T0 + S, a, "mbp", None).unwrap();
+    refuse(&mut s, a, "inbox", d.id, "queued");
+    begin(&mut s, T0 + S, d.id).unwrap();
+    assert_eq!(exec(&mut s, T0 + S, &me, mv(a, "inbox", None)).unwrap_err().code, ErrorCode::NotHolder);
+    // 人强制释放后卡片回到待办，旧的派发还在跑
+    exec(&mut s, T0 + S, &Actor::human(), Cmd::Release { id: a }).unwrap();
+    assert_eq!(card(&s, a).card.column, "todo");
+    refuse(&mut s, a, "inbox", d.id, "running");
+    end(&mut s, T0 + 2 * S, d.id, Some(0), &[]);
+    // 加入协作：还没人领的待办卡上邀请的
+    let b = new_card(&mut s, T0 + 2 * S, "B");
+    let j = join(&mut s, T0 + 2 * S, b, Some("mbp"), &Actor::human()).unwrap();
+    refuse(&mut s, b, "inbox", j.id, "queued");
+    begin(&mut s, T0 + 2 * S, j.id).unwrap();
+    refuse(&mut s, b, "inbox", j.id, "running");
+}
+
+/// 自动接单：agent 把条目移进待办之后领得到，退回「未整理」之后又领不到
+#[test]
+fn cron_takes_a_card_only_after_the_agent_moves_it_to_home() {
+    let me = Actor::agent("me/sorter");
+    let mut s = store();
+    beat(&mut s, T0, &report("mbp", "i1", vec![])).unwrap();
+    let a = inbox_card(&mut s, T0, &Actor::human(), "需求", None).unwrap().card.id;
+    s.write(T0, Origin::ui(None), |w| w.create_label("default", "全部", None, false)).unwrap();
+    s.write(T0, Origin::ui(None), |w| w.host_update("mbp", &HostPatch { rules: Some(vec![cond("not_in", &["全部"], "claude")]), auto: Some(true), ..Default::default() })).unwrap();
+    let pull = |s: &mut Store, at: i64| s.write(at, Origin::cli(), |w| w.dispatch_pull("mbp", "i1", None)).unwrap();
+    exec(&mut s, T0 + S, &me, mv(a, "todo", None)).unwrap();
+    exec(&mut s, T0 + S, &me, mv(a, "inbox", None)).unwrap();
+    assert!(pull(&mut s, T0 + 2 * S).is_none());
+    exec(&mut s, T0 + 3 * S, &me, mv(a, "todo", None)).unwrap();
+    assert_eq!(pull(&mut s, T0 + 4 * S).unwrap().card, a);
 }
 
 /* ------------------------------ 从机器导入 skills ------------------------------ */
