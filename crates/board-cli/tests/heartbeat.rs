@@ -696,3 +696,49 @@ fn host_owned_name_cannot_be_stopped_by_the_agent() {
     assert!(online(&s, name), "派发不受影响");
     drop(agent);
 }
+
+/// 派发、邀请协作、取消不带 --as 时，发起人是这个会话占的名字；没占过名字的（例如人在终端里）照旧记成令牌，
+/// 不会记成本机别的会话的名字（default/main#807）
+#[test]
+fn dispatch_is_recorded_under_the_sessions_own_name() {
+    let s = start();
+    board_core::Store::open(&s.db)
+        .unwrap()
+        .write(board_core::now_ms(), board_core::Origin::ui(None), |w| {
+            let rep = serde_json::json!({
+                "name": "pc", "instance": "i", "joins": true, "workspace": { "path": "/tmp" },
+                "agents": [{ "id": "claude", "name": "Claude Code", "found": true }],
+            });
+            w.host_beat(&serde_json::from_value(rep).unwrap(), None).map(|_| ())
+        })
+        .unwrap();
+    let mut app = fake_agent();
+    let e = Env::new(&s, &app);
+    let vars = |session: Option<&str>| -> Vec<(&'static str, String)> {
+        let base = e.vars.iter().filter(|(k, _)| *k != "BOARD_AS").cloned();
+        base.chain(session.map(|x| ("CODEX_SESSION_ID", x.to_string()))).collect()
+    };
+    let run = |v: &[(&str, String)], args: &[&str]| {
+        let r = board(&s.home, v, args);
+        assert_eq!(r.code, 0, "{args:?}：{}{}", r.out, r.err);
+        r
+    };
+    let mine = vars(Some("s-a"));
+    run(&mine, &["check", "--as", "me/lead"]);
+    run(&mine, &["new", "一"]);
+    let send = |v: &[(&str, String)], more: &[&str]| run(v, &[&["dispatch", "1", "--host", "pc", "--agent", "claude", "--json"], more].concat()).json();
+
+    let d = send(&mine, &["--join"]);
+    assert_eq!(d["by"]["name"], "me/lead");
+    run(&mine, &["dispatch", "1", "--cancel", "--id", &d["id"].to_string()]);
+    let acts = run(&mine, &["show", "1", "--json"]).json()["activity"].clone();
+    let by = |words: &str| acts.as_array().unwrap().iter().find(|a| a["text"].as_str().unwrap().starts_with(words)).unwrap()["actor"].clone();
+    assert_eq!((by("邀请 pc"), by("取消了协作邀请")), ("me/lead".into(), "me/lead".into()));
+    // 写了名字的以写的为准
+    assert_eq!(send(&mine, &["--join", "--as", "me/other"])["by"]["name"], "me/other");
+    // 另一个会话没占过名字：不借用上一个会话的
+    let other = send(&vars(Some("s-b")), &[])["by"]["name"].as_str().unwrap().to_string();
+    assert!(other.starts_with("命令行（令牌「"), "{other}");
+    let _ = app.kill();
+    let _ = app.wait();
+}

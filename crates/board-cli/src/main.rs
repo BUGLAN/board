@@ -318,7 +318,7 @@ fn run(tokens: &[String], p: &Paint) -> Result<Output> {
         return touched::run(&o, json, p);
     }
 
-    // 任务下发：board host 在前台一直运行；board host rename 不需要名字（带了也只当参数）；board dispatch 不需要名字（带了就记为发起人）
+    // 任务下发：board host 在前台一直运行；board host rename 不需要名字（带了也只当参数）；board dispatch 不需要名字（带了、或者这个会话占过名字就记为发起人）
     if sub == "host" {
         // 只认 board host、board host run、board host rename <新机器名>。以前 board host ls 会直接常驻，
         // 不小心敲错也会启动一个 host，还能和服务里的那个抢名字
@@ -833,7 +833,8 @@ fn dispatch(a: &Args, json: bool, p: &Paint) -> Result<Output> {
     let Some(path) = raw.filter(|s| !s.trim().is_empty()) else {
         return Err(BoardError::code(ErrorCode::NoBoard));
     };
-    let who = a.value("--as").map(|s| s.trim().to_string()).filter(|s| !s.is_empty()).or_else(|| env("BOARD_AS"));
+    // 发起人：没写名字时用这个会话占的名字；没占过时由服务端记成「命令行（令牌「…」）」
+    let who = explicit_name(a).or_else(heartbeat::own_name);
     let mut be = Backend::open()?;
     let join = a.flag("--join");
     if a.flag("--cancel") {

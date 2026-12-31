@@ -466,19 +466,11 @@ fn written_at(name: &str) -> i64 {
 ///
 /// 本机配置里的机器名变了（桌面端「设置 → 本机」改了名字）时按它重新 check 一遍、换成新名字
 pub fn current_name() -> Option<String> {
-    let me = Caller::now();
-    let all = states();
-    let own = all
-        .iter()
-        .filter(|st| me.owns(st) && (me.proc.is_some() || me.same_thread(st)))
-        .max_by_key(|st| (me.same_thread(st), written_at(&st.name)))
-        .cloned();
-    if let Some(st) = own {
-        let name = st.name.clone();
-        return Some(if st.agent_id.is_some() { refreshed(st).unwrap_or(name) } else { name });
+    if let Some(name) = own_name() {
+        return Some(name);
     }
     let mut best: Option<(i64, State)> = None;
-    for st in all {
+    for st in states() {
         if st.agent_id.is_none() {
             continue;
         }
@@ -491,6 +483,18 @@ pub fn current_name() -> Option<String> {
     // 本机另一个还活着的会话 check 的：它自己也按这个名字做事（心跳由它维持），只是发不了 final
     let name = st.name.clone();
     Some(refreshed(st).unwrap_or(name))
+}
+
+/// 这个会话自己 check 的名字（[`current_name`] 的第一步），不退回本机别的会话的：人在终端里派发时没有自己的名字，
+/// 不能记成哪个 agent 派的（default/main#807）
+pub fn own_name() -> Option<String> {
+    let me = Caller::now();
+    let st = states()
+        .into_iter()
+        .filter(|st| me.owns(st) && (me.proc.is_some() || me.same_thread(st)))
+        .max_by_key(|st| (me.same_thread(st), written_at(&st.name)))?;
+    let name = st.name.clone();
+    Some(if st.agent_id.is_some() { refreshed(st).unwrap_or(name) } else { name })
 }
 
 /// 这个会话已经 check 过、后台心跳还在跑的名字（`board start` 用：同一个会话里做下一张卡时接着用，
