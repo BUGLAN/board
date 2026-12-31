@@ -1236,6 +1236,7 @@ fn test_chat_run(log: &Path) -> ChatRun {
         round_at: None,
         output_at: Instant::now(),
         seen_len: 0,
+        wait_mark: None,
         limited: None,
     }
 }

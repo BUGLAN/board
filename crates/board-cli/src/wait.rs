@@ -9,7 +9,7 @@
 //!   到时间时总要再读一次：读到了才能说「没有新消息」（`timeout`），连不上就是 `UNREACHABLE`。
 //! - 等待期间名字要在线：board host 启动的会话由 host 发心跳，手动会话有后台心跳进程；都没有、而名字是这个会话自己
 //!   check 的，由这里发（见 [`heartbeat::beat_unattended`]）。
-//! - board host 启动的会话等待时没有任何输出：一直更新这次派发的等待标记（[`Mark`]），host 据此不当它卡住。
+//! - board host 启动的会话（派发、机器对话）等待时没有任何输出：一直更新等待标记（[`Mark`]），host 据此不当它卡住。
 
 use crate::args::Args;
 use crate::backend::{env, Backend, Remote, View};
@@ -19,7 +19,7 @@ use crate::heartbeat;
 use board_core::*;
 use serde_json::{json, Value};
 use std::io::IsTerminal;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::mpsc::{channel, Receiver, RecvTimeoutError, Sender};
 use std::time::{Duration, Instant};
 
@@ -70,7 +70,7 @@ pub(crate) fn run(c: &Ctx) -> Result<Output> {
     keep_online(&mut be, name, tx.clone())?;
     let remote = be.remote().clone();
     std::thread::spawn(move || subscribe(&remote, &tx));
-    let mut mark = Mark::of_dispatch();
+    let mut mark = Mark::of_session();
     let want = Want { id, name, after, timeout: Duration::from_secs(secs), every: heartbeat::interval() };
     let read = || {
         let d = be.card(raw, id)?;
@@ -288,8 +288,21 @@ fn keep_online(be: &mut Backend, name: &str, tx: Sender<Push>) -> Result<()> {
 /* ------------------------------ 等待标记 ------------------------------ */
 
 /// 一次派发的等待标记：和它的配置文件（`BOARD_CONFIG`）放在一起，叫 `<派发 ID>.wait`
-pub(crate) fn mark_file(conf: &std::path::Path) -> PathBuf {
+pub(crate) fn mark_file(conf: &Path) -> PathBuf {
     conf.with_extension("wait")
+}
+
+/// 机器对话的等待标记放在哪：对话不带派发的那些变量（连 `BOARD_HOST`、`BOARD_CONFIG` 都没有），单独告诉它
+pub(crate) const MARK_ENV: &str = "BOARD_WAIT_MARK";
+
+/// board host 看等待标记：内容和上一次看到的（`seen`）不一样就是还在等
+pub(crate) fn mark_moved(file: &Path, seen: &mut Option<String>) -> bool {
+    let mark = std::fs::read_to_string(file).ok();
+    let moved = mark.is_some() && mark != *seen;
+    if moved {
+        *seen = mark;
+    }
+    moved
 }
 
 /// board host 启动的会话：等待期间每次都给标记写上不一样的内容。host 看到内容变了就算有动静，不比较时间
@@ -302,8 +315,9 @@ struct Mark {
 }
 
 impl Mark {
-    fn of_dispatch() -> Mark {
-        let file = env("BOARD_HOST").and(env("BOARD_CONFIG")).map(|c| mark_file(&PathBuf::from(c)));
+    fn of_session() -> Mark {
+        let dispatch = env("BOARD_HOST").and(env("BOARD_CONFIG")).map(|c| mark_file(&PathBuf::from(c)));
+        let file = dispatch.or_else(|| env(MARK_ENV).map(PathBuf::from));
         Mark { file, n: 0, failed: None }
     }
 

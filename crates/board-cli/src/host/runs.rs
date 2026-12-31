@@ -731,9 +731,7 @@ impl Host<'_> {
                 r.seen_len = len;
                 r.output_at = Instant::now();
             }
-            let mark = std::fs::read_to_string(crate::wait::mark_file(&r.conf)).ok();
-            if mark.is_some() && mark != r.wait_mark {
-                r.wait_mark = mark;
+            if crate::wait::mark_moved(&crate::wait::mark_file(&r.conf), &mut r.wait_mark) {
                 r.output_at = Instant::now();
             }
             // 原因只写「运行超过 30 分钟」「20 分钟没有任何输出」：服务端在评论里补上「，board host 停止了它」

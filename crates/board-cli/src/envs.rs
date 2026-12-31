@@ -353,7 +353,7 @@ fn raw(c: &mut Command, line: &str) {
 /// WSL 里要传的环境变量（WSLENV）：`/u` 只从 Windows 传进 WSL，`/p` 再把路径换成 WSL 路径。不传 BOARD_EXE。
 /// extra：另外要传的（`名字/u` 这样写好的，例如 ACP 适配器要的 `CLAUDE_CODE_EXECUTABLE/u`）
 pub fn wslenv(old: Option<&str>, extra: &[String]) -> String {
-    let mut ours = "BOARD_URL/u:BOARD_TOKEN/u:BOARD_HOST_URL/u:BOARD_HOST_TOKEN/u:BOARD_AS/u:BOARD_HOST/u:BOARD/u:BOARD_CONFIG/pu:BOARD_PIDFILE/pu".to_string();
+    let mut ours = "BOARD_URL/u:BOARD_TOKEN/u:BOARD_HOST_URL/u:BOARD_HOST_TOKEN/u:BOARD_AS/u:BOARD_HOST/u:BOARD/u:BOARD_CONFIG/pu:BOARD_PIDFILE/pu:BOARD_WAIT_MARK/pu".to_string();
     let names: Vec<&str> = extra.iter().map(|x| x.split('/').next().unwrap_or_default()).collect();
     for x in extra {
         ours = format!("{ours}:{x}");
@@ -1025,6 +1025,7 @@ mod tests {
         let w = wslenv(Some("FOO/p:BOARD_EXE"), &[]);
         assert!(w.starts_with("FOO/p:"), "{w}");
         assert!(w.contains("BOARD_CONFIG/pu") && w.contains("BOARD_AS/u") && w.contains("BOARD_PIDFILE/pu"));
+        assert!(w.contains(&format!("{}/pu", crate::wait::MARK_ENV)), "机器对话的等待标记换成 WSL 路径：{w}");
         assert!(!w.contains("BOARD_EXE"), "WSL 里用 skill 自带的 Linux 版 board");
         assert!(!wslenv(None, &[]).starts_with(':'));
         // ACP 适配器要的变量也传进去；原来 WSLENV 里同名的不再重复

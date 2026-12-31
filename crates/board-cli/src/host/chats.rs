@@ -2,7 +2,8 @@
 //!
 //! - 启动：和派发一样在这个 agent 的启动环境里跑（按角色带模型、强度、供应商），工作目录是这个启动环境里的用户主目录
 //!   （WSL 是 WSL 里的主目录）。不生成名字、不 check、不领卡、不发心跳，不注入 `BOARD_AS`、`BOARD_HOST`（连同
-//!   `BOARD_URL`、`BOARD_TOKEN` 这些连接一起去掉：对话里的 agent 不用 board）。权限请求和派发一样自动允许（board acp）。
+//!   `BOARD_URL`、`BOARD_TOKEN` 这些连接一起去掉：对话里的 agent 不用 board）；
+//!   只告诉它等待标记放在哪（`BOARD_WAIT_MARK`）：人让它用 `board wait` 等留言时，不会被当成卡住。权限请求和派发一样自动允许（board acp）。
 //!   记过 ACP 会话的带 `--resume` 接回。
 //! - 消息：任务里有还没交的（`ChatTask.prompts`）就写进它的标准输入（`{"seq", "prompt"}`），回报收下到第几条；
 //!   停止这一轮（`ChatTask.cancel`）写 `{"cancel": true}`。人写的消息原样交给它，前后不加说明。
@@ -51,11 +52,18 @@ pub(super) struct ChatRun {
     pub(super) round_at: Option<Instant>,
     pub(super) output_at: Instant,
     pub(super) seen_len: u64,
+    /// 上一次看到的等待标记（agent 在 `board wait` 里等留言时一直在改，见 [`ChatRun::mark_file`]）
+    pub(super) wait_mark: Option<String>,
     /// 这一轮已经按兜底设置停了：原因（回报成一条出错）
     pub(super) limited: Option<String>,
 }
 
 impl ChatRun {
+    /// 等待标记：`<run 目录>/chat-<ID>.wait`，在 `state` 旁边
+    fn mark_file(&self) -> PathBuf {
+        self.state.with_extension("wait")
+    }
+
     fn write(&mut self, line: &str) -> bool {
         let Some(w) = self.stdin.as_mut() else { return false };
         if writeln!(w, "{line}").and_then(|_| w.flush()).is_err() {
@@ -95,6 +103,7 @@ impl ChatRun {
     pub(super) fn cleanup(&self) {
         let _ = std::fs::remove_file(&self.procfile);
         let _ = std::fs::remove_file(&self.state);
+        let _ = std::fs::remove_file(self.mark_file());
         if let Some(dir) = self.state.parent() {
             remove_secret_files(dir, -self.id);
         }
@@ -115,7 +124,7 @@ pub(super) fn round_done(st: &crate::acp::ChatState, took: i64, idle_sent: i64) 
 }
 
 /// 对话里的 agent 不用 board：派发时注入的这些变量都不给它（board host 自己的环境里可能有）
-pub(super) const CHAT_DROP_ENV: [&str; 9] = ["BOARD_AS", "BOARD_HOST", "BOARD", "BOARD_CONFIG", "BOARD_URL", "BOARD_TOKEN", "BOARD_HOST_URL", "BOARD_HOST_TOKEN", "BOARD_AGENT_ENV"];
+pub(super) const CHAT_DROP_ENV: [&str; 10] = ["BOARD_AS", "BOARD_HOST", "BOARD", "BOARD_CONFIG", "BOARD_URL", "BOARD_TOKEN", "BOARD_HOST_URL", "BOARD_HOST_TOKEN", "BOARD_AGENT_ENV", crate::wait::MARK_ENV];
 
 impl Host<'_> {
     /// 本机有进程的对话（上报里带上，服务端据此知道哪一轮没人在跑了）
@@ -189,6 +198,10 @@ impl Host<'_> {
             let len = std::fs::metadata(&c.log).map(|m| m.len()).unwrap_or(0);
             if len > c.seen_len {
                 c.seen_len = len;
+                c.output_at = Instant::now();
+            }
+            // 在 board wait 里等留言：没有输出，也不算卡住（default/main#806）
+            if crate::wait::mark_moved(&c.mark_file(), &mut c.wait_mark) {
                 c.output_at = Instant::now();
             }
             if let (Some(at), None) = (c.round_at, &c.limited) {
@@ -344,6 +357,7 @@ impl Host<'_> {
             c.env_remove(k);
         }
         c.env("BOARD_EXE", &self.exe).stdin(Stdio::piped()).stdout(out).stderr(err);
+        c.env(crate::wait::MARK_ENV, state.with_extension("wait"));
         let mut pidfile = None;
         if env.wsl().is_some() {
             let pf = self.run.join(format!("chat-{}.pid", t.id));
@@ -389,6 +403,7 @@ impl Host<'_> {
             round_at: None,
             output_at: now,
             seen_len: start_len,
+            wait_mark: None,
             limited: None,
         };
         secret_files.keep();

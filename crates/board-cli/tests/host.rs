@@ -117,6 +117,18 @@ case "$(cat "$FAKE_DIR/mode")" in
     read -r l
     echo "chat exit: $l" >&2
     exit 0 ;;
+  chatwait)
+    # 机器对话里自己占名字、在 board wait 里等留言（没有输出）等到超时；再等一次，测试放行（$FAKE_DIR/go）后被 kill -9，
+    # 从此再也不动。对话不带连接，用测试写的 $FAKE_DIR/conn
+    . "$FAKE_DIR/conn"
+    "$BOARD_BIN" check >/dev/null || exit 9
+    "$BOARD_BIN" wait 1 --timeout 6 --json > "$FAKE_DIR/waited.tmp"
+    mv "$FAKE_DIR/waited.tmp" "$FAKE_DIR/waited"
+    "$BOARD_BIN" wait 1 --timeout 3600 > /dev/null 2>&1 &
+    w=$!
+    n=0; while [ ! -f "$FAKE_DIR/go" ] && [ $n -lt 600 ]; do sleep 0.1; n=$((n+1)); done
+    kill -9 $w
+    exec sleep 120 ;;
   review)
     # 像 dsh 那样拿不到名字像密钥的环境变量：令牌只能从 BOARD_CONFIG 指向的文件里读
     env -u BOARD_TOKEN "$BOARD_BIN" beat "$id" --final >/dev/null && env -u BOARD_TOKEN "$BOARD_BIN" move "$id" review >/dev/null
@@ -740,6 +752,51 @@ fn host_runs_chat_and_reports_took_idle_exit() {
     let (code, out) = stop(host);
     assert_eq!(code, 0, "{out}");
     assert!(out.contains(&format!("对话 #{id}：agent 退出（退出码 0）")), "{out}");
+}
+
+/// #806：机器对话的 agent 在 board wait 里等得比「没输出多久算卡住」久，这一轮不会被停；wait 被杀掉、之后真的卡住了，
+/// 照样到时间停
+#[test]
+fn board_wait_in_a_chat_is_not_a_hang() {
+    let rig = Rig::new();
+    assert_eq!(rig.board(&["new", "一"]).code, 0);
+    rig.minute_ms_short();
+    rig.ws_ready();
+    let ws = format!("--workspace={}", rig.ws().display());
+    let host = rig.spawn_host_env(&["host", "--name", "mbp", &ws], false, &[("BOARD_HEARTBEAT_INTERVAL", "0.2")]);
+    rig.online("mbp");
+    // 没输出 10 分钟（2 秒）算卡住；第一次 wait 等 6 秒，第二次一直等
+    rig.set_host("mbp", serde_json::json!({ "idleRun": 10, "maxRun": 0 }));
+    let file = |name: &str| rig.fake.with_file_name(name);
+    let conn = format!("export BOARD_URL='{}' BOARD_TOKEN='{}' BOARD_AS=chat/agent BOARD=default/main\n", rig.s.url, rig.s.token);
+    std::fs::write(file("conn"), conn).unwrap();
+    rig.mode("chatwait");
+    let id = board_core::Store::open(&rig.s.db)
+        .unwrap()
+        .write(board_core::now_ms(), board_core::Origin::ui(None), |w| w.chat_start("mbp", None, Some("claude"), None, "等 #1 的留言", "lan"))
+        .unwrap()
+        .id;
+    let stopped = || {
+        let v = board_core::Store::open(&rig.s.db).unwrap().read(|r| r.chat_view(id, 0)).unwrap();
+        v.events.iter().any(|e| e.kind == "error" && e.text.as_deref().is_some_and(|t| t.contains("10 分钟没有任何输出，board host 停止了这一轮")))
+    };
+    wait_until("第一次 wait 等到超时", Duration::from_secs(40), || file("waited").exists() || stopped());
+    assert!(!stopped(), "等留言不算卡住");
+    let v: Value = serde_json::from_str(&std::fs::read_to_string(file("waited")).unwrap()).unwrap();
+    assert_eq!((&v["timeout"], &v["warning"]), (&true.into(), &Value::Null), "{v}");
+    // 第二次更新标记（0.2 秒一次）15 次以上：没输出已经超过 2 秒，还没被停
+    let mark = rig.s.home.join(".board").join("host").join("run").join("mbp").join(format!("chat-{id}.wait"));
+    wait_until("第二次 wait 一直在更新标记", Duration::from_secs(20), || {
+        file("waited").metadata().unwrap().modified().unwrap().elapsed().unwrap() > Duration::from_secs(3)
+            && std::fs::read_to_string(&mark).is_ok_and(|s| s.trim().split(' ').nth(1).and_then(|n| n.parse::<u32>().ok()).is_some_and(|n| n >= 15))
+    });
+    assert!(!stopped());
+    // 杀掉 wait，agent 从此不动
+    std::fs::write(file("go"), "").unwrap();
+    wait_until("真的卡住了被停", Duration::from_secs(40), stopped);
+    let (code, out) = stop(host);
+    assert_eq!(code, 0, "{out}");
+    assert!(!mark.exists(), "对话进程结束后删掉标记");
 }
 
 /// 未整理里的条目派给 agent 拆解（PRD §9.1）：不领取、不移动；按建出的子卡数记「已拆解」「不用拆」，退出码非 0 记「异常退出」
