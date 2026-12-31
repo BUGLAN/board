@@ -132,6 +132,32 @@ fn new_from_shows_split_relation() {
     assert_eq!((r.code, r.error_code().as_str()), (1, "USAGE"));
 }
 
+/// 锁定的条目（default/main#805）：ls、show 看得出来；改、移、拆都得到 CARD_LOCKED，别的条目照常
+#[test]
+fn locked_entry_is_visible_and_refused() {
+    let s = start();
+    s.run(ALPHA, &["new", "长期问题", "--inbox"]);
+    s.run(ALPHA, &["new", "别的", "--inbox"]);
+    let mut store = board_core::Store::open(&s.db).unwrap();
+    store
+        .write(board_core::now_ms(), board_core::Origin::ui(None), |w| {
+            let b = w.resolve("default/main")?;
+            w.exec(&b, &board_core::Actor::human(), board_core::Cmd::Lock { id: 1, on: true })
+        })
+        .unwrap();
+    let list = s.run(ALPHA, &["ls", "--column", "inbox", "--json"]).json();
+    assert_eq!(list.as_array().unwrap().iter().map(|c| c["locked"].as_bool().unwrap()).collect::<Vec<_>>(), vec![true, false]);
+    let text = s.run(ALPHA, &["ls"]).out;
+    assert!(text.lines().any(|l| l.contains("长期问题") && l.contains("已锁定")) && text.matches("已锁定").count() == 1, "{text}");
+    assert_eq!(s.run(ALPHA, &["show", "1", "--json"]).json()["locked"], true);
+    assert!(s.run(ALPHA, &["show", "1"]).out.contains("已锁定"));
+    for args in [vec!["edit", "1", "--title", "改"], vec!["comment", "1", "评论"], vec!["move", "1", "todo"], vec!["new", "拆出", "--inbox", "--from", "1"]] {
+        let r = s.run(ALPHA, &[args, vec!["--json"]].concat());
+        assert_eq!((r.code, r.error_code().as_str()), (1, "CARD_LOCKED"), "{}{}", r.out, r.err);
+    }
+    assert_eq!(s.run(ALPHA, &["edit", "2", "--title", "改"]).code, 0);
+}
+
 /// board boards 和 board flow 的未整理张数同一口径：都只算界面上直接显示的，不提「稍后再做」「已拆分」（default/main#789）
 #[test]
 fn boards_and_flow_count_inbox_consistently() {

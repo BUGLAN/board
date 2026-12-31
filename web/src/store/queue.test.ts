@@ -597,6 +597,38 @@ describe('删除、恢复（回收站）', () => {
   });
 });
 
+describe('锁定（default/main#805）', () => {
+  const locked = (id: number) => D.useData.getState().board!.cards[id].lockedAt != null;
+  beforeEach(async () => {
+    const b = server.boards['p/a'];
+    b.cols = { ...b.cols, todo: [], inbox: [1, 2, 3] };
+    for (const id of [1, 2, 3]) b.cards[id] = card(id, { column: 'inbox' });
+    serverEdit('p/a', 1, {});
+    await D.refresh();
+  });
+
+  it('当帧锁上、保存中不能再改；被拒绝时改回来', async () => {
+    const r = D.exec({ op: 'lock', id: 1, on: true }, D.lockPatch(1, true));
+    expect([locked(1), D.cardBusy(1)]).toEqual([true, true]);
+    await expect(D.exec({ op: 'edit', id: 1, title: '改' }, D.editCard(1, { title: '改' }))).rejects.toMatchObject({ code: 'BUSY' });
+    await settle();
+    server.calls[0].fail('ALREADY_DISPATCHED');
+    await expect(r).rejects.toMatchObject({ code: 'ALREADY_DISPATCHED' });
+    expect([locked(1), D.cardBusy(1), server.calls.length]).toEqual([false, false, 1]);
+  });
+
+  it('别的窗口锁上：推送后这个窗口也锁上；锁上之前发出的修改被拒绝，内容回到原样', async () => {
+    const r = D.exec({ op: 'edit', id: 2, title: '旧页面改的' }, D.editCard(2, { title: '旧页面改的' }));
+    expect(title(2)).toBe('旧页面改的');
+    await settle();
+    serverEdit('p/a', 2, { lockedAt: 100 });
+    server.calls[0].fail('CARD_LOCKED');
+    await expect(r).rejects.toMatchObject({ code: 'CARD_LOCKED' });
+    await D.refresh();
+    expect([title(2), locked(2)]).toEqual(['卡片 2', true]);
+  });
+});
+
 describe('稍后再做的批量结果（default/main#512）', () => {
   it('全部成功：一个请求并返回每一条的 ID', async () => {
     const r = D.setLater('p/a', [1, 2], true);

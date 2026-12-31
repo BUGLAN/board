@@ -35,6 +35,7 @@
 .ctx button.danger { color: var(--danger-text); }
 .ctx button.danger svg { color: var(--danger); }
 .ctx button[disabled] { opacity: .4; pointer-events: none; }
+.ctx button[disabled][data-tip] { pointer-events: auto; cursor: default; }
 .ctx-sep { height: 1px; margin: 4px 6px; background: var(--line); }
 .ctx-swatches { display: flex; gap: var(--sp-3); padding: 6px 9px 8px; }
 .ctx-swatches .swatch { width: 18px; height: 18px; border-radius: var(--r-xs); }

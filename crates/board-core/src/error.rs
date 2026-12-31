@@ -45,12 +45,14 @@ pub enum ErrorCode {
     SessionDone,
     /// 卡片在回收站里：不能编辑、移动、加标签、评论，先恢复（PRD §8 规则 10）
     InTrash,
+    /// 「未整理」里的条目被人锁定了：解锁之前不能改、不能移动，也不能拿来拆解、合并（PRD §8 规则 14）
+    CardLocked,
     /// 存储层故障（磁盘、数据库损坏等），不属于规则拒绝
     Internal,
 }
 
 impl ErrorCode {
-    pub const ALL: [ErrorCode; 25] = [
+    pub const ALL: [ErrorCode; 26] = [
         ErrorCode::NoIdentity,
         ErrorCode::NoBoard,
         ErrorCode::BoardNotFound,
@@ -76,6 +78,7 @@ impl ErrorCode {
         ErrorCode::Dispatched,
         ErrorCode::SessionDone,
         ErrorCode::InTrash,
+        ErrorCode::CardLocked,
     ];
 
     pub fn as_str(self) -> &'static str {
@@ -105,6 +108,7 @@ impl ErrorCode {
             ErrorCode::Dispatched => "DISPATCHED",
             ErrorCode::SessionDone => "SESSION_DONE",
             ErrorCode::InTrash => "IN_TRASH",
+            ErrorCode::CardLocked => "CARD_LOCKED",
             ErrorCode::Internal => "INTERNAL",
         }
     }
@@ -142,6 +146,7 @@ impl ErrorCode {
             ErrorCode::Dispatched => "卡片已经派发给一台机器，在锁定状态里排队（或排在一个会话里）：别的 agent 不能领取、移动它，等它开始，或先取消派发",
             ErrorCode::SessionDone => "这个会话不再接着做下一张：结束会话",
             ErrorCode::InTrash => "卡片在回收站里：先恢复，才能编辑、移动或评论",
+            ErrorCode::CardLocked => "卡片已锁定，请先解锁（只有人能在界面上解锁）",
             ErrorCode::Internal => "内部错误",
         }
     }

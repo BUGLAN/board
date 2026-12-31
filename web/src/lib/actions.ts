@@ -7,7 +7,7 @@ import { boardFlow, cardTotal, INBOX, KEY_RE, PROJECT_COLORS, slug } from './sch
 import { projectDirError } from './projectDir';
 import type { CardDetail } from './types';
 import { copyText, isMobile } from './util';
-import { batchCards, batchMovePatch, boardMeta, canCardBack, canCardFwd, cardBackStep, cardFwdStep, isDraft, jumpDetail, jumpToCard, openDetail, optimistic, patchProject, projectKey, setPath, useData, type BatchResult, type Patch } from '../store/data';
+import { batchCards, batchMovePatch, boardMeta, canCardBack, canCardFwd, cardBackStep, cardFwdStep, exec, isDraft, jumpDetail, jumpToCard, lockPatch, openDetail, optimistic, patchProject, projectKey, setPath, useData, type BatchResult, type Patch } from '../store/data';
 import {
   closeSwitcher,
   confirm,
@@ -113,6 +113,18 @@ export async function untriage(path: string, ids: number[]) {
   try {
     const result = await batchCards(path, ids, { op: 'move', column: INBOX }, batchMovePatch(ids, INBOX));
     if (result.failed[0]) toastError(result.failed[0].error);
+  } catch (e) {
+    toastError(e);
+  }
+}
+
+/** 锁定的条目（default/main#805）上不能用的操作，悬停提示都写这一句 */
+export const LOCKED_TIP = '已锁定，请先解锁';
+
+/** 锁定 / 解锁「未整理」里的一条：当帧生效，被拒绝时改回来并提示 */
+export async function setLock(id: number, on: boolean) {
+  try {
+    await exec({ op: 'lock', id, on }, lockPatch(id, on));
   } catch (e) {
     toastError(e);
   }

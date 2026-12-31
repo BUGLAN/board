@@ -94,9 +94,11 @@ input:focus-visible, textarea:focus-visible { outline: none; }
   font-size: var(--fs-md); font-weight: 500; white-space: nowrap; user-select: none;
   transition: transform var(--dur-1) var(--ease-out), background-color var(--dur-2) var(--ease-out), box-shadow var(--dur-2) var(--ease-out), color var(--dur-2);
 }
-.btn:hover { --btn-bg: var(--surface-2); --btn-line: var(--line-3); }
-.btn:active { transform: scale(.96); }
+.btn:hover:where(:not([disabled])) { --btn-bg: var(--surface-2); --btn-line: var(--line-3); }
+.btn:active:where(:not([disabled])) { transform: scale(.96); }
 .btn[disabled] { opacity: .45; pointer-events: none; }
+/* 禁用的按钮写了原因（data-tip）：悬停要看得到，所以接收指针；悬停、按下的样式都不出现（上下各条的 :where(:not([disabled]))） */
+.btn[disabled][data-tip]:not([data-tip=""]) { pointer-events: auto; cursor: default; }
 .btn svg { width: 15px; height: 15px; margin-left: -2px; }
 .btn.sm svg { width: 14px; height: 14px; }
 .btn.sm { height: 28px; padding: 0 10px; font-size: var(--fs-sm); border-radius: var(--r-sm); }
@@ -109,17 +111,17 @@ input:focus-visible, textarea:focus-visible { outline: none; }
   :is(.icon-btn.sm, .switch, .lb)::before { content: ""; position: absolute; left: 50%; top: 50%; width: max(100%, 32px); height: max(100%, 32px); transform: translate(-50%, -50%); }
 }
 .btn.primary { --btn-bg: var(--invert); --btn-fg: var(--invert-text); --btn-line: transparent; }
-.btn.primary:hover { --btn-bg: color-mix(in srgb, var(--invert) 86%, var(--brand)); }
+.btn.primary:hover:where(:not([disabled])) { --btn-bg: color-mix(in srgb, var(--invert) 86%, var(--brand)); }
 .btn.brand { --btn-bg: var(--brand); --btn-fg: var(--brand-fg); --btn-line: transparent; box-shadow: 0 6px 18px -6px color-mix(in srgb, var(--brand) 70%, transparent); }
 /* 橙底按钮禁用：灯灭了，不是把亮着的橙色调淡（那样像还能点，字也看不清） */
 .btn.brand[disabled] { --btn-bg: color-mix(in srgb, var(--brand) 16%, var(--surface-3)); --btn-fg: var(--text-3); opacity: 1; box-shadow: none; }
-.btn.brand:hover { --btn-bg: color-mix(in srgb, var(--brand) 88%, var(--white)); }
+.btn.brand:hover:where(:not([disabled])) { --btn-bg: color-mix(in srgb, var(--brand) 88%, var(--white)); }
 .btn.danger { --btn-fg: var(--danger); }
-.btn.danger:hover { --btn-bg: var(--danger-soft); --btn-line: color-mix(in srgb, var(--danger) 40%, transparent); }
+.btn.danger:hover:where(:not([disabled])) { --btn-bg: var(--danger-soft); --btn-line: color-mix(in srgb, var(--danger) 40%, transparent); }
 .btn.danger-solid { --btn-bg: var(--danger); --btn-fg: var(--danger-fg); --btn-line: transparent; }
-.btn.danger-solid:hover { --btn-bg: color-mix(in srgb, var(--danger) 86%, var(--black)); }
+.btn.danger-solid:hover:where(:not([disabled])) { --btn-bg: color-mix(in srgb, var(--danger) 86%, var(--black)); }
 .btn.ghost { --btn-bg: transparent; --btn-line: transparent; box-shadow: none; }
-.btn.ghost:hover { --btn-bg: var(--surface-3); }
+.btn.ghost:hover:where(:not([disabled])) { --btn-bg: var(--surface-3); }
 
 .icon-btn {
   position: relative; display: inline-grid; place-items: center;

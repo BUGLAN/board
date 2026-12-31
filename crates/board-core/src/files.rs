@@ -610,13 +610,14 @@ pub struct Stored {
 }
 
 /// 卡片在这块白板上、没被删除；不在时 `NOT_FOUND`
-fn card_alive(conn: &Connection, board: i64, id: i64) -> Result<()> {
+/// 附件要传到的卡片：存在、没有锁定
+fn card_open(conn: &Connection, board: i64, id: i64) -> Result<()> {
     let n: i64 =
         conn.query_row("SELECT COUNT(*) FROM cards WHERE board = ?1 AND id = ?2 AND deleted_at IS NULL", params![board, id], |r| r.get(0))?;
     if n == 0 {
         return Err(BoardError::new(ErrorCode::NotFound, format!("卡片 #{id} 不存在")));
     }
-    Ok(())
+    crate::lock::ensure_unlocked(conn, board, id)
 }
 
 /// 白板说明、定时建卡模板里引用着的附件（不属于卡片，`card` 为空）：清理时留着
@@ -683,7 +684,7 @@ impl Store {
         self.read(|r| {
             let b = board(r)?;
             if let Some(id) = card {
-                card_alive(r.conn, b.id, id)?;
+                card_open(r.conn, b.id, id)?;
             }
             Ok(b)
         })
@@ -703,7 +704,7 @@ impl Store {
         self.write(now, origin, |w| {
             let b = board(w)?;
             if let Some(id) = card {
-                card_alive(w.tx, b.id, id)?;
+                card_open(w.tx, b.id, id)?;
             }
             w.tx.execute(
                 "INSERT INTO attachments (board, card, name, mime, size, sha256, created_at, created_by_kind, created_by_name)

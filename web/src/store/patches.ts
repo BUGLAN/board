@@ -473,6 +473,18 @@ export function laterPatch(ids: number[], on: boolean): Patch {
   };
 }
 
+/** 锁定 / 解锁「未整理」里的一条（default/main#805）：位置、内容都不动。目标不在了、不在「未整理」里、已经是这样：原样返回；
+    时刻在建补丁时取定，重复执行结果不变 */
+export function lockPatch(id: number, on: boolean): Patch {
+  const at = serverNow();
+  const mark = <T extends Card>(c: T): T => (c.column !== INBOX || !!c.lockedAt === on ? c : { ...c, lockedAt: on ? at : null });
+  return {
+    board: b => (b.cards[id] && mark(b.cards[id]) !== b.cards[id] ? { ...b, cards: { ...b.cards, [id]: mark(b.cards[id]) } } : b),
+    detail: d => (d.id === id ? mark(d) : d),
+    cards: [id],
+  };
+}
+
 /** 新建一条（p 由 lib/prompts 的 makePrompt 生成，id 在建补丁时定好）：放在最前面；已经有这个 id 时原样返回 */
 export function addPromptPatch(p: Prompt): Patch {
   return { prompts: list => (list.some(x => x.id === p.id) ? list : [p, ...list]), keys: [PROMPTS_BUSY] };

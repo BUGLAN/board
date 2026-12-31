@@ -44,7 +44,8 @@
   transition: color var(--dur-1), background-color var(--dur-1), box-shadow var(--dur-1);
 }
 .lb-add svg { width: 13px; height: 13px; }
-.lb-add:hover { color: var(--text); background: var(--surface-3); box-shadow: inset 0 0 0 1px var(--line-3); }
+.lb-add:disabled:not([data-tip=""]) { opacity: .45; cursor: default; }
+.lb-add:hover:not(:disabled) { color: var(--text); background: var(--surface-3); box-shadow: inset 0 0 0 1px var(--line-3); }
 
 .card-labels { display: flex; flex-wrap: wrap; gap: var(--sp-2); margin-top: 7px; }
 /* 卡片上显示全部标签：换行排列；名字太长时在卡片宽度内省略，不撑破卡片 */

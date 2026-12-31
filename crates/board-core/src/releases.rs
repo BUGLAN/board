@@ -145,6 +145,9 @@ pub struct SyncResult {
     pub already: usize,
     /// 找不到的卡片（白板不存在、卡片不存在或在回收站里）
     pub missing: Vec<String>,
+    /// 锁定了、没打上标签的条目（PRD §8 规则 14）：解锁后再同步一次。旧服务端没有这个字段
+    #[serde(default)]
+    pub locked: Vec<String>,
 }
 
 /// 里程碑页的一个版本
@@ -275,7 +278,7 @@ impl W<'_> {
             }
         }
         let system = Actor::system();
-        let (mut added, mut already, mut missing) = (Vec::new(), 0usize, Vec::new());
+        let (mut added, mut already, mut missing, mut locked) = (Vec::new(), 0usize, Vec::new(), Vec::new());
         for r in &refs {
             let Some((board_key, id)) = parse_ref(r) else {
                 missing.push(r.clone());
@@ -300,6 +303,10 @@ impl W<'_> {
             )?;
             if has > 0 {
                 already += 1;
+                continue;
+            }
+            if crate::lock::is_locked(self.tx, board.id, id)? {
+                locked.push(r.clone());
                 continue;
             }
             self.exec(&board, &system, Cmd::Label { id, add: vec![label.id], remove: vec![] })?;
@@ -329,7 +336,7 @@ impl W<'_> {
             [label.id],
             |r| r.get(0),
         )?;
-        Ok(SyncResult { label: Label { uses, ..label }, created, added, already, missing })
+        Ok(SyncResult { label: Label { uses, ..label }, created, added, already, missing, locked })
     }
 
     /// 写入未发版的提交（`board land` 推完、`board versions sync`）：按提交号合并进已有的；已经在某个版本里的、

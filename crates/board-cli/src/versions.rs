@@ -200,6 +200,7 @@ pub fn run(pos: &[String], project: Option<&str>, dir: Option<&str>, dry_run: bo
             "added": res.as_ref().map(|r| r.added.clone()),
             "already": res.as_ref().map(|r| r.already),
             "missing": res.as_ref().map(|r| r.missing.clone()),
+            "locked": res.as_ref().map(|r| r.locked.clone()),
         }));
         let mut line = format!("{} 张卡片", cards.len());
         if let Some(r) = &res {
@@ -215,6 +216,9 @@ pub fn run(pos: &[String], project: Option<&str>, dir: Option<&str>, dry_run: bo
         if let Some(r) = &res {
             if !r.missing.is_empty() {
                 text += &format!("  {}\n", p.yellow(&format!("找不到：{}", r.missing.join("、"))));
+            }
+            if !r.locked.is_empty() {
+                text += &format!("  {}\n", p.yellow(&format!("已锁定，没打上标签：{}", r.locked.join("、"))));
             }
         }
     }

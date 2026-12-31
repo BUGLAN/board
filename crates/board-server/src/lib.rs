@@ -326,6 +326,7 @@ impl IntoResponse for ApiError {
             ErrorCode::NotLoggedIn | ErrorCode::InvalidToken => StatusCode::UNAUTHORIZED,
             ErrorCode::NotAuthor => StatusCode::FORBIDDEN,
             ErrorCode::InTrash => StatusCode::GONE,
+            ErrorCode::CardLocked => StatusCode::LOCKED,
             ErrorCode::Internal => StatusCode::INTERNAL_SERVER_ERROR,
             _ => StatusCode::CONFLICT,
         };
@@ -920,6 +921,7 @@ fn card_id_of(cmd: &Cmd) -> Option<i64> {
         | Cmd::GiveUp { id, .. }
         | Cmd::Later { id, .. }
         | Cmd::Unsplit { id }
+        | Cmd::Lock { id, .. }
         | Cmd::Copy { id, .. }
         | Cmd::Claim { id: Some(id) } => Some(*id),
     }

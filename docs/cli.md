@@ -352,6 +352,7 @@
     "holder": null,
     "id": 9,
     "labels": [],
+    "locked": false,
     "priority_labels": [],
     "title": "调研：一个仓库是否需要多块白板"
   },
@@ -360,6 +361,7 @@
     "holder": null,
     "id": 2,
     "labels": ["bug", "Windows"],
+    "locked": false,
     "priority_labels": [],
     "title": "Windows 下路径分隔符导致快照测试失败"
   },
@@ -368,6 +370,7 @@
     "holder": "beta",
     "id": 3,
     "labels": ["bug"],
+    "locked": false,
     "priority_labels": [],
     "title": "无网络时 `sync` 命令直接 panic"
   }
@@ -448,6 +451,7 @@
   "holder": "beta",
   "id": 2,
   "labels": ["bug", "Windows"],
+  "locked": false,
   "priority_labels": [],
   "run_started_at": "2026-11-13T15:23:40-05:00",
   "split_from": null,
@@ -491,6 +495,7 @@
   "holder": null,
   "id": 13,
   "labels": ["文档"],
+  "locked": false,
   "priority_labels": [],
   "run_started_at": null,
   "split_from": null,
@@ -552,6 +557,7 @@
   "holder": null,
   "id": 13,
   "labels": ["文档"],
+  "locked": false,
   "priority_labels": [],
   "run_started_at": null,
   "split_from": null,
@@ -604,6 +610,7 @@
   "holder": "docs/writer",
   "id": 13,
   "labels": ["文档"],
+  "locked": false,
   "priority_labels": [],
   "run_started_at": null,
   "split_from": null,
@@ -839,6 +846,7 @@ worktree 里有没推的改动时退出码 1，没有切换，`step` 是 `save`�
   "holder": null,
   "id": 13,
   "labels": ["文档", "社区"],
+  "locked": false,
   "priority_labels": [],
   "run_started_at": null,
   "split_from": null,
@@ -882,6 +890,7 @@ worktree 里有没推的改动时退出码 1，没有切换，`step` 是 `save`�
   "holder": "docs/writer",
   "id": 13,
   "labels": ["文档"],
+  "locked": false,
   "priority_labels": [],
   "run_started_at": "2026-11-13T15:51:08-05:00",
   "split_from": null,
@@ -964,6 +973,7 @@ board wait 13 --after 52 --json
   "holder": "docs/writer",
   "id": 13,
   "labels": ["文档", "社区"],
+  "locked": false,
   "priority_labels": [],
   "run_started_at": "2026-11-13T15:51:08-05:00",
   "split_from": null,
@@ -1084,6 +1094,7 @@ board wait 13 --after 52 --json
     "holder": "docs/writer",
     "id": 13,
     "labels": ["文档", "社区"],
+    "locked": false,
     "priority_labels": [],
     "run_started_at": "2026-11-13T15:51:08-05:00",
     "split_from": null,
@@ -1319,7 +1330,7 @@ board dispatch 6 --cancel --id 31 --json   # 只停派发 31 这一个协作者
 
 ### `board versions sync`
 
-`--dry-run` 时 `added`、`already`、`created`、`missing` 为 `null`；真正写入后是数量或名称，`created` 表示这次有没有新建版本标签：
+`--dry-run` 时 `added`、`already`、`created`、`missing`、`locked` 为 `null`；真正写入后是数量或名称，`created` 表示这次有没有新建版本标签，`locked` 是锁定了、没打上标签的条目：
 
 ```json
 {
@@ -1332,6 +1343,7 @@ board dispatch 6 --cancel --id 31 --json   # 只停派发 31 这一个协作者
       "cards": 0,
       "commits": 10,
       "created": true,
+      "locked": [],
       "loose": 10,
       "missing": [],
       "name": "v0.1.25",

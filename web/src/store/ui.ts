@@ -419,6 +419,7 @@ const ERROR_TITLES: Record<string, string> = {
   BOARD_NOT_ON_HOST: '机器没有这块白板的目录',
   NOT_IN_TODO: '卡片不在可领取状态',
   IN_TRASH: '卡片在回收站里',
+  CARD_LOCKED: '已锁定',
 };
 /** 操作被拒绝的提示；extra 可以补充说明或加一个按钮（例如「恢复草稿」） */
 export function toastError(err: unknown, extra: Partial<Pick<Toast, 'title' | 'text' | 'action' | 'duration'>> = {}) {

@@ -10,11 +10,13 @@
    - 拆解（PRD §10.5、§9.1）：展开的一行「拆解」；正在拆解的标「拆解中 · 机器 · agent」，展开后可以停止。
      拆出卡之后成组（树形缩进）：原条目是组里第一行、后面写「拆成 N 张」，点开看它的描述；拆出的卡缩进一级、树线连着原条目。
      拆出的卡都还在未整理里时可以「撤销拆解」（拆出的卡进回收站，原条目回来）；全都整理走了之后原条目一直隐藏（lib/split）
+   - 锁定（PRD §8 规则 14，default/main#805）：锁住的条目留在原处，收起时标题前有锁；勾选、滑动和这一条上的操作都不能用，
+     解锁和锁定是同一个按钮
    ========================================================================== */
 import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from 'react';
 import { createPortal } from 'react-dom';
 import { create } from 'zustand';
-import { openCard, triage, triageMany, untriage } from '../lib/actions';
+import { LOCKED_TIP, openCard, setLock, triage, triageMany, untriage } from '../lib/actions';
 import { bulkLabel } from '../lib/boardSelect';
 import { cardDispatch, hostWords } from '../lib/hosts';
 import { boardFlow, INBOX } from '../lib/schema';
@@ -428,12 +430,13 @@ export function InboxPage() {
     inboxPath = path;
     if (!first) setInbox({ checked: [], open: null, src: null, merge: null, focus: null, page: 'inbox' });
   }, [path]);
-  // 已经不在「未整理」里的条目从勾选里去掉（整理走了、别的窗口删了）
+  // 已经不在「未整理」里的（整理走了、别的窗口删了）、刚锁定的条目从勾选里去掉
   useEffect(() => {
     if (!all) return;
     const ids = new Set(all.map(c => c.id));
+    const free = new Set(all.filter(c => !c.lockedAt).map(c => c.id));
     const st = useInbox.getState();
-    if (st.checked.some(c => !ids.has(c))) setInbox({ checked: st.checked.filter(c => ids.has(c)) });
+    if (st.checked.some(c => !free.has(c))) setInbox({ checked: st.checked.filter(c => free.has(c)) });
     if (st.open != null && !ids.has(st.open)) setInbox({ open: null });
   }, [all]);
 
@@ -446,13 +449,14 @@ export function InboxPage() {
     if (reveal.pulse) replay(el, 'pulse');
   }, [reveal]);
 
+  const freeIds = useMemo(() => flat.filter(canCheck).map(c => c.id), [flat]);
   const check = useRangeSelect(flatIds, update => setInbox({ checked: update(useInbox.getState().checked) }), {
-    canSelect: id => !isDraft(id),
+    canSelect: id => freeIds.includes(id),
     resetKey: path,
   });
   useSelectKeys({
     enabled: plain && view === 'list',
-    ids: flatIds.filter(id => !isDraft(id)),
+    ids: freeIds,
     onSelectAll: ids => setInbox({ checked: ids }),
     onEscape: () => {
       const st = useInbox.getState();
@@ -608,7 +612,7 @@ export function InboxPage() {
 function GroupSection({
   g, checked, open, now, labels, all, home, onCheck,
 }: { g: GroupOf; checked: number[]; open: number | null; now: number; labels: Label[]; all: Card[]; home: string; onCheck: (id: number, shift: boolean) => void }) {
-  const ids = g.rows.filter(c => !isDraft(c.id)).map(c => c.id);
+  const ids = g.rows.filter(canCheck).map(c => c.id);
   const allOn = ids.length > 0 && ids.every(id => checked.includes(id));
   const some = !allOn && ids.some(id => checked.includes(id));
   return (
@@ -618,6 +622,7 @@ function GroupSection({
           on={allOn}
           some={some}
           label={allOn ? `取消勾选「${g.label}」` : `勾选「${g.label}」这一组`}
+          lock={g.rows.every(c => c.lockedAt) ? LOCKED_TIP : undefined}
           onToggle={() => {
             const cur = useInbox.getState().checked;
             setInbox({ checked: allOn ? cur.filter(c => !ids.includes(c)) : [...new Set([...cur, ...ids])] });
@@ -648,6 +653,33 @@ function GroupSection({
         )}
       </div>
     </section>
+  );
+}
+
+/** 能勾选的条目：还在新建的临时卡、锁定的不能 */
+const canCheck = (c: Card) => !isDraft(c.id) && !c.lockedAt;
+
+/** 锁定 / 解锁（default/main#805）：列表的行上只有图标，展开后带文字。正在拆解的先停止才能锁 */
+function LockButton({ card: c, saving, text }: { card: Card; saving: boolean; text?: boolean }) {
+  const busy = useData(s => !!cardDispatch(s.ws, s.path, c.id));
+  const on = !!c.lockedAt;
+  return (
+    <Tip text={on ? '解锁' : busy ? '还在拆：先停止' : '锁定：留在列表里，解锁前不能修改和移动'}>
+      <button
+        type="button"
+        className={text ? 'btn sm ghost' : 'icon-btn sm ib-lock-btn'}
+        aria-label={on ? '解锁' : '锁定'}
+        disabled={saving || isDraft(c.id) || (busy && !on)}
+        data-tip-pos={text ? 'top' : undefined}
+        onClick={e => {
+          e.stopPropagation();
+          void setLock(c.id, !on);
+        }}
+      >
+        <Icon name={on ? 'unlock' : 'lock'} />
+        {text && (on ? '解锁' : '锁定')}
+      </button>
+    </Tip>
   );
 }
 
@@ -766,7 +798,8 @@ function SplitBundle({
   const board = useData(s => s.board);
   // 一共拆出了几张（白板上的，含快照省略的，不含回收站里的）：有的已经整理走了，组里只剩还在未整理的
   const total = useData(s => (kidsOf(s.board?.cards).get(p.id)?.length ?? 0) + omittedKids(s.board?.splitOmitted, p.id));
-  const ids = cards.filter(c => !isDraft(c.id)).map(c => c.id);
+  const ids = cards.filter(canCheck).map(c => c.id);
+  const lockedKid = cards.find(c => c.lockedAt);
   const allOn = ids.length > 0 && ids.every(id => checked.includes(id));
   const some = !allOn && ids.some(id => checked.includes(id));
   const gone = total - cards.length;
@@ -777,6 +810,7 @@ function SplitBundle({
           on={allOn}
           some={some}
           label={allOn ? `取消勾选从 #${p.id} 拆出的卡` : `勾选从 #${p.id} 拆出的卡`}
+          lock={cards.every(c => c.lockedAt) ? LOCKED_TIP : undefined}
           onToggle={() => {
             const cur = useInbox.getState().checked;
             setInbox({ checked: allOn ? cur.filter(c => !ids.includes(c)) : [...new Set([...cur, ...ids])] });
@@ -796,12 +830,12 @@ function SplitBundle({
         </button>
         {d && <SplittingMark d={d} />}
         {undoable && (
-          <Tip text={d ? '还在拆：先停止' : '删掉拆出的卡（进回收站），原条目回到未整理'}>
+          <Tip text={d ? '还在拆：先停止' : lockedKid ? `#${lockedKid.id} ${LOCKED_TIP}` : '删掉拆出的卡（进回收站），原条目回到未整理'}>
             <button
               type="button"
               className="btn sm ghost ib-undo-split"
               aria-label="撤销拆解"
-              disabled={busy || !!d}
+              disabled={busy || !!d || !!lockedKid}
               data-tip-pos="top"
               onClick={() => void undoSplit(p)}
             >
@@ -862,6 +896,7 @@ export const Row = memo(function Row({
   const ref = useRef<HTMLDivElement>(null);
   const draft = isDraft(c.id);
   const isnew = useData(s => entryIsNew(s.path, c));
+  const locked = !!c.lockedAt;
   useLayoutEffect(() => {
     if (flash) replay(ref.current, 'flash');
   }, [flash?.key]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -879,12 +914,12 @@ export const Row = memo(function Row({
     );
   };
   // 往右滑：直接收到「稍后再做」（default/main#303）
-  const sw = useSwipe(1, !draft && !saving, () => void doLater([c.id], true));
+  const sw = useSwipe(1, !draft && !saving && !locked, () => void doLater([c.id], true));
   return (
     <div
       ref={ref}
       data-ib={renderKey(c.id)}
-      className={cx('ib-row', checked && 'checked', open && 'open', saving && 'saving', draft && 'draft', isnew && 'is-new', sw.state && `swipe-${sw.state}`)}
+      className={cx('ib-row', checked && 'checked', open && 'open', saving && 'saving', draft && 'draft', locked && 'locked', isnew && 'is-new', sw.state && `swipe-${sw.state}`)}
       style={flash ? { ['--flash' as string]: flash.color } : undefined}
     >
       <div className="ib-swipe">
@@ -894,7 +929,7 @@ export const Row = memo(function Row({
         role="button"
         tabIndex={0}
         aria-expanded={open}
-        aria-label={`#${c.id} ${c.title}${isnew ? '（新的）' : ''}`}
+        aria-label={`#${c.id} ${c.title}${isnew ? '（新的）' : ''}${locked ? '（已锁定）' : ''}`}
         style={sw.style}
         {...sw.handlers}
         onClick={e => {
@@ -911,7 +946,7 @@ export const Row = memo(function Row({
           if (e.key === 'x') onCheck(c.id, e.shiftKey);
         }}
       >
-        {draft ? <span className="ib-check" aria-hidden="true" /> : <Check on={checked} label={`勾选 #${c.id} ${c.title}`} onToggle={shift => onCheck(c.id, shift)} />}
+        {draft ? <span className="ib-check" aria-hidden="true" /> : <Check on={checked} label={`勾选 #${c.id} ${c.title}`} lock={locked ? LOCKED_TIP : undefined} onToggle={shift => onCheck(c.id, shift)} />}
         <span className="ib-idwrap">
           {/* 新条目：编号前面一个点（展开看过就消失，PRD §10.5）。
               没点的时候也留着这一格，所有行的 # 才落在同一条竖线上（default/main#625） */}
@@ -941,6 +976,7 @@ export const Row = memo(function Row({
           <b>
             {/* 手机上不显示编号那一栏：新的标记放在标题前面 */}
             {isnew && <i className="ib-newdot ib-newdot-m" aria-hidden="true" />}
+            {locked && <Icon name="lock" className="ib-lock" />}
             <Title text={c.title} />
           </b>
           {text && <span>{text}</span>}
@@ -951,12 +987,13 @@ export const Row = memo(function Row({
         </span>
         <span className="ib-meta">{saving ? <span className="ib-saving" role="status" aria-label="保存中" /> : <Age card={c} now={now} />}</span>
         <span className="ib-acts">
-          <Tip text={`整理到「${home}」`}>
+          <LockButton card={c} saving={saving} />
+          <Tip text={locked ? LOCKED_TIP : `整理到「${home}」`}>
             <button
               type="button"
               className="icon-btn sm"
               aria-label={`整理到「${home}」`}
-              disabled={saving || draft}
+              disabled={saving || draft || locked}
               onClick={e => {
                 e.stopPropagation();
                 focusAfter(e);
@@ -966,12 +1003,12 @@ export const Row = memo(function Row({
               <Icon name="move" />
             </button>
           </Tip>
-          <Tip text="稍后再做：先收起来，不在列表里">
+          <Tip text={locked ? LOCKED_TIP : '稍后再做：先收起来，不在列表里'}>
             <button
               type="button"
               className="icon-btn sm"
               aria-label="稍后再做"
-              disabled={saving || draft}
+              disabled={saving || draft || locked}
               onClick={e => {
                 e.stopPropagation();
                 // 和右滑一样：行往右滑出去、原地收起，再移走
@@ -981,12 +1018,12 @@ export const Row = memo(function Row({
               <Icon name="timer" />
             </button>
           </Tip>
-          <Tip text="删除">
+          <Tip text={locked ? LOCKED_TIP : '删除'}>
             <button
               type="button"
               className="icon-btn sm ib-del"
               aria-label="删除"
-              disabled={saving || draft}
+              disabled={saving || draft || locked}
               onClick={e => {
                 e.stopPropagation();
                 void doDelete([c.id], [c]);
@@ -1010,6 +1047,9 @@ export const Row = memo(function Row({
 function RowEdit({ card: c, now, all, home, saving }: { card: Card; now: number; all: Card[]; home: string; saving: boolean }) {
   const [pick, setPick] = useState<DOMRect | null>(null);
   const d = useData(s => cardDispatch(s.ws, s.path, c.id));
+  const locked = !!c.lockedAt;
+  const off = saving || locked;
+  const why = locked ? LOCKED_TIP : '';
   return (
     <div className="ib-edit">
       {d && <SplitNote d={d} />}
@@ -1022,65 +1062,78 @@ function RowEdit({ card: c, now, all, home, saving }: { card: Card; now: number;
           {c.splitFrom != null && <> · 拆自 #{c.splitFrom}</>}
         </span>
       </div>
-      <TitleEditor card={c} locked={false} busy={saving} />
+      <TitleEditor card={c} locked={locked} busy={saving} />
       <CardLabels card={c} saving={saving} />
       <div className="ib-desc">
-        <DescEditor card={c} locked={false} busy={saving} />
+        <DescEditor card={c} locked={locked} busy={saving} />
       </div>
       <div className="ib-editacts">
-        <button className="btn sm ghost ib-del" type="button" disabled={saving} onClick={() => void doDelete([c.id], [c])}>
-          <Icon name="trash" />
-          删除
-        </button>
-        <button className="btn sm ghost" type="button" disabled={saving} onClick={() => void doLater([c.id])}>
-          <Icon name="timer" />
-          稍后再做
-        </button>
+        <Tip text={why}>
+          <button className="btn sm ghost ib-del" type="button" disabled={off} data-tip-pos="top" onClick={() => void doDelete([c.id], [c])}>
+            <Icon name="trash" />
+            删除
+          </button>
+        </Tip>
+        <Tip text={why}>
+          <button className="btn sm ghost" type="button" disabled={off} data-tip-pos="top" onClick={() => void doLater([c.id])}>
+            <Icon name="timer" />
+            稍后再做
+          </button>
+        </Tip>
+        <LockButton card={c} saving={saving} text />
         <span className="spacer" />
         <Tip text="动态、评论、附件">
           <button className="btn sm ghost" type="button" onClick={() => openCard(c.id)} data-tip-pos="top">
             打开详情
           </button>
         </Tip>
-        <button className="btn sm" type="button" disabled={saving || all.length < 2} onClick={e => setPick(e.currentTarget.getBoundingClientRect())}>
-          <Icon name="merge" />
-          并到…
-        </button>
+        <Tip text={why}>
+          <button className="btn sm" type="button" disabled={off || all.length < 2} data-tip-pos="top" onClick={e => setPick(e.currentTarget.getBoundingClientRect())}>
+            <Icon name="merge" />
+            并到…
+          </button>
+        </Tip>
         <Tip
           text={
-            d ? '已经派出去了：在上面取消或停止' : '派给一台机器上的 agent 拆成几张能直接做的卡（够小的整理成一张），记到未整理、挂在这一条下面'
+            locked ? LOCKED_TIP : d ? '已经派出去了：在上面取消或停止' : '派给一台机器上的 agent 拆成几张能直接做的卡（够小的整理成一张），记到未整理、挂在这一条下面'
           }
         >
-          <button className="btn sm" type="button" disabled={saving || !!d} data-tip-pos="top" onClick={() => openDispatch(c.id)}>
+          <button className="btn sm" type="button" disabled={off || !!d} data-tip-pos="top" onClick={() => openDispatch(c.id)}>
             <Icon name="dispatch" />
             拆解
           </button>
         </Tip>
-        <button
-          className="btn sm"
-          type="button"
-          aria-haspopup="menu"
-          disabled={saving}
-          onClick={e => {
-            const cur = useUI.getState().ctx;
-            if (cur?.kind === 'move' && cur.id === String(c.id)) return closeCtx();
-            openCtx({ kind: 'move', id: String(c.id), x: 0, y: 0, anchor: e.currentTarget.getBoundingClientRect() });
-          }}
-        >
-          <Icon name="move" />
-          移动到
-        </button>
-        <button
-          className="btn sm brand ib-triage"
-          type="button"
-          disabled={saving}
-          onClick={e => {
-            focusAfter(e);
-            void doTriage([c.id], 'edit');
-          }}
-        >
-          整理到「{home}」
-        </button>
+        <Tip text={why}>
+          <button
+            className="btn sm"
+            type="button"
+            aria-haspopup="menu"
+            disabled={off}
+            data-tip-pos="top"
+            onClick={e => {
+              const cur = useUI.getState().ctx;
+              if (cur?.kind === 'move' && cur.id === String(c.id)) return closeCtx();
+              openCtx({ kind: 'move', id: String(c.id), x: 0, y: 0, anchor: e.currentTarget.getBoundingClientRect() });
+            }}
+          >
+            <Icon name="move" />
+            移动到
+          </button>
+        </Tip>
+        <Tip text={why}>
+          <button
+            className="btn sm brand ib-triage"
+            type="button"
+            disabled={off}
+            data-tip-pos="top"
+            onClick={e => {
+              focusAfter(e);
+              void doTriage([c.id], 'edit');
+            }}
+          >
+            整理到「{home}」
+          </button>
+        </Tip>
       </div>
       {pick && (
         <MergePick
@@ -1142,7 +1195,7 @@ function MergePick({ anchor, self, all, onPick, onClose }: { anchor: DOMRect; se
       <input className="input ib-pick-q" autoFocus placeholder="筛选" value={q} onChange={e => setQ(e.target.value)} />
       <div className="ib-pick-list">
         {list.map(c => (
-          <button key={c.id} type="button" data-do="pick" onClick={() => onPick(c.id)}>
+          <button key={c.id} type="button" data-do="pick" disabled={!!c.lockedAt} data-tip={c.lockedAt ? LOCKED_TIP : undefined} onClick={() => onPick(c.id)}>
             <span className="ib-id mono">#{c.id}</span>
             <span className="ib-pick-t">{c.title}</span>
             {rel.has(c.id) && <span className="ib-likely">相似</span>}
@@ -1221,6 +1274,7 @@ function OneView({ groups, now, all, home }: { groups: GroupOf[]; now: number; a
       <article key={c.id} className={cx('ib-one-card', dir.current > 0 ? 'from-r' : 'from-l', saving && 'saving')} aria-label={`#${c.id} ${c.title}`}>
         <div className="ib-one-head">
           <span className="ib-id mono">#{c.id}</span>
+          {c.lockedAt && <Icon name="lock" className="ib-lock" />}
           {/* 拆自、记下多久在下面来源那一行里写了：这里只标拆解中 */}
           <SplitMarks card={c} inBundle />
           <span className="spacer" />
@@ -1319,6 +1373,8 @@ function MergeSheet({ req }: { req: MergeReq }) {
   }, [board, src.length]); // eslint-disable-line react-hooks/exhaustive-deps
   if (!target) return null;
   const busy = src.some(c => cardBusy(c.id));
+  // 开着预览时别的窗口锁了其中一条
+  const locked = src.find(c => c.lockedAt);
   const submit = () => {
     const title = v.title.trim();
     if (!title) {
@@ -1428,10 +1484,12 @@ function MergeSheet({ req }: { req: MergeReq }) {
           <button className="btn sm ghost" type="button" onClick={close}>
             取消
           </button>
-          <button className="btn sm brand" type="button" disabled={busy} onClick={submit}>
-            <Icon name="merge" />
-            合并成 #{req.keep}
-          </button>
+          <Tip text={locked ? `#${locked.id} ${LOCKED_TIP}` : ''}>
+            <button className="btn sm brand" type="button" disabled={busy || !!locked} data-tip-pos="top" data-tip-align="end" onClick={submit}>
+              <Icon name="merge" />
+              合并成 #{req.keep}
+            </button>
+          </Tip>
         </div>
       </div>
     </>,

@@ -359,6 +359,7 @@ fn cmd_json(cmd: &Cmd) -> Value {
         | Cmd::Seen { .. }
         | Cmd::Later { .. }
         | Cmd::Unsplit { .. }
+        | Cmd::Lock { .. }
         | Cmd::Copy { .. } => unreachable!("CLI 不构造这条命令"),
     }
 }

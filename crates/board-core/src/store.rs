@@ -107,6 +107,8 @@ CREATE TABLE IF NOT EXISTS cards (
   -- 拆解过（default/main#735）：第一次有卡 --from 它建出来的时间；NULL = 没拆过。「未整理」里拆解过的原条目一直隐藏，
   -- 删掉拆出的卡也不清，只有「撤销拆解」（Cmd::Unsplit）清掉；从回收站恢复一张拆出的卡时重新记上
   split_at        INTEGER,
+  -- 锁定（default/main#805）：人锁住「未整理」里的这一条的时间；NULL = 没锁。锁着时只读，见 lock.rs
+  locked_at       INTEGER,
   -- 在回收站里：删除的时间；NULL = 正常（PRD §8 规则 10）。回收站里的卡片和它的动态、评论、附件都还在，一直留着，只有人「永久删除」（Cmd::Purge）才真的删掉
   deleted_at      INTEGER,
   -- 回收站里：谁删的
@@ -550,6 +552,8 @@ impl Store {
                    AND EXISTS (SELECT 1 FROM cards k WHERE k.board = cards.board AND k.split_from = cards.id AND k.id <> cards.id)",
             )
         })?;
+        // 旧数据库的卡片没有锁定：都没锁
+        add_cols(conn, "cards", &[("locked_at", "INTEGER")])?;
         // 旧数据库的卡片没有「复制自」
         let has_copy: bool =
             conn.query_row("SELECT COUNT(*) FROM pragma_table_info('cards') WHERE name = 'copied_from'", [], |r| r.get::<_, i64>(0))? > 0;
@@ -1377,7 +1381,7 @@ fn cards_from(conn: &Connection, cond: &str, p: impl rusqlite::Params, skip: &[i
                 c.deleted_at, c.deleted_by_kind, c.deleted_by_name, c.del_col, c.del_pos, c.del_from,
                 c.split_from, c.later_at,
                 (SELECT a.agent FROM agents a WHERE a.name = c.holder),
-                c.copied_from, c.split_at
+                c.copied_from, c.split_at, c.locked_at
          FROM cards c WHERE 1 = 1 {cond} {skip} ORDER BY {COL_ORDER}, c.pos, c.id"
     );
     let mut st = conn.prepare(&sql)?;
@@ -1414,6 +1418,7 @@ fn cards_from(conn: &Connection, cond: &str, p: impl rusqlite::Params, skip: &[i
             copied_from: r.get(31)?,
             later_at: r.get(29)?,
             split_at: r.get(32)?,
+            locked_at: r.get(33)?,
         };
         let by_kind: Option<String> = r.get(23)?;
         let row = TrashRow {
@@ -1617,6 +1622,7 @@ impl<'a> W<'a> {
         if others == 0 {
             return Err(BoardError::usage("整个工作区至少要保留一块白板"));
         }
+        self.ensure_none_locked("b.project = ?1", key, "不能删除项目")?;
         self.tx.execute("DELETE FROM projects WHERE key = ?1", [key])?;
         // 这个项目单独配的环境变量（envvars.rs）：不是外键，跟着删
         self.tx.execute("DELETE FROM env_vars WHERE project = ?1", [key])?;
@@ -1753,6 +1759,7 @@ impl<'a> W<'a> {
         if self.board_count()? <= 1 {
             return Err(BoardError::usage("整个工作区至少要保留一块白板"));
         }
+        self.ensure_none_locked("c.board = ?1", b.id, "不能删除白板")?;
         self.tx.execute("DELETE FROM boards WHERE id = ?1", [b.id])?;
         self.changed = true;
         self.boards_gone = true;
@@ -1874,6 +1881,7 @@ impl<'a> W<'a> {
     /// 删除标签：它会从项目内所有卡片上移除（外键级联）
     pub fn delete_label(&mut self, project: &str, id: i64) -> Result<()> {
         self.label_exists(project, id)?;
+        self.ensure_none_locked("EXISTS (SELECT 1 FROM card_labels cl WHERE cl.board = c.board AND cl.card = c.id AND cl.label = ?1)", id, "不能删除标签，它打在锁定的条目上")?;
         // 打着它的卡片跟着去掉这个标签（card_labels 级联删除）：这些卡片所在的白板算改到
         let boards: Vec<i64> = self.collect("SELECT DISTINCT board FROM card_labels WHERE label = ?1", [id], |r| r.get(0))?;
         self.touched.extend(boards);

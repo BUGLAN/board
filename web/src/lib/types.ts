@@ -251,6 +251,8 @@ export interface Card {
   /** 拆解过（default/main#735）：第一次有卡拆自它的时间；没拆过为 null。「未整理」里拆解过的原条目一直隐藏，
       删掉拆出的卡也不变，只有「撤销拆解」清掉。旧服务端没有这个字段（undefined） */
   splitAt?: number | null;
+  /** 锁定（default/main#805）：人锁住「未整理」里这一条的时间；没锁为 null。锁着时只读，只能先解锁。旧服务端没有这个字段 */
+  lockedAt?: number | null;
 }
 
 /** 「未整理」里的条目是不是「新」：agent 记下、人还没看过 */
@@ -386,6 +388,8 @@ export type ErrorCode =
   | 'INTERNAL'
   /** 卡片在回收站里，不能编辑、移动、评论：先恢复 */
   | 'IN_TRASH'
+  /** 「未整理」里的条目锁定了：先解锁 */
+  | 'CARD_LOCKED'
   | 'NETWORK'
   /** 界面自己的：上一次修改还没保存完，不能再改同一个对象（不发请求） */
   | 'BUSY';
@@ -430,6 +434,8 @@ export type Cmd =
   | { op: 'later'; id: number; on: boolean }
   /** 撤销拆解（仅人，default/main#735）：id 是「未整理」里拆解过的原条目；拆出的卡（都还在未整理里）进回收站，原条目回到列表里 */
   | { op: 'unsplit'; id: number }
+  /** 锁定（on）/ 解锁「未整理」里的一条（仅人，default/main#805）：锁着时别的命令都得到 CARD_LOCKED */
+  | { op: 'lock'; id: number; on: boolean }
   /** 复制为新卡片（仅人，PRD §10.8）：按给的标题、描述、标签新建一张，不带原卡的动态、领取、耗时；
       files 把新描述里引用的原卡附件复制一份；move_to（移到一个状态）/ trash（移进回收站）在同一个写事务里处理原卡 */
   | { op: 'copy'; id: number; title: string; body?: string; column?: 'inbox'; labels?: number[]; files?: boolean; move_to?: ColumnKey; trash?: boolean };

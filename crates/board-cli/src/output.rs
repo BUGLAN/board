@@ -98,6 +98,7 @@ impl Fmt<'_> {
             "column": c.column,
             "title": c.title,
             "holder": c.holder,
+            "locked": c.locked_at.is_some(),
             "labels": self.labels(c),
             "priority_labels": self.priority_labels(c),
         })
@@ -111,6 +112,7 @@ impl Fmt<'_> {
             "url": (self.url_of)(c.id),
             "column": c.column,
             "group": c.inbox_group(),
+            "locked": c.locked_at.is_some(),
             "title": c.title,
             "body": c.body,
             "holder": c.holder,
@@ -148,7 +150,7 @@ impl Fmt<'_> {
             return format!("{}\n", p.dim("（没有匹配的卡片）"));
         }
         let tw = cards.iter().map(|c| width(&c.title)).max().unwrap_or(0).min(56) + 2;
-        let tags: Vec<String> = cards.iter().map(|c| self.tags(c)).collect();
+        let tags: Vec<String> = cards.iter().map(|c| self.marks(c)).collect();
         let lw = tags.iter().map(|t| width(t)).max().unwrap_or(0) + 2;
         let cw = cards.iter().map(|c| width(&c.column)).max().unwrap_or(0).max(6) + 2;
         let mut s = String::new();
@@ -176,6 +178,12 @@ impl Fmt<'_> {
         self.labels(c).iter().map(|n| format!("#{n}")).collect::<Vec<_>>().join(" ")
     }
 
+    /// 列表里标题后面那一栏：锁定的条目先写「已锁定」，再写标签
+    fn marks(&self, c: &Card) -> String {
+        let lock = c.locked_at.map(|_| "已锁定".to_string());
+        lock.into_iter().chain(Some(self.tags(c)).filter(|t| !t.is_empty())).collect::<Vec<_>>().join(" ")
+    }
+
     pub(crate) fn show(&self, d: &CardDetail) -> String {
         let p = self.p;
         let c = &d.card;
@@ -184,6 +192,7 @@ impl Fmt<'_> {
         s += &format!("{}  {}\n", p.cyan(&format!("#{}", c.id)), p.bold(&c.title));
         s += &format!("{}{}\n", row("网址"), (self.url_of)(c.id));
         let group = c.inbox_group().map(|g| format!(" · {}", inbox_group_name(g))).unwrap_or_default();
+        let group = if c.locked_at.is_some() { format!("{group} · 已锁定") } else { group };
         s += &format!("{}{} {}{}\n", row("状态"), self.flow.name(&c.column), self.col(&c.column, &format!("({})", c.column)), group);
         if !c.labels.is_empty() {
             s += &format!("{}{}\n", row("标签"), p.magenta(&self.tags(c)));

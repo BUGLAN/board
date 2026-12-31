@@ -727,6 +727,10 @@ pub struct Card {
     /// （并进拆出的那组），删掉拆出的卡也不变，只有「撤销拆解」（[`crate::engine::Cmd::Unsplit`]）清掉。旧服务端没有这个字段
     #[serde(default)]
     pub split_at: Option<i64>,
+    /// 锁定（default/main#805）：人锁住「未整理」里这一条的时间；NULL = 没锁。锁着时对所有人和 agent 只读（PRD §8 规则 14），
+    /// 只有人能解锁。旧服务端没有这个字段
+    #[serde(default)]
+    pub locked_at: Option<i64>,
 }
 
 impl Card {

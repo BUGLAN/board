@@ -511,6 +511,7 @@ impl<'a> W<'a> {
             })
             .optional()?;
         let (col, holder) = row.ok_or_else(|| BoardError::new(ErrorCode::NotFound, format!("卡片 #{card} 不存在")))?;
+        self.ensure_unlocked(board.id, card)?;
         // 先看派发：排队的卡片已经在锁定状态里，报「已经派发」比「不在可领取状态」清楚
         if let Some(d) = self.read().card_dispatch(board, card)? {
             let what = if d.state == "queued" { "排队" } else { "在跑" };
@@ -1180,6 +1181,10 @@ impl<'a> W<'a> {
         if d.join() && !self.card_exists(d.board, d.card)? {
             return Ok(false);
         }
+        // 掉线期间人把这一条锁上了：不接着拆
+        if crate::lock::is_locked(self.tx, d.board, d.card)? {
+            return Ok(false);
+        }
         let works = d.kind.is_empty();
         if works {
             let card: Option<(String, Option<String>)> = self
@@ -1230,6 +1235,8 @@ impl<'a> W<'a> {
         if !self.card_exists(d.board, d.card)? {
             return Ok(());
         }
+        // 锁着时评论不上去：报给 board host，它在自己的日志里写明 wip 分支
+        self.ensure_unlocked(d.board, d.card)?;
         let board = self.board_of(d.board)?;
         let line = |t: &str| t.trim().chars().take(300).collect::<String>();
         let mut text = format!(

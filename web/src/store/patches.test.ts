@@ -407,6 +407,22 @@ describe('稍后再做（default/main#303）', () => {
   });
 });
 
+describe('锁定（default/main#805）', () => {
+  it('lockPatch：只改「未整理」里的这一条，位置不动；重复执行结果相同；目标不在了、已经是这样原样返回', () => {
+    const orig = snapshot('p/a', { inbox: [1, 2], todo: [3] });
+    const b = twice(D.lockPatch(1, true).board!, orig);
+    expect(b.cards[1].lockedAt).toEqual(expect.any(Number));
+    expect(b.cards[2].lockedAt ?? null).toBeNull();
+    expect(b.cols).toBe(orig.cols);
+    expect(twice(D.lockPatch(1, false).board!, b).cards[1].lockedAt).toBeNull();
+    for (const p of [D.lockPatch(99, true), D.lockPatch(3, true), D.lockPatch(2, false)]) expect(p.board!(orig)).toBe(orig);
+    expect(D.lockPatch(1, true).cards).toEqual([1]);
+    const d = detail(card(1, { column: 'inbox' }));
+    expect(D.lockPatch(1, true).detail!(d).lockedAt).toEqual(expect.any(Number));
+    expect(D.lockPatch(2, true).detail!(d)).toBe(d);
+  });
+});
+
 describe('项目与标签', () => {
   const labelsOf = (ws: Workspace, key: string) => ws.projects.find(p => p.key === key)!.labels;
 

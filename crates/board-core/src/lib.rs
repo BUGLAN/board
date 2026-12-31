@@ -19,6 +19,7 @@ pub mod flow;
 pub mod hostcopy;
 pub mod hostres;
 pub mod hosts;
+mod lock;
 pub mod model;
 pub mod private;
 pub mod profiles;
@@ -66,3 +67,5 @@ mod tests_search;
 mod tests_releases;
 #[cfg(test)]
 mod tests_prompts;
+#[cfg(test)]
+mod tests_lock;

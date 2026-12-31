@@ -4,7 +4,7 @@
    ========================================================================== */
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type SetStateAction } from 'react';
 import { create } from 'zustand';
-import { cardBack, cardFwd, copyCardPrompt, openLink, triage } from '../lib/actions';
+import { cardBack, cardFwd, copyCardPrompt, LOCKED_TIP, openLink, setLock, triage } from '../lib/actions';
 import { fileSize, stillUploading, useAttach } from '../lib/attach';
 import { canJoin, cardDispatch, dispatchRoute } from '../lib/hosts';
 import { detailPrompt } from '../lib/prompt';
@@ -31,7 +31,7 @@ const NO_IDS: number[] = [];
 
 const ACT_ICON: Record<string, IconName> = {
   create: 'sparkle', edit: 'edit', move: 'move', reorder: 'reorder', claim: 'claim', renew: 'renew', timeout: 'timer', release: 'unlock', label: 'tag',
-  beat: 'timer', lost: 'alert', dispatch: 'dispatch', merge: 'merge', copy: 'copy',
+  beat: 'timer', lost: 'alert', dispatch: 'dispatch', merge: 'merge', copy: 'copy', lock: 'lock', unlock: 'unlock',
 };
 
 export function CardDetail() {
@@ -124,7 +124,9 @@ function Body({ card: c, on, loading, error }: { card: Detail; on: boolean; load
   const now = useNow(on ? 30_000 : null);
   const bodyRef = useRef<HTMLDivElement>(null);
   const mainRef = useRef<HTMLDivElement>(null);
-  const locked = !!c.holder;
+  // 「未整理」里锁定的条目（default/main#805）：整张只读，人也一样，先解锁
+  const frozen = !!c.lockedAt;
+  const locked = !!c.holder || frozen;
   const f = boardFlow(board);
   // 人能从任意没被领取的状态派发（#498）：不在可领取状态的一步进锁定状态排队
   const route = dispatchRoute(f.list, c.column, c.holder);
@@ -401,35 +403,41 @@ function Body({ card: c, on, loading, error }: { card: Detail; on: boolean; load
           </div>
           {/* 底部操作栏（不跟内容滚，描述再长也一直看得到）：左边删除（不可恢复写在二次确认框里），右边「移动到」（拖拽的快捷方式） */}
           <div className="d-actions">
-            <button
-              className="btn sm danger d-del"
-              type="button"
-              aria-label="删除卡片"
-              disabled={saving}
-              onClick={async () => {
-                const yes = await confirm({
-                  title: `删除 #${c.id}？`,
-                  text: `「${c.title}」会移进回收站（「未整理 → 回收站」），随时可以恢复；永久删除前评论和附件都还在。`,
-                  ok: '删除',
-                });
-                if (!yes) return;
-                closeDetail();
-                // 当帧从白板上拿掉；提示里可以「撤销」（= 从回收站恢复）
-                await deleteCards([c.id], { titles: { [c.id]: c.title } });
-              }}
-            >
-              <Icon name="trash" />
-              <span>删除卡片</span>
-            </button>
-            {/* 复制为新卡片（PRD §10.8）：换个做法从头来，新卡不带这张的动态、领取、wip */}
-            <button className="btn sm d-copy" type="button" aria-label="复制为新卡片" disabled={saving} onClick={() => openCopy(c.id)}>
-              <Icon name="copy" />
-              <span className="d-copy-t">复制为新卡片</span>
-            </button>
+            <Tip text={frozen ? LOCKED_TIP : ''}>
+              <button
+                className="btn sm danger d-del"
+                type="button"
+                aria-label="删除卡片"
+                disabled={saving || frozen}
+                onClick={async () => {
+                  const yes = await confirm({
+                    title: `删除 #${c.id}？`,
+                    text: `「${c.title}」会移进回收站（「未整理 → 回收站」），随时可以恢复；永久删除前评论和附件都还在。`,
+                    ok: '删除',
+                  });
+                  if (!yes) return;
+                  closeDetail();
+                  // 当帧从白板上拿掉；提示里可以「撤销」（= 从回收站恢复）
+                  await deleteCards([c.id], { titles: { [c.id]: c.title } });
+                }}
+              >
+                <Icon name="trash" />
+                <span>删除卡片</span>
+              </button>
+            </Tip>
+            {/* 复制为新卡片（PRD §10.8）：换个做法从头来，新卡不带这张的动态、领取、wip。会在原卡上记一条动态，锁定时也不行 */}
+            <Tip text={frozen ? LOCKED_TIP : ''}>
+              <button className="btn sm d-copy" type="button" aria-label="复制为新卡片" disabled={saving || frozen} onClick={() => openCopy(c.id)}>
+                <Icon name="copy" />
+                <span className="d-copy-t">复制为新卡片</span>
+              </button>
+            </Tip>
             {/* 「未整理」里的条目：拆解（派给 agent，不领取、不移动它，拆出的卡记回未整理） */}
             <Tip
               text={
-                dispatched
+                frozen
+                  ? LOCKED_TIP
+                  : dispatched
                   ? '已经派发过了：在上面取消派发或停止'
                   : c.column === 'inbox'
                     ? '派给一台机器上的 agent 拆成几张能直接做的卡（够小的整理成一张），记到未整理、挂在这条下面'
@@ -443,7 +451,7 @@ function Body({ card: c, on, loading, error }: { card: Detail; on: boolean; load
               <button
                 className="btn sm d-move"
                 type="button"
-                disabled={saving || !route || !!dispatched}
+                disabled={saving || frozen || !route || !!dispatched}
                 onClick={() => openDispatch(c.id)}
               >
                 <Icon name="dispatch" />
@@ -461,20 +469,22 @@ function Body({ card: c, on, loading, error }: { card: Detail; on: boolean; load
                 </button>
               </Tip>
             )}
-            <button
-              className="btn sm"
-              type="button"
-              aria-haspopup="menu"
-              disabled={saving}
-              onClick={e => {
-                const open = useUI.getState().ctx;
-                if (open?.kind === 'move' && open.id === String(c.id)) return closeCtx();
-                openCtx({ kind: 'move', id: String(c.id), x: 0, y: 0, anchor: e.currentTarget.getBoundingClientRect() });
-              }}
-            >
-              <Icon name="move" />
-              移动到
-            </button>
+            <Tip text={frozen ? LOCKED_TIP : ''}>
+              <button
+                className="btn sm"
+                type="button"
+                aria-haspopup="menu"
+                disabled={saving || frozen}
+                onClick={e => {
+                  const open = useUI.getState().ctx;
+                  if (open?.kind === 'move' && open.id === String(c.id)) return closeCtx();
+                  openCtx({ kind: 'move', id: String(c.id), x: 0, y: 0, anchor: e.currentTarget.getBoundingClientRect() });
+                }}
+              >
+                <Icon name="move" />
+                移动到
+              </button>
+            </Tip>
           </div>
         </div>
         <ActivityPart card={c} on={on} loading={loading} error={error} />
@@ -533,8 +543,8 @@ function keepDraft(c: Card, field: 'title' | 'body', text: string) {
   putDraft(draftKey(c.id), field, text);
   toast({
     type: 'info',
-    title: `#${c.id} 被 ${c.holder ?? 'agent'} 领取了`,
-    text: `没保存的${field === 'title' ? '标题' : '描述'}存成了草稿：释放后再编辑会恢复`,
+    title: c.lockedAt ? `#${c.id} 已锁定` : `#${c.id} 被 ${c.holder ?? 'agent'} 领取了`,
+    text: `没保存的${field === 'title' ? '标题' : '描述'}存成了草稿：${c.lockedAt ? '解锁' : '释放'}后再编辑会恢复`,
     duration: 12000,
     action: {
       label: '复制',
@@ -548,6 +558,7 @@ function keepDraft(c: Card, field: 'title' | 'body', text: string) {
 export function CardLabels({ card: c, saving }: { card: Card; saving: boolean }) {
   const cur = useCurrent();
   const labels = cur?.project.labels ?? [];
+  const locked = !!c.lockedAt;
   // 正在加上的标签（pending 态）
   const pendingIds = useData(s => s.pending[`${s.path}#${c.id}`]) ?? NO_IDS;
   const onLabels = (anchor: HTMLElement) =>
@@ -574,7 +585,7 @@ export function CardLabels({ card: c, saving }: { card: Card; saving: boolean })
             key={l.id}
             label={l}
             pending={pendingIds.includes(l.id)}
-            removeDisabled={saving}
+            removeDisabled={saving || locked}
             onRemove={async () => {
               try {
                 await removeLabel(c.id, l.id);
@@ -584,10 +595,12 @@ export function CardLabels({ card: c, saving }: { card: Card; saving: boolean })
             }}
           />
         ))}
-      <button type="button" className="lb-add" aria-label="添加标签" data-label-picker disabled={saving} onClick={e => onLabels(e.currentTarget)}>
-        <Icon name="tag" />
-        {c.labels.length ? '' : '添加标签'}
-      </button>
+      <Tip text={locked ? LOCKED_TIP : ''}>
+        <button type="button" className="lb-add" aria-label="添加标签" data-label-picker disabled={saving || locked} onClick={e => onLabels(e.currentTarget)}>
+          <Icon name="tag" />
+          {c.labels.length ? '' : '添加标签'}
+        </button>
+      </Tip>
     </div>
   );
 }
@@ -647,6 +660,7 @@ export function TitleEditor({ card: c, locked, busy }: { card: Card; locked: boo
       readOnly={locked || busy}
       value={v}
       aria-label="标题"
+      data-tip={c.lockedAt ? LOCKED_TIP : undefined}
       onFocus={() => {
         if (locked || busy) return;
         editing.current = true;
@@ -943,32 +957,48 @@ function ClaimPart({ card: c, on, busy }: { card: Card; on: boolean; busy: boole
   const online = useOnline();
   // 有人在做：这一次的耗时每秒走；没人在做时只有「结束于 N 分钟前」，30 秒更新一次；详情关着时不更新
   const now = useNow(on ? (c.holder ? 1000 : 30_000) : null);
+  const splitting = useData(s => !!cardDispatch(s.ws, s.path, c.id));
   if (c.column === 'inbox') {
+    const locked = !!c.lockedAt;
     return (
       <section className="d-section" data-part="claim" style={{ ['--i' as string]: 1 }}>
         <div className="inbox-note">
           <div className="in-ic">
-            <Icon name="inbox" />
+            <Icon name={locked ? 'lock' : 'inbox'} />
           </div>
           <div>
-            <b>未整理的条目</b>
-            <span>还没放上白板，agent 不会领取。补充好标题和描述后整理到「{start}」。</span>
+            <b>{locked ? '已锁定' : '未整理的条目'}</b>
+            <span>{locked ? '留在「未整理」里，解锁后才能修改和移动。' : `还没放上白板，agent 不会领取。补充好标题和描述后整理到「${start}」。`}</span>
           </div>
-          <button
-            className="btn sm primary"
-            type="button"
-            onClick={async () => {
-              const result = await triage(useData.getState().path, c.id);
-              if (result.failed[0]) {
-                toastError(result.failed[0].error);
-                return;
-              }
-              if (result.ok.length) toast({ type: 'success', title: `#${c.id} 已整理到「${start}」`, text: `放在「${start}」最下面，可以拖动调整优先级。`, duration: 2400 });
-            }}
-          >
-            整理到{start}
-            <Icon name="move" />
-          </button>
+          <div className="in-acts">
+            {!locked && (
+              <button
+                className="btn sm primary"
+                type="button"
+                disabled={busy}
+                onClick={async () => {
+                  const result = await triage(useData.getState().path, c.id);
+                  if (result.failed[0]) {
+                    toastError(result.failed[0].error);
+                    return;
+                  }
+                  if (result.ok.length) toast({ type: 'success', title: `#${c.id} 已整理到「${start}」`, text: `放在「${start}」最下面，可以拖动调整优先级。`, duration: 2400 });
+                }}
+              >
+                整理到{start}
+                <Icon name="move" />
+              </button>
+            )}
+            {/* 收起的、拆解过的不在列表里，不能锁 */}
+            {(locked || (!c.laterAt && !c.splitAt)) && (
+              <Tip text={locked ? '' : splitting ? '还在拆：先停止' : '留在列表里，解锁前不能修改和移动'}>
+                <button className="btn sm" type="button" disabled={busy || (splitting && !locked)} onClick={() => void setLock(c.id, !locked)}>
+                  <Icon name={locked ? 'unlock' : 'lock'} />
+                  {locked ? '解锁' : '锁定'}
+                </button>
+              </Tip>
+            )}
+          </div>
         </div>
       </section>
     );
@@ -1121,6 +1151,7 @@ function ActivityPart({ card: c, on, loading, error }: { card: Detail; on: boole
   const send = useRef<HTMLButtonElement>(null);
   const n = c.activity.length;
   const sending = useSending(c.id);
+  const locked = !!c.lockedAt;
   const path = useData(s => s.path);
   const repo = useData(s => s.board?.repo);
   // 输入超过一行后换成「上面输入、下面工具栏」的排法；清空前不换回去，免得宽度变化让它来回跳
@@ -1154,6 +1185,7 @@ function ActivityPart({ card: c, on, loading, error }: { card: Detail; on: boole
   const submit = () => {
     if (stillUploading(attach.busy)) return;
     const t = text.trim();
+    if (locked) return;
     if (!t) {
       ta.current?.focus();
       return;
@@ -1195,7 +1227,7 @@ function ActivityPart({ card: c, on, loading, error }: { card: Detail; on: boole
           // 从骨架换成内容时淡入（已缓存的直接显示，不播放）
           <div className={cx('timeline', wasLoading.current && 'sk-swap')}>
             {c.activity.map((a, idx) => (
-              <ActivityItem key={a.id} a={a} card={c.id} now={now} fresh={firstNew != null && idx >= firstNew} />
+              <ActivityItem key={a.id} a={a} card={c.id} locked={locked} now={now} fresh={firstNew != null && idx >= firstNew} />
             ))}
             {sending.map(s => (
               <div key={`sending-${s.key}`} className="tl-item mine new sending" aria-busy="true">
@@ -1218,20 +1250,22 @@ function ActivityPart({ card: c, on, loading, error }: { card: Detail; on: boole
         )}
       </div>
       <div className="d-comment">
-        <div className={cx('comment-box', multi && 'multi', text.trim() && 'has-text', attach.over && 'drop-on')}>
-          <button className="comment-attach" type="button" aria-label="添加附件" title={`附件：也可以直接粘贴截图${attach.limit}`} onClick={attach.pick}>
+        <div className={cx('comment-box', multi && 'multi', text.trim() && !locked && 'has-text', attach.over && 'drop-on', locked && 'locked')}>
+          <button className="comment-attach" type="button" aria-label="添加附件" title={locked ? LOCKED_TIP : `附件：也可以直接粘贴截图${attach.limit}`} disabled={locked} onClick={attach.pick}>
             <Icon name="clip" />
           </button>
           {attach.fileInput}
           <textarea
             ref={ta}
-            {...attach.handlers}
+            {...(locked ? {} : attach.handlers)}
+            readOnly={locked}
+            data-tip={locked ? LOCKED_TIP : undefined}
             rows={1}
             // 评论里常有代码：关掉拼写检查，macOS 也就不会把 ' " 自动换成弯引号
             spellCheck={false}
             autoCorrect="off"
             autoCapitalize="off"
-            placeholder={commentPlaceholder()}
+            placeholder={locked ? LOCKED_TIP : commentPlaceholder()}
             aria-label="评论"
             value={text}
             onChange={e => setText(e.target.value)}
@@ -1247,7 +1281,7 @@ function ActivityPart({ card: c, on, loading, error }: { card: Detail; on: boole
               }
             }}
           />
-          <button className="comment-send" type="button" aria-label="发送评论" ref={send} onClick={submit}>
+          <button className="comment-send" type="button" aria-label="发送评论" ref={send} disabled={locked} title={locked ? LOCKED_TIP : undefined} onClick={submit}>
             <Icon name="send" />
           </button>
         </div>
@@ -1419,7 +1453,7 @@ const ME: Activity['actor'] = { kind: 'human', name: '' };
 /** 评论框一行的高度（line-height 13.5 × 1.5 + 上下内边距 6 × 2），超过就算多行 */
 const ONE_LINE = 34;
 
-function ActivityItem({ a, card, now, fresh }: { a: Activity; card: number; now: number; fresh: boolean }) {
+function ActivityItem({ a, card, locked, now, fresh }: { a: Activity; card: number; locked: boolean; now: number; fresh: boolean }) {
   // 自己发的评论从「发送中」转正：不再播入场动画，只把透明度补回来
   const settled = isSettled(a.id);
   if (settled) fresh = false;
@@ -1468,14 +1502,15 @@ function ActivityItem({ a, card, now, fresh }: { a: Activity; card: number; now:
             )}
             {a.actor.kind === 'human' && editing == null && !saving && (
               <span className="tl-actions">
-                <button className="tl-edit" type="button" aria-label="编辑这条评论" title="编辑" onClick={() => setEditing(a.text)}>
+                <button className="tl-edit" type="button" aria-label="编辑这条评论" title={locked ? LOCKED_TIP : '编辑'} disabled={locked} onClick={() => setEditing(a.text)}>
                   <Icon name="edit" />
                 </button>
                 <button
                   className="tl-edit tl-del"
                   type="button"
                   aria-label="删除这条评论"
-                  title="删除"
+                  title={locked ? LOCKED_TIP : '删除'}
+                  disabled={locked}
                   onClick={async () => {
                     const yes = await confirm({ title: '删除这条评论？', text: '删除后无法恢复。', ok: '删除', icon: 'trash' });
                     if (!yes) return;

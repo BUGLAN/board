@@ -35,7 +35,7 @@ board new "<标题>" --body "<描述>" [--inbox] [--label <标签>]… [--from <
                                           # 多行或含双引号的描述用 --body-file <文件>（Windows 上必须，见 work.md「会话开始」第 3 步）；edit 同样
                                           # --image <图片>、--file <文件> 可以写多次：附件随卡片一起建，按顺序接在描述后面（图片直接显示）
 board show <ID> --json                    # 全部字段和动态；split_from 拆自哪张，split_into 拆出了哪几张
-board ls [--column todo] [--label bug] [--search <文字>]  # 「未整理」和界面上直接显示的一样：人收到「稍后再做」的、已经拆分的、回收站里的都不列，也不用去找它们
+board ls [--column todo] [--label bug] [--search <文字>]  # 「未整理」和界面上直接显示的一样：人收到「稍后再做」的、已经拆分的、回收站里的都不列，也不用去找它们；锁定的条目照常列出，标着「已锁定」
 board comment <ID> "<内容>"               # 多行或含双引号的内容：board comment <ID> --comment-file <文件>
 board check --agent <标识> && board heartbeat start   # 不领卡的会话（只建卡、拆解、整理）开始时：占用名字、启动后台心跳（check 单独执行、看结果）
 board heartbeat stop                      # 会话结束：停掉后台心跳，名字立刻离线
@@ -80,4 +80,5 @@ board attach <ID> <文件>… [--comment "<说明>" | --comment-file <文件>]  
 | `DISPATCHED` | 卡片已经派发给一台机器、正在排队（在「进行中」这类锁定状态里，没有持有者），或人强制释放后旧派发还在跑（卡片在可领取状态，没有持有者），或「未整理」里的这条正在排队、在跑拆解：跳过这张，不要领、不要移动 |
 | `SESSION_DONE` | `board next`：这个会话不再接着做（排着的做完了、手动派发、有人停止、暂停接单、没有领取规则）：结束会话 |
 | `IN_TRASH` | 卡片在回收站里：请人先恢复卡片，再继续操作 |
+| `CARD_LOCKED` | 「未整理」里的这一条被人锁定了：跳过它，不要重试、不要换别的命令绕过；非改不可时告诉用户，由人在界面上解锁 |
 | `INTERNAL` | 服务端内部错误：停下来告诉用户 |

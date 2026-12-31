@@ -5,7 +5,7 @@
    - 点击 / 回车打开详情；方向键在卡片间移动
    ========================================================================== */
 import { flushSync } from 'react-dom';
-import { openCard } from './actions';
+import { LOCKED_TIP, openCard } from './actions';
 import * as flip from './flip';
 import { fly, landed, lift, makeGhost } from './landing';
 import { gridTracks } from './masonry';
@@ -24,6 +24,7 @@ interface Veto {
 
 /** 人在界面上移动卡片的规则（与服务端一致；服务端仍会再检查一次） */
 export function vetoFor(c: Card, to: ColumnKey, f: FlowQ): Veto | null {
+  if (c.lockedAt) return { code: 'CARD_LOCKED', message: `#${c.id} ${LOCKED_TIP}`, title: LOCKED_TIP };
   if (c.holder) {
     return {
       code: 'NOT_HOLDER',

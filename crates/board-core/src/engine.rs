@@ -184,6 +184,12 @@ pub enum Cmd {
     Unsplit {
         id: i64,
     },
+    /// 锁定 / 解锁「未整理」里的一条（仅人；PRD §8 规则 14，default/main#805）：锁着时对所有人和 agent 只读，见 lock.rs。
+    /// 位置、标签、描述、评论都不动；已经是这样的不变（重复执行结果相同）
+    Lock {
+        id: i64,
+        on: bool,
+    },
 }
 
 /// 界面的通用批量卡片操作
@@ -285,6 +291,8 @@ impl<'a> W<'a> {
     }
 
     fn exec_cmd(&mut self, board: &BoardRef, actor: &Actor, cmd: Cmd) -> Result<CardDetail> {
+        // 规则 14：锁定的条目只读，对人和 agent 一样
+        self.guard_lock(board.id, &cmd)?;
         // 交审、做不下去：评论、final、移动三步，都在调用方的这一个写事务里
         let cmd = match cmd {
             Cmd::Submit { id, text } => return self.hand_over(board, actor, id, text, false),
@@ -1060,6 +1068,11 @@ impl<'a> W<'a> {
                 self.changed = true;
                 id
             }
+            /* ---------------- 锁定 / 解锁（仅人，只在「未整理」里；default/main#805） ---------------- */
+            Cmd::Lock { id, on } => {
+                self.set_lock(board, actor, id, on)?;
+                id
+            }
             Cmd::Seen { id } => {
                 if !actor.is_human() {
                     return Err(BoardError::usage("「看过」只能在界面上做"));
@@ -1182,6 +1195,13 @@ impl<'a> W<'a> {
                 }
                 Err(e) => return Err(e),
                 Ok(_) => {
+                    if let Err(e) = self.ensure_unlocked(board.id, id) {
+                        if e.code == ErrorCode::Internal {
+                            return Err(e);
+                        }
+                        out.failed.push(LabelFail { id, code: e.code, message: e.message });
+                        continue;
+                    }
                     if self.apply_labels(board.id, id, actor, add, remove)? {
                         out.changed.push(id);
                     }
@@ -1393,8 +1413,10 @@ impl<'a> W<'a> {
         Ok(())
     }
 
-    /// 原条目记上「拆解过」（default/main#735）：已经记过的不变（时间留第一次的）。原条目已经永久删掉时什么都不做
+    /// 原条目记上「拆解过」（default/main#735）：已经记过的不变（时间留第一次的）。原条目已经永久删掉时什么都不做。
+    /// 记上之后它从「未整理」的列表里隐藏，所以锁着时拒绝（锁着的一定还没记过：拆解过的不能锁）
     fn mark_split(&mut self, b: i64, id: i64) -> Result<()> {
+        self.ensure_unlocked(b, id)?;
         if self.tx.execute("UPDATE cards SET split_at = ?1 WHERE board = ?2 AND id = ?3 AND split_at IS NULL", params![self.now, b, id])? > 0 {
             self.changed = true;
             self.touch_board(b);
@@ -1760,6 +1782,7 @@ fn blank_card() -> Card {
         split_from: None,
         copied_from: None,
         split_at: None,
+        locked_at: None,
     }
 }
 
