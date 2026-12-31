@@ -1,5 +1,5 @@
 /* 引擎：状态和事件怎么变成人的位置和动作。不碰画布 */
-import { describe, expect, it } from 'vitest';
+import { beforeAll, describe, expect, it, vi } from 'vitest';
 import type { OfficeActor, OfficeEngine, OfficeEvent, OfficeHost, OfficeState, OfficeTeam, OfficeWorker } from './model';
 import { createOffice } from './office';
 import { FLOOR, LANE, type Plan } from './plan';
@@ -52,6 +52,14 @@ function until(e: OfficeEngine, ok: () => boolean, s = 40): number {
   }
   throw new Error(`${s} 秒内没等到`);
 }
+
+/** jsdom 没有画布：给一支什么都不画的笔，只看画的时候会不会出错 */
+const pen = new Proxy({}, { get: (_, k) => (k === 'getImageData' ? () => ({ data: [] }) : k === 'createRadialGradient' ? () => ({ addColorStop() {} }) : () => {}), set: () => true }) as unknown as CanvasRenderingContext2D;
+const draw = (e: OfficeEngine) => e.draw(pen, true, null);
+beforeAll(() => {
+  const spy = vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(pen as never);
+  return () => spy.mockRestore();
+});
 
 describe('同步', () => {
   it('刚打开：直接摆到位，没有人在走', () => {
@@ -342,6 +350,24 @@ describe('团队', () => {
     settle(e);
     expect(e.actors).toEqual([]);
   });
+
+  it('团队散了、画面还没往前走就要画（摆法变了会马上重画）：坐着的成员不再连线，不出错', () => {
+    const e = open(with1({ state: 'working' }));
+    draw(e);
+    e.sync(state([], hosts, []), []);
+    expect(seat(e, 'm:1')).toBe('1-0');
+    expect(() => draw(e)).not.toThrow();
+  });
+
+  it('团队散了又回来（漏了一次同步）：成员还没走就接着坐下，照样能演', () => {
+    const e = open(with1({ state: 'working' }));
+    e.sync(state([], hosts, []), []);
+    e.step(0.5);
+    e.sync(with1({ state: 'working' }), [{ type: 'ask', key: 'm:1', text: '用哪个？' }]);
+    settle(e);
+    draw(e);
+    expect(seat(e, 'm:1')).toBe('1-0');
+  });
 });
 
 describe('气泡', () => {
@@ -557,6 +583,7 @@ describe('随机压力', () => {
           // 事件由前后两次对比得出：两次之间来了又走的人不会有
           const known = new Set([...was, ...c.s.workers.map(w => w.key)]);
           e.sync(structuredClone(c.s), c.events.splice(0).filter(x => known.has(x.key)), c.r() < 0.01);
+          draw(e);
           was = c.s.workers.map(w => w.key);
           // 一阵忙一阵闲；每隔一会儿停够久，看大家是不是都回到了该在的地方
           const quiet = c.r() < 0.03;

@@ -32,6 +32,7 @@ type Step =
 interface Person extends OfficeActor {
   /** 最新状态。主控没有 */
   w: OfficeWorker | null;
+  /** 所在团队。派送的没有；团队散了、人还没走出门时也是空，不能再找主控 */
   team: number | null;
   /** 让每个人眨眼、打字的节奏错开 */
   n: number;
@@ -186,7 +187,10 @@ class Office implements OfficeEngine {
       }
       p.gone = true;
       // 团队散了：剩下的动作都要对着主控演，没得演了
-      if (p.kind === 'member' && !state.teams.some(t => t.id === p.team)) this.drop(p);
+      if (p.kind === 'member' && !state.teams.some(t => t.id === p.team)) {
+        this.drop(p);
+        p.team = null;
+      }
     }
     for (const w of [...state.workers].sort((a, b) => a.since - b.since)) {
       let p = this.people.get(w.key);
@@ -199,6 +203,7 @@ class Office implements OfficeEngine {
       // 问题有答复了，或者不等了：问句不再挂着
       if (p.w!.state === 'asking' && w.state !== 'asking' && p.bubble?.tone === 'ask') p.bubble = undefined;
       p.w = w;
+      p.team = w.team ?? null;
       p.gone = false;
       p.label = w.label;
       p.character = w.character;
@@ -585,7 +590,7 @@ class Office implements OfficeEngine {
     for (const l of plan.leads) work(l.x, l.y, seated.find(p => p.kind === 'lead' && p.team === l.team), true);
     for (const p of this.props) items.push({ y: p.y, f: () => p.draw(g, night, t) });
 
-    for (const p of seated) if (p.kind === 'member') this.link(g, p);
+    for (const p of seated) if (p.team !== null && p.kind === 'member') this.link(g, p);
     for (const p of people) items.push({ y: p.y, f: () => this.drawPerson(g, p, hover === p.key) });
     items.sort((a, b) => a.y - b.y).forEach(i => i.f());
 
